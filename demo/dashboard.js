@@ -1,883 +1,602 @@
-let dashboardData = null;
-let timelineChart   = null;
-let todaySparkline  = null;
-let currentFilter   = 'all';
-let currentSort     = 'intent_score';
-const prevValues = {};
+/* Ignitris demo console. Renders simulation_results.json; see DESIGN.md for the visual language. */
 
-const viewTitles = {
-    overview: { title: 'Home',           subtitle: 'Global Intent Index & Credit Velocity' },
-    users:    { title: 'User Index',     subtitle: 'Stochastic behavior tracking' },
-    events:   { title: 'Live Feed',      subtitle: 'Credit sizing actions — audit trail' },
-    tiers:    { title: 'Distribution',   subtitle: 'Cohort intent analysis' },
-    policy:   { title: 'Parameters',     subtitle: 'Global variable constraints' },
+const CREDIT_PRICE = 0.005;
+const VIEWS = [
+    { id: 'overview', index: '0.1', name: 'Overview' },
+    { id: 'users',    index: '0.2', name: 'Users' },
+    { id: 'events',   index: '0.3', name: 'Live feed' },
+    { id: 'tiers',    index: '0.4', name: 'Distribution' },
+    { id: 'policy',   index: '0.5', name: 'Parameters' },
+];
+const TIERS = [
+    { key: 'high', label: 'High intent', varName: '--tier-high' },
+    { key: 'mid',  label: 'Mid intent',  varName: '--tier-mid' },
+    { key: 'low',  label: 'Low intent',  varName: '--tier-low' },
+];
+const ACTION_LABELS = {
+    low_intent_drip:   'Low-intent drip credit',
+    low_drip:          'Low-intent drip credit',
+    progressive_topup: 'Progressive top-up issued',
+    usage_bonus:       'Usage bonus triggered',
+    initial_grant:     'Initial credit grant',
+    credit_topup:      'Credit top-up issued',
 };
 
-/* ─── INIT ───────────────────────────────────────────── */
+let data = null;
+let currentView = 'overview';
+let currentFilter = 'all';
+let currentSort = 'intent_score';
+let openUserId = null;
+const charts = {};
+const prevValues = {};
+
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const pretty = s => (s ?? '').replace(/_/g, ' ');
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function getTier(score) {
+    const high = parseFloat($('policy-high-min')?.value) || 0.67;
+    const lowMax = parseFloat($('policy-low-max')?.value) || 0.33;
+    if (score >= high) return 'high';
+    if (score > lowMax) return 'mid';
+    return 'low';
+}
+
+/* ─── Init ─────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
+    buildIndexRows();
     initNavigation();
     initFilters();
-    initPolicyButtons();
-    initDragSections();
-    initEditMode();
-    initAddWidget();
-    initSidebarResize();
+    initPolicy();
+    initDrawer();
     loadData();
     setInterval(loadData, 8000);
+
+    const gate = $('gate');
+    const gateOpen = gate && gate.style.display !== 'none';
+    if (gateOpen) window.addEventListener('ignitris:unlocked', () => typeTitle(activeTitle()), { once: true });
+    else typeTitle(activeTitle());
 });
 
-/* ─── NAV ────────────────────────────────────────────── */
-function initNavigation() {
-    document.querySelectorAll('.sidebar-link').forEach(link => {
-        link.addEventListener('click', e => {
-            e.preventDefault();
-            switchView(link.getAttribute('data-view'));
-        });
+/* ─── Navigation: pills, index row, URL hash ───────── */
+function buildIndexRows() {
+    document.querySelectorAll('.view').forEach(view => {
+        const row = view.querySelector('.index-row');
+        if (!row) return;
+        const here = view.dataset.index;
+        row.innerHTML = VIEWS.map((v, i) => {
+            const active = v.index === here;
+            const label = active ? `[${v.index}]` : v.index;
+            const rule = i < VIEWS.length - 1 ? `<span class="rule${active ? ' long' : ''}"></span>` : '';
+            return `<button class="${active ? 'active' : ''}" data-view="${v.id}" title="${v.name}" aria-label="${v.index} ${v.name}">${label}</button>${rule}`;
+        }).join('');
     });
 }
 
-function switchView(viewId) {
-    document.querySelectorAll('.sidebar-link').forEach(l => l.classList.remove('active'));
-    const activeLink = document.querySelector(`[data-view="${viewId}"]`);
-    if (activeLink) activeLink.classList.add('active');
-
-    const meta = viewTitles[viewId];
-    if (meta) {
-        const titleEl    = document.getElementById('page-title');
-        const subtitleEl = document.getElementById('page-subtitle');
-        if (titleEl)    titleEl.textContent    = meta.title;
-        if (subtitleEl) subtitleEl.textContent = meta.subtitle;
-    }
-
-    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-    const view = document.getElementById(`view-${viewId}`);
-    if (view) view.classList.add('active');
-
-    if (viewId === 'overview' && timelineChart) timelineChart.update();
+function initNavigation() {
+    document.addEventListener('click', e => {
+        const btn = e.target.closest('[data-view]');
+        if (!btn) return;
+        e.preventDefault();
+        goTo(btn.dataset.view);
+    });
+    window.addEventListener('hashchange', () => switchView(viewFromHash()));
+    const initial = viewFromHash();
+    if (initial !== 'overview') switchView(initial, { silent: true });
 }
 
-/* ─── DATA ───────────────────────────────────────────── */
+function viewFromHash() {
+    const id = location.hash.replace('#', '');
+    return VIEWS.some(v => v.id === id) ? id : 'overview';
+}
+
+function goTo(viewId) {
+    if (location.hash === `#${viewId}`) switchView(viewId);
+    else location.hash = viewId;
+}
+
+function switchView(viewId, { silent = false } = {}) {
+    if (!VIEWS.some(v => v.id === viewId)) viewId = 'overview';
+    currentView = viewId;
+    document.querySelectorAll('.tabs .pill').forEach(p => p.classList.toggle('active', p.dataset.view === viewId));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${viewId}`));
+    window.scrollTo(0, 0);
+    if (!silent) typeTitle(activeTitle());
+    Object.values(charts).forEach(c => c.resize());
+}
+
+function activeTitle() {
+    return document.querySelector('.view.active .display');
+}
+
+/* Headline types itself in, one letter at a time. */
+let typingTimer = null;
+function typeTitle(el) {
+    if (!el) return;
+    if (!el.dataset.text) {
+        el.dataset.text = el.textContent.trim();
+        el.setAttribute('aria-label', el.dataset.text);
+        el.innerHTML = el.dataset.text.split(' ').map(word =>
+            `<span class="word" aria-hidden="true">${[...word].map(c => `<span class="ch">${c}</span>`).join('')}</span>`
+        ).join(' ');
+    }
+    if (reduceMotion()) return;
+    clearInterval(typingTimer);
+    const chars = [...el.querySelectorAll('.ch')];
+    chars.forEach(c => c.classList.remove('on', 'next'));
+    el.classList.add('typing');
+    let i = 0;
+    typingTimer = setInterval(() => {
+        if (i > 0) chars[i - 1].classList.replace('next', 'on');
+        if (i < chars.length) chars[i].classList.add('next');
+        i++;
+        if (i > chars.length) {
+            clearInterval(typingTimer);
+            el.classList.remove('typing');
+        }
+    }, 38);
+}
+
+/* ─── Data ─────────────────────────────────────────── */
 async function loadData() {
     try {
-        const res = await fetch('simulation_results.json');
-        dashboardData = await res.json();
-        updateUI();
+        const res = await fetch('simulation_results.json', { cache: 'no-store' });
+        data = await res.json();
+        renderAll();
     } catch (err) {
         console.error('Failed to load simulation_results.json', err);
     }
 }
 
-function updateUI() {
-    if (!dashboardData) return;
-    updateHeader();
-    renderKPIs();
-    renderRevenue();
-    renderTimelineChart();
-    updateToday();
-    renderUsersTable();
-    renderEventsList();
-    renderTierAnalysis();
-    triggerEntrance();
+function renderAll() {
+    if (!data) return;
+    renderStatus();
+    renderOverview();
+    renderUsers();
+    renderEvents();
+    renderTiers();
+    renderPolicySpec();
+    if (openUserId) renderDrawer(openUserId);
 }
 
-/* ─── HEADER ─────────────────────────────────────────── */
-function updateHeader() {
-    const el = id => document.getElementById(id);
-    if (el('tick-count')) el('tick-count').textContent = `${dashboardData.summary.current_tick} ticks`;
-    if (el('user-count')) el('user-count').textContent = `${dashboardData.summary.total_users} users`;
+function renderStatus() {
+    $('status-tick').textContent = `Tick ${data.summary.current_tick}`;
+    const last = data.history?.[data.history.length - 1];
+    if (last) $('foot-updated').textContent = `Simulation clock ${new Date(last.timestamp).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`;
 }
 
-/* ─── TODAY SECTION ──────────────────────────────────── */
-function updateToday() {
-    const d = dashboardData;
-    if (!d) return;
+function spec(id, columns) {
+    const el = $(id);
+    if (!el) return;
+    el.innerHTML = columns.map(([k, ...vals]) =>
+        `<div><span class="k">${k}</span>${vals.map(v => `<span>→ ${v}</span>`).join('')}</div>`
+    ).join('');
+}
 
-    // Primary KPI: total credit activity as dollar value
-    const totalActivity = d.summary.total_credits_dispersed * 0.005;
-    countUpDollar('today-total', totalActivity);
+/* ─── Overview ─────────────────────────────────────── */
+function renderOverview() {
+    const s = data.summary;
+    const users = data.users;
+    const pool = data.pool ?? { total_allocated: 1000000, total_remaining: 1000000 - s.total_credits_dispersed, utilization_pct: s.total_credits_dispersed / 10000 };
 
-    // Set current date
-    const dateEl = document.getElementById('today-date');
-    if (dateEl) {
-        dateEl.textContent = new Date().toLocaleDateString('en-US', {
-            month: 'short', day: 'numeric', year: 'numeric'
-        });
+    spec('spec-overview', [
+        ['Dataset', 'Simulation', `${fmt(s.total_users)} users`],
+        ['Clock', `Tick ${s.current_tick}`, `${fmt(s.total_events)} events`],
+        ['Pool', `${fmt(pool.total_allocated)} credits`, `${pool.utilization_pct.toFixed(1)}% used`],
+    ]);
+
+    countUp('today-total', s.total_credits_dispersed * CREDIT_PRICE, v => '$' + fmt(v));
+    const avgIntent = users.reduce((a, u) => a + u.intent_score, 0) / users.length;
+    countUp('agg-intent-score', avgIntent, v => v.toFixed(3));
+    $('agg-intent-sub').textContent = `Mean across ${users.length} sampled users`;
+    countUp('kpi-credits-dispersed', s.total_credits_dispersed, fmt);
+    countUp('pool-remaining', pool.total_remaining, fmt);
+    $('pool-used').textContent = `${pool.utilization_pct.toFixed(1)}% of the pool used`;
+    $('pool-total').textContent = `Of ${fmt(pool.total_allocated)} allocated`;
+    requestAnimationFrame(() => { $('pool-bar-fill').style.width = `${Math.min(100, pool.utilization_pct)}%`; });
+
+    const counts = tierCounts(users);
+    $('cohorts').innerHTML = TIERS.map(t =>
+        `<button class="tag-box" data-goto-filter="${t.key}"><span class="dot ${t.key}"></span>${t.label}<span class="n">${counts[t.key]}</span></button>`
+    ).join('');
+    $('cohorts').querySelectorAll('[data-goto-filter]').forEach(b => b.addEventListener('click', () => {
+        setFilter(b.dataset.gotoFilter);
+        goTo('users');
+    }));
+
+    const hist = data.history ?? [];
+    if (hist.length) {
+        const vals = hist.map(h => h.credits_dispersed);
+        const peak = Math.max(...vals);
+        const peakTick = hist[vals.indexOf(peak)].tick;
+        $('fact-peak').textContent = `${fmt(peak)}`;
+        $('fact-peak').title = `Tick ${peakTick}`;
+        $('fact-avg').textContent = fmt(vals.reduce((a, b) => a + b, 0) / vals.length);
+        $('fact-latest').textContent = fmt(vals[vals.length - 1]);
+        $('velocity-range').textContent = `Ticks ${hist[0].tick}–${hist[hist.length - 1].tick}`;
+        lineChart('velocity', 'timeline-chart', 'velocity-tip', hist.map(h => h.tick), [
+            { label: 'Credits', data: vals, color: css('--fg'), fill: true },
+        ]);
     }
 
-    // Draw sparkline from history
-    renderTodaySparkline();
+    const gross = s.total_credits_dispersed * CREDIT_PRICE;
+    countUp('rev-gross', gross, v => '$' + fmt(v));
+    countUp('rev-mrr', gross, v => '$' + fmt(v));
+    countUp('rev-arr', gross * 12, v => '$' + fmt(v));
+    countUp('rev-arpu', s.total_users ? gross / s.total_users : 0, v => '$' + v.toFixed(2));
 }
 
-function renderTodaySparkline() {
-    const canvas = document.getElementById('today-sparkline');
-    if (!canvas || !dashboardData?.history?.length) return;
+function tierCounts(users) {
+    const c = { high: 0, mid: 0, low: 0 };
+    users.forEach(u => c[getTier(u.intent_score)]++);
+    return c;
+}
 
-    if (todaySparkline) {
-        todaySparkline.destroy();
-        todaySparkline = null;
-    }
+/* ─── Users ────────────────────────────────────────── */
+function initFilters() {
+    document.querySelectorAll('[data-filter]').forEach(btn => btn.addEventListener('click', () => setFilter(btn.dataset.filter)));
+    $('sort-select').addEventListener('change', e => { currentSort = e.target.value; renderUsers(); });
+}
 
-    const hist = dashboardData.history;
-    const ctx  = canvas.getContext('2d');
-    const blue = '#0279FD';
+function setFilter(key) {
+    currentFilter = key;
+    document.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('active', b.dataset.filter === key));
+    renderUsers();
+}
 
-    todaySparkline = new Chart(ctx, {
-        type: 'line',
-        data: {
-            labels: hist.map(h => h.tick),
-            datasets: [{
-                data:        hist.map(h => h.credits_dispersed),
-                borderColor: blue,
-                borderWidth: 1.5,
-                fill:        false,
-                tension:     0.45,
-                pointRadius: 0,
-            }]
-        },
-        options: {
-            responsive:          true,
-            maintainAspectRatio: false,
-            animation:           { duration: 800 },
-            plugins: {
-                legend:  { display: false },
-                tooltip: { enabled: false },
-            },
-            scales: {
-                x: { display: false },
-                y: { display: false },
-            },
-        }
+function renderUsers() {
+    if (!data) return;
+    const all = data.users;
+    const personas = {};
+    all.forEach(u => { personas[u.persona] = (personas[u.persona] || 0) + 1; });
+    const topPersonas = Object.entries(personas).sort((a, b) => b[1] - a[1]).slice(0, 2);
+    spec('spec-users', [
+        ['Sample', `${all.length} users shown`, `of ${fmt(data.summary.total_users)} simulated`],
+        ['Tiers', `High ≥ ${$('policy-high-min').value}`, `Low ≤ ${$('policy-low-max').value}`],
+        ['Top personas', ...topPersonas.map(([p, n]) => `${pretty(p)} ${n}`)],
+    ]);
+
+    let users = currentFilter === 'all' ? [...all] : all.filter(u => getTier(u.intent_score) === currentFilter);
+    users.sort((a, b) => (b[currentSort] ?? 0) - (a[currentSort] ?? 0));
+
+    $('users-tbody').innerHTML = users.map(u => {
+        const tier = getTier(u.intent_score);
+        const depth = Math.round((u.feature_depth ?? 0) * 100);
+        return `
+        <tr data-user="${u.id}" class="${u.id === openUserId ? 'selected' : ''}" tabindex="0">
+            <td><div class="who"><span>${pretty(u.name)}</span><small>${pretty(u.persona)}</small></div></td>
+            <td class="num mono ${tier === 'high' ? 'score-high' : ''}">${u.intent_score.toFixed(3)}</td>
+            <td><span class="tier"><span class="dot ${tier}"></span>${tier[0].toUpperCase() + tier.slice(1)}</span></td>
+            <td class="num mono">${fmt(u.credit_balance)}</td>
+            <td class="num mono">${fmt(u.total_credits_received ?? 0)}</td>
+            <td class="num mono">${u.total_sessions}</td>
+            <td><div class="bar" title="${depth}%"><i style="width:${depth}%"></i></div></td>
+            <td class="num mono">${shortDate(u.last_active)}</td>
+        </tr>`;
+    }).join('');
+
+    $('users-tbody').querySelectorAll('tr').forEach(tr => {
+        tr.addEventListener('click', () => openDrawer(tr.dataset.user));
+        tr.addEventListener('keydown', e => { if (e.key === 'Enter') openDrawer(tr.dataset.user); });
     });
 }
 
-/* ─── KPIs ───────────────────────────────────────────── */
-function renderKPIs() {
-    const d = dashboardData;
-    const totalUsers = d.users.length;
-    const avgIntent  = d.users.reduce((a, u) => a + u.intent_score, 0) / totalUsers;
-
-    countUpFloat('agg-intent-score', avgIntent, 900, 3);
-    countUp('kpi-credits-dispersed', d.summary.total_credits_dispersed, 900);
-
-    const remaining = d.pool ? d.pool.total_remaining : (1000000 - d.summary.total_credits_dispersed);
-    countUp('pool-remaining', remaining, 900);
-
-    const fillPct = d.pool
-        ? d.pool.utilization_pct
-        : (d.summary.total_credits_dispersed / 1000000 * 100);
-
-    // Delay pool bar so it animates after count-up
-    setTimeout(() => {
-        const bar = document.getElementById('pool-bar-fill');
-        if (bar) bar.style.width = `${fillPct}%`;
-    }, 200);
+function shortDate(iso) {
+    return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
-/* ─── COUNT-UP ANIMATIONS ────────────────────────────── */
-function countUp(elId, end, duration = 800) {
-    const el = document.getElementById(elId);
-    if (!el) return;
-    const startVal = prevValues[elId] ?? null;
-    if (startVal !== null && startVal === end) return; // unchanged — leave it
-    prevValues[elId] = end;
-    const from = startVal ?? 0;
-    const startTime = performance.now();
+/* ─── Live feed ────────────────────────────────────── */
+function renderEvents() {
+    const list = $('events-list');
+    const events = (data.events ?? []).slice(0, 80);
+    const byId = Object.fromEntries(data.users.map(u => [u.id, u]));
+    const actions = [...new Set(events.map(e => ACTION_LABELS[e.action] ?? pretty(e.action)))];
 
-    function frame(now) {
-        const p     = Math.min((now - startTime) / duration, 1);
-        const eased = 1 - Math.pow(1 - p, 3);
-        el.textContent = Math.round(from + (end - from) * eased).toLocaleString();
-        if (p < 1) requestAnimationFrame(frame);
+    spec('spec-events', [
+        ['Showing', `${events.length} latest`, `${fmt(data.summary.total_events)} in total`],
+        ['Credits in view', `${fmt(events.reduce((a, e) => a + (e.amount || 0), 0))}`],
+        ['Actions', ...actions.slice(0, 2)],
+    ]);
+    $('feed-count').textContent = `${events.length} decisions · newest first`;
+
+    if (!events.length) {
+        list.innerHTML = `<div class="feed-row"><span class="act">No credit decisions recorded yet.</span></div>`;
+        return;
     }
-    requestAnimationFrame(frame);
+    list.innerHTML = events.map(e => {
+        const u = byId[e.user_id];
+        const who = u
+            ? `<button data-open-user="${u.id}">${pretty(u.name)}</button>`
+            : `<span class="mono">usr_${e.user_id}</span>`;
+        return `
+        <div class="feed-row">
+            <span class="time">${new Date(e.timestamp).toLocaleTimeString('en-US', { hour12: false })}</span>
+            <span>${who}</span>
+            <span class="act">${ACTION_LABELS[e.action] ?? pretty(e.action)} <span class="tier"><span class="dot ${e.tier}"></span></span></span>
+            <span class="amt">${e.amount ? '+' + fmt(e.amount) : ''}</span>
+        </div>`;
+    }).join('');
+    list.querySelectorAll('[data-open-user]').forEach(b => b.addEventListener('click', () => openDrawer(b.dataset.openUser)));
 }
 
-function countUpFloat(elId, end, duration = 800, decimals = 3) {
-    const el = document.getElementById(elId);
-    if (!el) return;
-    const startVal = prevValues[elId] ?? null;
-    if (startVal !== null && Math.abs(startVal - end) < Math.pow(10, -decimals) / 2) return;
-    prevValues[elId] = end;
-    const from = startVal ?? 0;
-    const startTime = performance.now();
+/* ─── Distribution ─────────────────────────────────── */
+function renderTiers() {
+    const users = data.users;
+    const total = users.length;
+    const groups = { high: [], mid: [], low: [] };
+    users.forEach(u => groups[getTier(u.intent_score)].push(u));
+    const avg = (g, f) => g.length ? g.reduce((a, u) => a + (u[f] ?? 0), 0) / g.length : 0;
 
-    function frame(now) {
-        const p     = Math.min((now - startTime) / duration, 1);
-        const eased = 1 - Math.pow(1 - p, 3);
-        el.textContent = (from + (end - from) * eased).toFixed(decimals);
-        if (p < 1) requestAnimationFrame(frame);
+    const last = data.history?.[data.history.length - 1]?.tier_counts;
+    spec('spec-tiers', [
+        ['Sample now', `${groups.high.length} high`, `${groups.low.length} low`],
+        ['Simulation now', last ? `${fmt(last.high)} high` : '—', last ? `${fmt(last.low)} low` : '—'],
+        ['Converted', last ? `${fmt(last.paid)} paid` : '—'],
+    ]);
+
+    $('tier-analysis-grid').innerHTML = TIERS.map((t, i) => {
+        const g = groups[t.key];
+        const pct = total ? (g.length / total) * 100 : 0;
+        return `
+        <div class="card tier-card">
+            <div class="card-top"><span class="card-idx">0${i + 1}/</span><span class="tier label"><span class="dot ${t.key}"></span>${t.label}</span></div>
+            <div class="card-value">${g.length}</div>
+            <div class="meter${t.key === 'high' ? ' signal' : ''}"><i style="width:${pct}%"></i></div>
+            <div class="card-sub">${pct.toFixed(1)}% of sampled users</div>
+            <div class="rows">
+                <div class="row"><span>Avg intent score</span><span>${avg(g, 'intent_score').toFixed(3)}</span></div>
+                <div class="row"><span>Avg credit balance</span><span>${fmt(avg(g, 'credit_balance'))}</span></div>
+                <div class="row"><span>Avg credits received</span><span>${fmt(avg(g, 'total_credits_received'))}</span></div>
+            </div>
+        </div>`;
+    }).join('');
+
+    const hist = data.history ?? [];
+    if (hist.length) {
+        lineChart('cohort', 'cohort-chart', 'cohort-tip', hist.map(h => h.tick), [
+            { label: 'High', data: hist.map(h => h.tier_counts.high), color: css('--tier-high') },
+            { label: 'Mid',  data: hist.map(h => h.tier_counts.mid),  color: css('--tier-mid') },
+            { label: 'Low',  data: hist.map(h => h.tier_counts.low),  color: css('--tier-low') },
+            { label: 'Paid', data: hist.map(h => h.tier_counts.paid), color: css('--tier-paid'), dash: [4, 4] },
+        ]);
     }
-    requestAnimationFrame(frame);
 }
 
-/* ─── ENTRANCE ANIMATION ─────────────────────────────── */
-let entranceDone = false;
-function triggerEntrance() {
-    if (entranceDone) return;
-    entranceDone = true;
+/* ─── Parameters ───────────────────────────────────── */
+const POLICY_DEFAULTS = {
+    'policy-low-max': '0.33', 'policy-mid-min': '0.34', 'policy-high-min': '0.67',
+    'policy-low-credit': '10', 'policy-mid-credit': '25', 'policy-high-credit': '40',
+    'policy-multiplier': '1.2', 'policy-max-topup': '100', 'policy-max-daily': '200',
+};
 
-    const targets = [
-        document.querySelector('.header'),
-        ...document.querySelectorAll('.dash-section'),
+function initPolicy() {
+    $('btn-save-policy').addEventListener('click', () => {
+        const btn = $('btn-save-policy');
+        const low = parseFloat($('policy-low-max').value);
+        $('policy-mid-min').value = (low + 0.01).toFixed(2);
+        renderAll();
+        btn.textContent = 'Applied';
+        btn.classList.add('done');
+        setTimeout(() => { btn.textContent = 'Apply changes'; btn.classList.remove('done'); }, 1800);
+    });
+    $('btn-reset-policy').addEventListener('click', () => {
+        Object.entries(POLICY_DEFAULTS).forEach(([id, v]) => { $(id).value = v; });
+        renderAll();
+    });
+    document.querySelectorAll('.policy input').forEach(i => i.addEventListener('input', renderPolicySpec));
+}
+
+function renderPolicySpec() {
+    const v = id => $(id).value;
+    const changed = Object.entries(POLICY_DEFAULTS).filter(([id, d]) => $(id).value !== d).length;
+    spec('spec-policy', [
+        ['Thresholds', `Low ≤ ${v('policy-low-max')}`, `High ≥ ${v('policy-high-min')}`],
+        ['Ceilings', `${v('policy-max-topup')} per top-up`, `${v('policy-max-daily')} per day`],
+        ['Status', changed ? `${changed} edited` : 'Simulation defaults'],
+    ]);
+}
+
+/* ─── Object drawer ────────────────────────────────── */
+function initDrawer() {
+    $('drawer-close').addEventListener('click', closeDrawer);
+    $('scrim').addEventListener('click', closeDrawer);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && openUserId) closeDrawer(); });
+}
+
+function openDrawer(userId) {
+    if (!data?.users.some(u => u.id === userId)) return;
+    openUserId = userId;
+    renderDrawer(userId);
+    $('drawer').classList.add('open');
+    $('drawer').setAttribute('aria-hidden', 'false');
+    $('scrim').classList.add('open');
+    document.querySelectorAll('#users-tbody tr').forEach(tr => tr.classList.toggle('selected', tr.dataset.user === userId));
+    $('drawer-close').focus();
+}
+
+function closeDrawer() {
+    openUserId = null;
+    $('drawer').classList.remove('open');
+    $('drawer').setAttribute('aria-hidden', 'true');
+    $('scrim').classList.remove('open');
+    document.querySelectorAll('#users-tbody tr.selected').forEach(tr => tr.classList.remove('selected'));
+}
+
+function renderDrawer(userId) {
+    const u = data.users.find(x => x.id === userId);
+    if (!u) return;
+    const tier = getTier(u.intent_score);
+    const tierLabel = TIERS.find(t => t.key === tier).label;
+    const mine = (data.events ?? []).filter(e => e.user_id === u.id).slice(0, 6);
+    const rows = [
+        ['Credit balance', fmt(u.credit_balance)],
+        ['Total received', fmt(u.total_credits_received ?? 0)],
+        ['Sessions', u.total_sessions],
+        ['Feature depth', `${((u.feature_depth ?? 0) * 100).toFixed(1)}%`],
+        ['API usage volume', fmt(u.api_usage_vol ?? 0)],
+        ['Seats invited', u.seats_invited ?? 0],
+        ['Friction proximity', (u.friction_proximity ?? 0).toFixed(2)],
+        ['Last active', shortDate(u.last_active)],
     ];
-
-    targets.forEach((el, i) => {
-        if (!el) return;
-        el.classList.add('animate-in', `d${Math.min(i + 1, 6)}`);
+    $('drawer-body').innerHTML = `
+        <span class="obj-id">usr_${u.id}</span>
+        <h2 class="obj-name">${pretty(u.name)}</h2>
+        <div class="obj-tags">
+            <span class="tag-box"><span class="dot ${tier}"></span>${tierLabel}</span>
+            <span class="tag-box">${cap(pretty(u.persona))}</span>
+            ${u.current_state ? `<span class="tag-box">${cap(pretty(u.current_state))}</span>` : ''}
+        </div>
+        <div class="obj-score">
+            <span class="label">Intent score</span>
+            <b class="mono ${tier === 'high' ? 'score-high' : ''}">${u.intent_score.toFixed(3)}</b>
+            <div class="meter${tier === 'high' ? ' signal' : ''}"><i style="width:${Math.min(100, u.intent_score * 100)}%"></i></div>
+        </div>
+        <div class="obj-section">
+            <span class="label">Properties</span>
+            <div class="rows">${rows.map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
+        </div>
+        <div class="obj-section">
+            <span class="label">Credit decisions</span>
+            <div class="rows">${mine.length
+                ? mine.map(e => `<div class="row"><span>${ACTION_LABELS[e.action] ?? pretty(e.action)}</span><span>+${fmt(e.amount || 0)}</span></div>`).join('')
+                : `<div class="row"><span>None in the latest feed</span><span></span></div>`}
+            </div>
+        </div>`;
+    requestAnimationFrame(() => {
+        const bar = $('drawer-body').querySelector('.meter i');
+        if (bar) bar.style.width = `${Math.min(100, u.intent_score * 100)}%`;
     });
 }
 
-/* ─── CHART ──────────────────────────────────────────── */
-function hexToRgb(hex) {
-    const r = parseInt(hex.slice(1, 3), 16);
-    const g = parseInt(hex.slice(3, 5), 16);
-    const b = parseInt(hex.slice(5, 7), 16);
-    return { r, g, b };
-}
+/* ─── Charts ───────────────────────────────────────── */
+function lineChart(key, canvasId, tipId, labels, series) {
+    const canvas = $(canvasId);
+    if (!canvas || typeof Chart === 'undefined') return;
 
-function makeGradient(ctx, height, hex) {
-    const { r, g, b } = hexToRgb(hex);
-    const grad = ctx.createLinearGradient(0, 0, 0, height);
-    grad.addColorStop(0,   `rgba(${r},${g},${b},0.10)`);
-    grad.addColorStop(0.6, `rgba(${r},${g},${b},0.03)`);
-    grad.addColorStop(1,   `rgba(${r},${g},${b},0)`);
-    return grad;
-}
-
-function customTooltip(context) {
-    const tip = document.getElementById('chart-tooltip');
-    if (!tip) return;
-
-    if (context.tooltip.opacity === 0) {
-        tip.classList.remove('visible');
+    if (charts[key]) {
+        const c = charts[key];
+        c.data.labels = labels;
+        series.forEach((s, i) => { c.data.datasets[i].data = s.data; });
+        c.update('none');
         return;
     }
 
-    const pts = context.tooltip.dataPoints || [];
-    if (!pts.length) return;
+    const mono = css('--mono') || 'monospace';
+    const tickColor = css('--fg-3');
+    const grid = 'rgba(255, 255, 255, 0.07)';
+    const ctx = canvas.getContext('2d');
 
-    const tick  = pts[0].label;
-    const rows  = pts.map(dp => `
-        <div class="tooltip-row">
-            <span class="tooltip-label">
-                <span style="width:6px;height:6px;border-radius:50%;background:${dp.dataset.borderColor};display:inline-block;flex-shrink:0;"></span>
-                ${dp.dataset.label}
-            </span>
-            <span class="tooltip-val">${Number(dp.raw).toLocaleString()}</span>
-        </div>
-    `).join('');
+    const datasets = series.map(s => {
+        let background = 'transparent';
+        if (s.fill) {
+            const g = ctx.createLinearGradient(0, 0, 0, canvas.parentElement.offsetHeight || 300);
+            g.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+            g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            background = g;
+        }
+        return {
+            label: s.label,
+            data: s.data,
+            borderColor: s.color,
+            backgroundColor: background,
+            fill: !!s.fill,
+            borderWidth: 1.5,
+            borderDash: s.dash || [],
+            tension: 0.35,
+            pointRadius: 0,
+            pointHoverRadius: 3.5,
+            pointHoverBackgroundColor: s.color,
+            pointHoverBorderColor: css('--bg'),
+            pointHoverBorderWidth: 2,
+        };
+    });
 
-    tip.innerHTML = `<div class="tooltip-tick">Tick ${tick}</div>${rows}`;
-
-    const { offsetLeft: x0, offsetTop: y0 } = context.chart.canvas;
-    const { caretX, caretY } = context.tooltip;
-
-    // Keep tooltip inside chart bounds
-    const tipW = 160;
-    let left = x0 + caretX + 14;
-    if (left + tipW > window.innerWidth - 20) left = x0 + caretX - tipW - 14;
-
-    tip.style.left = `${left}px`;
-    tip.style.top  = `${y0 + caretY - 28}px`;
-    tip.classList.add('visible');
-}
-
-function renderTimelineChart() {
-    const canvas = document.getElementById('timeline-chart');
-    if (!canvas || timelineChart) return;
-
-    const hist = dashboardData.history || [];
-    if (!hist.length) return;
-    const ctx    = canvas.getContext('2d');
-    const height = canvas.offsetHeight || 260;
-    const labels = hist.map(h => h.tick);
-
-    const blue = '#0279FD';
-
-    const datasets = [
-        {
-            label:                     'Credit Velocity',
-            data:                      hist.map(h => h.credits_dispersed),
-            borderColor:               blue,
-            backgroundColor:           makeGradient(ctx, height, blue),
-            fill:                      true,
-            tension:                   0.45,
-            pointRadius:               0,
-            pointHoverRadius:          4,
-            pointHoverBackgroundColor: blue,
-            pointHoverBorderColor:     '#fff',
-            pointHoverBorderWidth:     2,
-            borderWidth:               1.5,
-        },
-    ];
-
-    const crosshairPlugin = {
+    const crosshair = {
         id: 'crosshair',
         afterDraw(chart) {
-            const { ctx, chartArea, tooltip } = chart;
-            if (!tooltip || tooltip.opacity === 0) return;
-            const x = tooltip.caretX;
-            ctx.save();
-            ctx.setLineDash([3, 4]);
-            ctx.strokeStyle = 'rgba(10, 22, 40, 0.14)';
-            ctx.lineWidth   = 1;
-            ctx.beginPath();
-            ctx.moveTo(x, chartArea.top);
-            ctx.lineTo(x, chartArea.bottom);
-            ctx.stroke();
-            ctx.restore();
+            const t = chart.tooltip;
+            if (!t || !t.getActiveElements().length) return;
+            const { ctx: c, chartArea } = chart;
+            c.save();
+            c.setLineDash([3, 4]);
+            c.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+            c.lineWidth = 1;
+            c.beginPath();
+            c.moveTo(t.caretX, chartArea.top);
+            c.lineTo(t.caretX, chartArea.bottom);
+            c.stroke();
+            c.restore();
         },
     };
 
-    timelineChart = new Chart(ctx, {
+    charts[key] = new Chart(ctx, {
         type: 'line',
         data: { labels, datasets },
-        plugins: [crosshairPlugin],
+        plugins: [crosshair],
         options: {
-            responsive:          true,
+            responsive: true,
             maintainAspectRatio: false,
-            animation: {
-                duration: 1400,
-                easing:   'easeInOutQuart',
-            },
-            interaction: {
-                mode:      'index',
-                intersect: false,
-            },
+            animation: reduceMotion() ? false : { duration: 1200, easing: 'easeInOutQuart' },
+            interaction: { mode: 'index', intersect: false },
             plugins: {
-                legend:  { display: false },
-                tooltip: { enabled: false, external: customTooltip },
+                legend: { display: false },
+                tooltip: { enabled: false, external: ctxTip => externalTip(ctxTip, tipId) },
             },
             scales: {
                 y: {
                     beginAtZero: true,
-                    border:      { display: false },
-                    grid: {
-                        color:     'rgba(10, 22, 40, 0.045)',
-                        lineWidth: 1,
-                    },
-                    ticks: {
-                        color:         'rgba(10, 22, 40, 0.28)',
-                        font:          { size: 10, family: "'SF Mono', ui-monospace, monospace" },
-                        maxTicksLimit: 5,
-                        padding:       10,
-                        callback: v => v.toLocaleString(),
-                    },
+                    border: { display: false },
+                    grid: { color: grid },
+                    ticks: { color: tickColor, font: { family: mono, size: 10 }, maxTicksLimit: 5, padding: 10, callback: v => fmt(v) },
                 },
                 x: {
-                    border: { display: false },
-                    grid:   { display: false },
-                    ticks: {
-                        color:         'rgba(10, 22, 40, 0.28)',
-                        font:          { size: 10, family: "'SF Mono', ui-monospace, monospace" },
-                        maxTicksLimit: 10,
-                        padding:       8,
-                        maxRotation:   0,
-                    },
+                    border: { color: 'rgba(255, 255, 255, 0.33)' },
+                    grid: { display: false },
+                    ticks: { color: tickColor, font: { family: mono, size: 10 }, maxTicksLimit: 8, maxRotation: 0, padding: 8 },
                 },
             },
         },
     });
 }
 
-/* ─── USERS TABLE ────────────────────────────────────── */
-function initFilters() {
-    document.querySelectorAll('.filter-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentFilter = btn.getAttribute('data-filter');
-            renderUsersTable();
-        });
-    });
-
-    document.getElementById('sort-select')?.addEventListener('change', e => {
-        currentSort = e.target.value;
-        renderUsersTable();
-    });
+function externalTip(context, tipId) {
+    const tip = $(tipId);
+    const t = context.tooltip;
+    if (!tip) return;
+    if (t.opacity === 0) { tip.classList.remove('visible'); return; }
+    const pts = t.dataPoints || [];
+    if (!pts.length) return;
+    tip.innerHTML = `<div class="t">Tick ${pts[0].label}</div>` + pts.map(p =>
+        `<div class="r"><span>${p.dataset.label}</span><span>${fmt(p.raw)}</span></div>`
+    ).join('');
+    const wrap = tip.parentElement;
+    const w = tip.offsetWidth || 160;
+    let left = t.caretX + 14;
+    if (left + w > wrap.clientWidth) left = t.caretX - w - 14;
+    tip.style.left = `${Math.max(0, left)}px`;
+    tip.style.top = `${Math.max(0, t.caretY - 24)}px`;
+    tip.classList.add('visible');
 }
 
-function getTier(score) {
-    if (score >= 0.67) return 'high';
-    if (score >= 0.34) return 'mid';
-    return 'low';
-}
-
-function renderUsersTable() {
-    const tbody = document.getElementById('users-tbody');
-    if (!tbody || !dashboardData) return;
-
-    let users = [...dashboardData.users];
-
-    if (currentFilter !== 'all') {
-        users = users.filter(u => getTier(u.intent_score) === currentFilter);
-    }
-
-    users.sort((a, b) => (b[currentSort] ?? 0) - (a[currentSort] ?? 0));
-
-    tbody.innerHTML = users.map(u => {
-        const tier  = getTier(u.intent_score);
-        const depth = ((u.feature_depth ?? 0) * 100).toFixed(0);
-        const time  = new Date(u.last_active).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-        return `
-        <tr onclick="showUserModal('${u.id}')">
-            <td>
-                <div style="font-weight:500;font-size:13px;">${u.name}</div>
-                <div style="font-size:10px;color:rgba(10,22,40,0.32);text-transform:uppercase;letter-spacing:0.05em;margin-top:2px;">${(u.persona ?? '').replace(/_/g, ' ')}</div>
-            </td>
-            <td><span style="font-family:'SF Mono',ui-monospace,monospace;font-size:12px;">${u.intent_score.toFixed(3)}</span></td>
-            <td><span class="tier-tag tier-tag-${tier}">${tier.toUpperCase()}</span></td>
-            <td><span style="font-family:'SF Mono',ui-monospace,monospace;font-weight:600;">${u.credit_balance.toLocaleString()}</span></td>
-            <td><span style="font-family:'SF Mono',ui-monospace,monospace;">${(u.total_credits_received ?? 0).toLocaleString()}</span></td>
-            <td>${u.total_sessions}</td>
-            <td><div class="depth-bar"><div class="depth-bar-fill" style="width:${depth}%"></div></div></td>
-            <td style="font-family:'SF Mono',ui-monospace,monospace;font-size:10px;color:rgba(10,22,40,0.32);">${time}</td>
-        </tr>`;
-    }).join('');
-}
-
-/* ─── EVENTS LIST ────────────────────────────────────── */
-const ACTION_LABELS = {
-    progressive_topup: 'Progressive top-up issued',
-    usage_bonus:       'Usage bonus triggered',
-    low_drip:          'Low-intent drip credit',
-    initial_grant:     'Initial credit grant',
-    credit_topup:      'Credit top-up issued',
-};
-
-function renderEventsList() {
-    const list = document.getElementById('events-list');
-    if (!list || !dashboardData?.events?.length) {
-        if (list) list.innerHTML = `<div style="padding:40px;text-align:center;font-size:12px;color:rgba(10,22,40,0.3);">No events recorded.</div>`;
-        return;
-    }
-
-    const events = dashboardData.events.slice(0, 80);
-    list.innerHTML = events.map(e => {
-        const time   = new Date(e.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        const action = ACTION_LABELS[e.action] ?? (e.action ?? '').replace(/_/g, ' ');
-        const amount = e.amount ? `+${e.amount}` : '';
-
-        return `
-        <div class="event-item">
-            <span class="event-time">${time}</span>
-            <span class="event-user">${e.user_name ?? e.user_id ?? '—'}</span>
-            <span class="event-action">${action}</span>
-            <span class="event-amount">${amount}</span>
-        </div>`;
-    }).join('');
-}
-
-/* ─── TIER ANALYSIS ──────────────────────────────────── */
-function renderTierAnalysis() {
-    const grid = document.getElementById('tier-analysis-grid');
-    if (!grid || !dashboardData) return;
-
-    const users = dashboardData.users;
-    const total = users.length;
-
-    const groups = {
-        high: users.filter(u => getTier(u.intent_score) === 'high'),
-        mid:  users.filter(u => getTier(u.intent_score) === 'mid'),
-        low:  users.filter(u => getTier(u.intent_score) === 'low'),
-    };
-
-    const config = [
-        { key: 'high', label: 'High Intent', color: '#10b981' },
-        { key: 'mid',  label: 'Mid Intent',  color: '#f59e0b' },
-        { key: 'low',  label: 'Low Intent',  color: '#ef4444' },
-    ];
-
-    grid.innerHTML = config.map(t => {
-        const g          = groups[t.key];
-        const count      = g.length;
-        const pct        = total ? ((count / total) * 100).toFixed(1) : '0.0';
-        const avgIntent  = count ? (g.reduce((a, u) => a + u.intent_score, 0) / count).toFixed(3) : '0.000';
-        const avgBalance = count ? Math.round(g.reduce((a, u) => a + u.credit_balance, 0) / count) : 0;
-        const avgRcvd    = count ? Math.round(g.reduce((a, u) => a + (u.total_credits_received ?? 0), 0) / count) : 0;
-
-        return `
-        <div class="tier-analysis-card">
-            <div class="tier-analysis-title">
-                <span style="width:6px;height:6px;border-radius:50%;background:${t.color};display:inline-block;flex-shrink:0;"></span>
-                ${t.label}
-            </div>
-            <div class="tier-analysis-num" style="color:${t.color};">${count.toLocaleString()}</div>
-            <div class="tier-analysis-sub">${pct}% of all users</div>
-            <div class="tier-bar" style="margin-bottom:20px;">
-                <div class="tier-bar-fill" style="width:${pct}%;background:${t.color};"></div>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:0;">
-                <div class="tier-stat-row">
-                    <span class="tier-stat-label">Avg Intent Score</span>
-                    <span class="tier-stat-val">${avgIntent}</span>
-                </div>
-                <div class="tier-stat-row">
-                    <span class="tier-stat-label">Avg Credit Balance</span>
-                    <span class="tier-stat-val">${avgBalance.toLocaleString()}</span>
-                </div>
-                <div class="tier-stat-row">
-                    <span class="tier-stat-label">Avg Credits Received</span>
-                    <span class="tier-stat-val">${avgRcvd.toLocaleString()}</span>
-                </div>
-            </div>
-        </div>`;
-    }).join('');
-}
-
-/* ─── USER MODAL ─────────────────────────────────────── */
-function showUserModal(userId) {
-    const overlay = document.getElementById('user-modal');
-    if (!overlay || !dashboardData) return;
-
-    const u = dashboardData.users.find(x => x.id === userId);
-    if (!u) return;
-
-    const tier = getTier(u.intent_score);
-    const tierColors = { high: '#10b981', mid: '#f59e0b', low: '#ef4444' };
-
-    document.getElementById('modal-header').innerHTML = `
-        <h2>${u.name}</h2>
-        <p style="display:flex;align-items:center;gap:8px;">
-            <span style="text-transform:uppercase;letter-spacing:0.05em;">${(u.persona ?? '').replace(/_/g, ' ')}</span>
-            <span style="color:rgba(10,22,40,0.2);">·</span>
-            <span class="tier-tag tier-tag-${tier}">${tier.toUpperCase()}</span>
-        </p>
-    `;
-
-    document.getElementById('modal-body').innerHTML = `
-        <div class="modal-stat-grid">
-            <div class="modal-stat">
-                <div class="modal-stat-label">Intent Score</div>
-                <div class="modal-stat-val" style="color:${tierColors[tier]};">${u.intent_score.toFixed(3)}</div>
-            </div>
-            <div class="modal-stat">
-                <div class="modal-stat-label">Credit Balance</div>
-                <div class="modal-stat-val">${u.credit_balance.toLocaleString()}</div>
-            </div>
-            <div class="modal-stat">
-                <div class="modal-stat-label">Total Received</div>
-                <div class="modal-stat-val">${(u.total_credits_received ?? 0).toLocaleString()}</div>
-            </div>
-            <div class="modal-stat">
-                <div class="modal-stat-label">Sessions</div>
-                <div class="modal-stat-val">${u.total_sessions}</div>
-            </div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-            <div class="tier-stat-row">
-                <span class="tier-stat-label">Feature Depth</span>
-                <span class="tier-stat-val">${((u.feature_depth ?? 0) * 100).toFixed(1)}%</span>
-            </div>
-            <div class="tier-stat-row">
-                <span class="tier-stat-label">API Usage Volume</span>
-                <span class="tier-stat-val">${(u.api_usage_vol ?? 0).toLocaleString()}</span>
-            </div>
-            <div class="tier-stat-row">
-                <span class="tier-stat-label">Last Active</span>
-                <span class="tier-stat-val">${new Date(u.last_active).toLocaleString()}</span>
-            </div>
-        </div>
-    `;
-
-    overlay.style.display = 'flex';
-}
-
-document.getElementById('modal-close')?.addEventListener('click', () => {
-    document.getElementById('user-modal').style.display = 'none';
-});
-
-document.getElementById('user-modal')?.addEventListener('click', e => {
-    if (e.target === e.currentTarget) e.currentTarget.style.display = 'none';
-});
-
-/* ─── DRAG SECTIONS ──────────────────────────────────── */
-function initDragSections() {
-    const container = document.getElementById('sections-container');
-    const colA      = document.getElementById('col-a');
-    const colB      = document.getElementById('col-b');
-    if (!container || !colA || !colB) return;
-
-    loadSectionOrder();
-
-    let dragEl     = null;
-    let placeholder = null;
-    let rafPending  = false;
-
-    // Placeholder matches the dragged card's exact rendered height
-    function makePlaceholder(fromEl) {
-        const ph = document.createElement('div');
-        ph.className = 'drag-placeholder';
-        ph.style.height = fromEl.getBoundingClientRect().height + 'px';
-        return ph;
-    }
-
-    // Determine which column the cursor is over
-    function getTargetCol(cursorX) {
-        const rA = colA.getBoundingClientRect();
-        const rB = colB.getBoundingClientRect();
-        // Use the gap midpoint between the two columns as the boundary
-        const boundary = (rA.right + rB.left) / 2;
-        return cursorX <= boundary ? colA : colB;
-    }
-
-    // Within a column, find insertion point by Y midpoint of each item
-    function getInsertBefore(col, cursorY) {
-        const items = [...col.querySelectorAll('.dash-section')]
-            .filter(s => s !== dragEl && !s.classList.contains('drag-placeholder'));
-        for (const item of items) {
-            const r = item.getBoundingClientRect();
-            if (cursorY < r.top + r.height / 2) return item;
-        }
-        return null; // append to bottom
-    }
-
-    container.addEventListener('dragstart', e => {
-        dragEl = e.target.closest('.dash-section');
-        if (!dragEl) return;
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', dragEl.dataset.section);
-        placeholder = makePlaceholder(dragEl);
-        // One frame delay so browser captures ghost before opacity change
-        requestAnimationFrame(() => {
-            if (!dragEl) return;
-            dragEl.classList.add('dragging');
-            dragEl.after(placeholder);
-        });
-    });
-
-    container.addEventListener('dragover', e => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        if (!dragEl || !placeholder) return;
-        if (rafPending) return;
-        rafPending = true;
-        const cx = e.clientX, cy = e.clientY;
-        requestAnimationFrame(() => {
-            rafPending = false;
-            if (!dragEl || !placeholder) return;
-            const targetCol   = getTargetCol(cx);
-            const insertBefore = getInsertBefore(targetCol, cy);
-            if (insertBefore) {
-                targetCol.insertBefore(placeholder, insertBefore);
-            } else {
-                targetCol.appendChild(placeholder);
-            }
-        });
-    });
-
-    // Also handle dragover on empty column areas
-    [colA, colB].forEach(col => {
-        col.addEventListener('dragover', e => e.preventDefault());
-    });
-
-    container.addEventListener('dragend', () => {
-        if (!dragEl) return;
-        dragEl.classList.remove('dragging');
-        if (placeholder && placeholder.parentNode) {
-            placeholder.replaceWith(dragEl);
-        }
-        dragEl     = null;
-        placeholder = null;
-        rafPending  = false;
-        saveSectionOrder();
-    });
-
-    container.addEventListener('drop', e => e.preventDefault());
-}
-
-function saveSectionOrder() {
-    try {
-        const colA = document.getElementById('col-a');
-        const colB = document.getElementById('col-b');
-        const orderA = colA ? [...colA.querySelectorAll('.dash-section[data-section]')].map(s => s.dataset.section) : [];
-        const orderB = colB ? [...colB.querySelectorAll('.dash-section[data-section]')].map(s => s.dataset.section) : [];
-        localStorage.setItem('ignitris_col_order', JSON.stringify({ a: orderA, b: orderB }));
-    } catch(e) {}
-}
-
-function loadSectionOrder() {
-    try {
-        const saved = localStorage.getItem('ignitris_col_order');
-        if (!saved) return;
-        const { a, b } = JSON.parse(saved);
-        if (!Array.isArray(a) || !Array.isArray(b)) return;
-
-        const colA = document.getElementById('col-a');
-        const colB = document.getElementById('col-b');
-        if (!colA || !colB) return;
-
-        // Validate all saved IDs exist in the DOM; discard if stale
-        const container = document.getElementById('sections-container');
-        const allIds = new Set([...container.querySelectorAll('.dash-section[data-section]')]
-            .map(s => s.dataset.section));
-        const savedAll = [...a, ...b];
-        if (!savedAll.every(id => allIds.has(id)) || savedAll.length !== allIds.size) {
-            localStorage.removeItem('ignitris_col_order');
-            return;
-        }
-
-        a.forEach(id => {
-            const el = container.querySelector(`[data-section="${id}"]`);
-            if (el) colA.appendChild(el);
-        });
-        b.forEach(id => {
-            const el = container.querySelector(`[data-section="${id}"]`);
-            if (el) colB.appendChild(el);
-        });
-    } catch(e) {}
-}
-
-/* ─── REVENUE ────────────────────────────────────────── */
-function renderRevenue() {
-    const d = dashboardData;
-    if (!d) return;
-
-    // $0.005 per credit — treat simulation period as one month of activity
-    const CREDIT_PRICE = 0.005;
-    const totalCredits = d.summary.total_credits_dispersed;
-    const totalUsers   = d.users.length;
-
-    const grossVolume = totalCredits * CREDIT_PRICE;
-    const mrr         = grossVolume;
-    const arr         = mrr * 12;
-    const arpu        = totalUsers > 0 ? grossVolume / totalUsers : 0;
-
-    countUpDollar('rev-gross', grossVolume);
-    countUpDollar('rev-mrr',   mrr);
-    countUpDollar('rev-arr',   arr);
-    countUpDollarFloat('rev-arpu', arpu);
-}
-
-function countUpDollar(elId, end, duration = 900) {
-    const el = document.getElementById(elId);
+/* ─── Count-up numbers ─────────────────────────────── */
+function countUp(id, end, format) {
+    const el = $(id);
     if (!el) return;
-    const startVal = prevValues[elId] ?? null;
-    if (startVal !== null && startVal === end) return;
-    prevValues[elId] = end;
-    const from = startVal ?? 0;
-    const startTime = performance.now();
+    const from = prevValues[id];
+    if (from === end) return;
+    prevValues[id] = end;
+    if (from === undefined && reduceMotion()) { el.textContent = format(end); return; }
+    const start = from ?? 0;
+    const t0 = performance.now();
+    const dur = 900;
     function frame(now) {
-        const p     = Math.min((now - startTime) / duration, 1);
+        const p = Math.min((now - t0) / dur, 1);
         const eased = 1 - Math.pow(1 - p, 3);
-        el.textContent = '$' + Math.round(from + (end - from) * eased).toLocaleString();
+        el.textContent = format(start + (end - start) * eased);
         if (p < 1) requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
-}
-
-function countUpDollarFloat(elId, end, duration = 900) {
-    const el = document.getElementById(elId);
-    if (!el) return;
-    const startVal = prevValues[elId] ?? null;
-    if (startVal !== null && Math.abs(startVal - end) < 0.005) return;
-    prevValues[elId] = end;
-    const from = startVal ?? 0;
-    const startTime = performance.now();
-    function frame(now) {
-        const p     = Math.min((now - startTime) / duration, 1);
-        const eased = 1 - Math.pow(1 - p, 3);
-        el.textContent = '$' + (from + (end - from) * eased).toFixed(2);
-        if (p < 1) requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
-}
-
-/* ─── EDIT MODE ──────────────────────────────────────── */
-let editMode = false;
-
-function initEditMode() {
-    const btn       = document.getElementById('btn-edit-sections');
-    const container = document.getElementById('sections-container');
-    if (!btn || !container) return;
-
-    btn.addEventListener('click', () => {
-        editMode = !editMode;
-        container.classList.toggle('editing', editMode);
-
-        // Toggle draggable on all sections
-        container.querySelectorAll('.dash-section').forEach(s => {
-            s.draggable = editMode;
-        });
-
-        // Update button label + active styling
-        btn.innerHTML = editMode ? '&#10003; Done' : '&#9881; Edit';
-        btn.classList.toggle('ctrl-btn--active', editMode);
-    });
-}
-
-/* ─── ADD WIDGET PANEL ───────────────────────────────── */
-function initAddWidget() {
-    const overlay = document.getElementById('add-widget-overlay');
-    if (!overlay) return;
-
-    document.getElementById('btn-add-section')?.addEventListener('click', () => {
-        overlay.style.display = 'flex';
-    });
-
-    document.getElementById('add-widget-close')?.addEventListener('click', () => {
-        overlay.style.display = 'none';
-    });
-
-    overlay.addEventListener('click', e => {
-        if (e.target === overlay) overlay.style.display = 'none';
-    });
-}
-
-/* ─── SIDEBAR RESIZE ─────────────────────────────────── */
-function initSidebarResize() {
-    const resizer = document.getElementById('sidebar-resizer');
-    const sidebar = document.getElementById('sidebar');
-    if (!resizer || !sidebar) return;
-
-    let isResizing = false;
-    let startX     = 0;
-    let startWidth = 232;
-
-    resizer.addEventListener('mousedown', e => {
-        isResizing = true;
-        startX     = e.clientX;
-        startWidth = sidebar.offsetWidth;
-        resizer.classList.add('dragging');
-        document.body.style.cursor     = 'col-resize';
-        document.body.style.userSelect = 'none';
-        e.preventDefault();
-    });
-
-    document.addEventListener('mousemove', e => {
-        if (!isResizing) return;
-        const delta    = e.clientX - startX;
-        const newWidth = Math.max(180, Math.min(340, startWidth + delta));
-        document.documentElement.style.setProperty('--sidebar-w', `${newWidth}px`);
-    });
-
-    document.addEventListener('mouseup', () => {
-        if (!isResizing) return;
-        isResizing = false;
-        resizer.classList.remove('dragging');
-        document.body.style.cursor     = '';
-        document.body.style.userSelect = '';
-    });
-}
-
-/* ─── POLICY BUTTONS ─────────────────────────────────── */
-function initPolicyButtons() {
-    document.getElementById('btn-save-policy')?.addEventListener('click', () => {
-        const btn = document.getElementById('btn-save-policy');
-        btn.textContent = 'Applied';
-        setTimeout(() => { btn.textContent = 'Apply Policy Changes'; }, 1800);
-    });
-
-    document.getElementById('btn-reset-policy')?.addEventListener('click', () => {
-        document.getElementById('policy-low-max').value  = '0.33';
-        document.getElementById('policy-mid-min').value  = '0.34';
-        document.getElementById('policy-high-min').value = '0.67';
-        document.getElementById('policy-low-credit').value  = '10';
-        document.getElementById('policy-mid-credit').value  = '25';
-        document.getElementById('policy-high-credit').value = '40';
-        document.getElementById('policy-multiplier').value  = '1.2';
-        document.getElementById('policy-max-topup').value   = '100';
-        document.getElementById('policy-max-daily').value   = '200';
-    });
 }
