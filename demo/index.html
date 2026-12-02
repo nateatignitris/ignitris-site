@@ -5,12 +5,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ignitris Demo</title>
-    <meta name="description" content="Real-time credit sizing overview — intent-driven token distribution by Ignitris.">
+    <meta name="description" content="A sample Ignitris workspace: free credits sized for each user, measured against a control group.">
     <base href="/demo/">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <!-- Open Graph -->
     <meta property="og:title" content="Ignitris - Demo">
-    <meta property="og:description" content="Real-time credit sizing overview — intent-driven token distribution by Ignitris.">
+    <meta property="og:description" content="A sample Ignitris workspace: free credits sized for each user, measured against a control group.">
     <meta property="og:image" content="https://useignitris.com/demo/og-demo.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
@@ -19,7 +19,7 @@
     <!-- Twitter / X card -->
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Ignitris - Demo">
-    <meta name="twitter:description" content="Real-time credit sizing overview — intent-driven token distribution by Ignitris.">
+    <meta name="twitter:description" content="A sample Ignitris workspace: free credits sized for each user, measured against a control group.">
     <meta name="twitter:image" content="https://useignitris.com/demo/og-demo.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -67,14 +67,14 @@
             <nav class="tabs" aria-label="Views">
                 <button class="pill active" data-view="overview">Overview</button>
                 <button class="pill" data-view="users">Users</button>
-                <button class="pill" data-view="events">Live feed</button>
+                <button class="pill" data-view="decisions">Decisions</button>
                 <button class="pill" data-view="tiers">Distribution</button>
                 <button class="pill" data-view="policy">Parameters</button>
             </nav>
-            <div class="status" aria-live="polite">
+            <div class="status" title="Fictional data for demonstration">
                 <span class="status-dot"></span>
-                <span>Live</span>
-                <span class="tick mono" id="status-tick">Tick —</span>
+                <span>Sample data</span>
+                <span class="asof mono" id="status-asof"></span>
             </div>
         </div>
     </header>
@@ -88,56 +88,56 @@
                 <div class="hero">
                     <h1 class="display">Credit Command</h1>
                     <div class="hero-side">
-                        <p class="lede">Every free user, scored by intent and sized for credits in real time. This view tracks how fast credits leave the pool and what that activity is worth.</p>
+                        <p class="lede">A 30-day pilot on a sample AI app. Ignitris sized free credits for 80% of new users. The other 20% kept the old rule of 500 credits at signup, so the two groups can be compared fairly.</p>
                         <div class="spec" id="spec-overview"></div>
                     </div>
                 </div>
 
                 <div class="cards">
                     <div class="card rise">
-                        <div class="card-top"><span class="card-idx">01/</span><span class="label">Total credit activity</span></div>
-                        <div class="card-value" id="today-total">$0</div>
-                        <div class="card-sub">Credits dispersed at $0.005 each</div>
+                        <div class="card-top"><span class="card-idx">01/</span><span class="label">Paid within 14 days</span></div>
+                        <div class="card-value" id="kpi-conv">—</div>
+                        <div class="card-sub" id="kpi-conv-sub"></div>
                     </div>
                     <div class="card rise d1">
-                        <div class="card-top"><span class="card-idx">02/</span><span class="label">Aggregate intent score</span></div>
-                        <div class="card-value" id="agg-intent-score">0.000</div>
-                        <div class="card-sub" id="agg-intent-sub">Mean across sampled users</div>
+                        <div class="card-top"><span class="card-idx">02/</span><span class="label">Extra paying customers</span></div>
+                        <div class="card-value" id="kpi-extra">—</div>
+                        <div class="card-sub" id="kpi-extra-sub"></div>
                     </div>
                     <div class="card rise d2">
-                        <div class="card-top"><span class="card-idx">03/</span><span class="label">Credits dispersed</span></div>
-                        <div class="card-value" id="kpi-credits-dispersed">0</div>
-                        <div class="meter"><i id="pool-bar-fill"></i></div>
-                        <div class="card-sub" id="pool-used">0% of the pool used</div>
+                        <div class="card-top"><span class="card-idx">03/</span><span class="label">Credit cost per signup</span></div>
+                        <div class="card-value" id="kpi-cps">—</div>
+                        <div class="card-sub" id="kpi-cps-sub"></div>
                     </div>
                     <div class="card rise d3">
-                        <div class="card-top"><span class="card-idx">04/</span><span class="label">Pool remaining</span></div>
-                        <div class="card-value" id="pool-remaining">0</div>
-                        <div class="card-sub" id="pool-total">Credits left to allocate</div>
+                        <div class="card-top"><span class="card-idx">04/</span><span class="label">Credit cost per paying customer</span></div>
+                        <div class="card-value" id="kpi-cpp">—</div>
+                        <div class="card-sub" id="kpi-cpp-sub"></div>
                     </div>
                 </div>
 
-                <div class="cohorts" id="cohorts"></div>
-
                 <div class="block">
                     <div class="block-head">
-                        <h2 class="block-title">Credit velocity</h2>
-                        <p class="block-note">Credits dispersed per simulation tick. A falling line means the engine is spending less as more users settle into their tier.</p>
+                        <h2 class="block-title">Ignitris vs control</h2>
+                        <p class="block-note">The share of each group that paid within a given number of days of signing up. Only users who signed up at least 14 days ago are counted, so both groups had the same time to decide.</p>
                     </div>
                     <div class="split">
                         <div class="facts">
-                            <div class="fact"><span class="label">Peak per tick</span><b class="mono" id="fact-peak">—</b></div>
-                            <div class="fact"><span class="label">Average per tick</span><b class="mono" id="fact-avg">—</b></div>
-                            <div class="fact"><span class="label">Latest tick</span><b class="mono" id="fact-latest">—</b></div>
+                            <div class="fact"><span class="label">Lift in paid rate</span><b id="fact-lift">—</b></div>
+                            <div class="fact"><span class="label">95% confidence range</span><b id="fact-ci">—</b></div>
+                            <div class="fact"><span class="label">p-value</span><b id="fact-p">—</b></div>
                         </div>
                         <div class="frame">
                             <div class="frame-head">
-                                <span class="label">Credits per tick</span>
-                                <span class="mono label" id="velocity-range"></span>
+                                <span class="label">Paid by day since signup</span>
+                                <div class="legend">
+                                    <span><i class="key solid"></i>Ignitris <b class="mono" id="n-ignitris"></b></span>
+                                    <span><i class="key dashed"></i>Control <b class="mono" id="n-control"></b></span>
+                                </div>
                             </div>
                             <div class="chart-wrap">
-                                <canvas id="timeline-chart"></canvas>
-                                <div class="chart-tip" id="velocity-tip"></div>
+                                <canvas id="curve-chart" role="img" aria-label="Cumulative share of users who paid, by day since signup, Ignitris versus control"></canvas>
+                                <div class="chart-tip" id="curve-tip"></div>
                             </div>
                         </div>
                     </div>
@@ -145,14 +145,41 @@
 
                 <div class="block">
                     <div class="block-head">
-                        <h2 class="block-title">Unit economics</h2>
-                        <p class="block-note">The simulation window is treated as one month of activity, priced at $0.005 per credit.</p>
+                        <h2 class="block-title">Free-credit spend</h2>
+                        <p class="block-note">What free credits cost in model usage each day, for the Ignitris group. The dashed line estimates what the same users would have cost under the old rule, from the control group's spend per user.</p>
+                    </div>
+                    <div class="split">
+                        <div class="facts">
+                            <div class="fact"><span class="label">Saved vs old rule</span><b id="fact-saved">—</b></div>
+                            <div class="fact"><span class="label">Repeat accounts held</span><b id="fact-held">—</b></div>
+                            <div class="fact"><span class="label">Most expensive day</span><b id="fact-peak">—</b></div>
+                        </div>
+                        <div class="frame">
+                            <div class="frame-head">
+                                <span class="label">Cost per day</span>
+                                <div class="legend">
+                                    <span><i class="key solid"></i>Ignitris</span>
+                                    <span><i class="key dashed"></i>Old rule, estimated</span>
+                                </div>
+                            </div>
+                            <div class="chart-wrap">
+                                <canvas id="spend-chart" role="img" aria-label="Daily cost of free credits, Ignitris versus the old rule"></canvas>
+                                <div class="chart-tip" id="spend-tip"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="block">
+                    <div class="block-head">
+                        <h2 class="block-title">Pilot totals</h2>
+                        <p class="block-note" id="totals-note">Both groups combined. One credit costs $0.004 in model usage.</p>
                     </div>
                     <div class="econ">
-                        <div><span class="label">Gross volume</span><b id="rev-gross">$0</b></div>
-                        <div><span class="label">MRR</span><b id="rev-mrr">$0</b></div>
-                        <div><span class="label">ARR</span><b id="rev-arr">$0</b></div>
-                        <div><span class="label">ARPU</span><b id="rev-arpu">$0.00</b></div>
+                        <div><span class="label">Signups</span><b id="tot-signups">—</b></div>
+                        <div><span class="label">New paying customers</span><b id="tot-paid">—</b></div>
+                        <div><span class="label">New MRR</span><b id="tot-mrr">—</b></div>
+                        <div><span class="label">Free-credit cost</span><b id="tot-cost">—</b></div>
                     </div>
                 </div>
             </section>
@@ -163,7 +190,7 @@
                 <div class="hero">
                     <h1 class="display">User Index</h1>
                     <div class="hero-side">
-                        <p class="lede">Each user as a record: intent score, tier, credit balance and how deep they've gone into the product. Select a row to open it.</p>
+                        <p class="lede">The most recently active users, with their intent score, what the engine gave them and how far they've got. Select a row to see why a user scored what they did.</p>
                         <div class="spec" id="spec-users"></div>
                     </div>
                 </div>
@@ -172,13 +199,21 @@
                     <button class="pill" data-filter="high"><span class="dot high"></span>High</button>
                     <button class="pill" data-filter="mid"><span class="dot mid"></span>Mid</button>
                     <button class="pill" data-filter="low"><span class="dot low"></span>Low</button>
+                    <button class="pill" data-filter="paid"><span class="dot paid"></span>Paying</button>
                     <span class="spacer"></span>
+                    <label class="sr-only" for="group-select">Group</label>
+                    <select class="select" id="group-select">
+                        <option value="all">Both groups</option>
+                        <option value="ignitris">Ignitris group</option>
+                        <option value="control">Control group</option>
+                    </select>
                     <label class="sr-only" for="sort-select">Sort users</label>
                     <select class="select" id="sort-select">
-                        <option value="intent_score">Sort by intent</option>
-                        <option value="credit_balance">Sort by balance</option>
-                        <option value="total_credits_received">Sort by credits received</option>
-                        <option value="total_sessions">Sort by sessions</option>
+                        <option value="last_active">Sort by last active</option>
+                        <option value="score">Sort by score</option>
+                        <option value="credits_used">Sort by credits used</option>
+                        <option value="sessions">Sort by sessions</option>
+                        <option value="signed_up">Sort by signup date</option>
                     </select>
                 </div>
                 <div class="table-wrap">
@@ -186,31 +221,41 @@
                         <thead>
                             <tr>
                                 <th>User</th>
-                                <th class="num">Intent</th>
+                                <th>Group</th>
+                                <th class="num">Score</th>
                                 <th>Tier</th>
-                                <th class="num">Balance</th>
-                                <th class="num">Received</th>
+                                <th class="num">Credits used</th>
+                                <th class="num">Credits left</th>
                                 <th class="num">Sessions</th>
-                                <th>Feature depth</th>
+                                <th class="num">Signed up</th>
                                 <th class="num">Last active</th>
                             </tr>
                         </thead>
                         <tbody id="users-tbody"></tbody>
                     </table>
                 </div>
+                <p class="table-foot" id="users-foot"></p>
             </section>
 
-            <!-- 0.3 Live feed -->
-            <section class="view" id="view-events" data-index="0.3">
+            <!-- 0.3 Decisions -->
+            <section class="view" id="view-decisions" data-index="0.3">
                 <div class="index-row"></div>
                 <div class="hero">
-                    <h1 class="display">Live Feed</h1>
+                    <h1 class="display">Decision Log</h1>
                     <div class="hero-side">
-                        <p class="lede">Every credit decision the engine made, newest first. Each line is one action on one user.</p>
-                        <div class="spec" id="spec-events"></div>
+                        <p class="lede">Every credit decision the engine made, newest first, with the reason it gave. A decision records the score the user had at that moment.</p>
+                        <div class="spec" id="spec-decisions"></div>
                     </div>
                 </div>
-                <div class="toolbar"><span class="label" id="feed-count"></span></div>
+                <div class="toolbar">
+                    <button class="pill active" data-kind="all">All</button>
+                    <button class="pill" data-kind="signup">Signups</button>
+                    <button class="pill" data-kind="topup">Top-ups</button>
+                    <button class="pill" data-kind="none">No top-up</button>
+                    <button class="pill" data-kind="upgraded">Upgrades</button>
+                    <span class="spacer"></span>
+                    <span class="label" id="feed-count"></span>
+                </div>
                 <div class="feed" id="events-list"></div>
             </section>
 
@@ -220,29 +265,28 @@
                 <div class="hero">
                     <h1 class="display">Intent Distribution</h1>
                     <div class="hero-side">
-                        <p class="lede">How users split across intent tiers right now, and how those groups have shifted over the simulation.</p>
+                        <p class="lede">How the Ignitris group splits across intent tiers, and how often each tier paid. If the score works, users with higher scores pay far more often.</p>
                         <div class="spec" id="spec-tiers"></div>
                     </div>
                 </div>
                 <div class="tiers" id="tier-analysis-grid"></div>
                 <div class="block">
                     <div class="block-head">
-                        <h2 class="block-title">Cohort movement</h2>
-                        <p class="block-note">Simulated users in each tier at every tick. Users start at low intent and move up as their signals build.</p>
+                        <h2 class="block-title">Paid rate by score</h2>
+                        <p class="block-note">Users grouped by score in steps of ten, showing the share who paid within 14 days of signing up. Colors follow the tier boundaries set in Parameters.</p>
                     </div>
                     <div class="frame">
                         <div class="frame-head">
-                            <span class="label">Users per tier</span>
+                            <span class="label">Paid within 14 days, by score</span>
                             <div class="legend">
                                 <span><i class="dot high"></i>High</span>
                                 <span><i class="dot mid"></i>Mid</span>
                                 <span><i class="dot low"></i>Low</span>
-                                <span><i class="dot paid"></i>Paid</span>
                             </div>
                         </div>
                         <div class="chart-wrap">
-                            <canvas id="cohort-chart"></canvas>
-                            <div class="chart-tip" id="cohort-tip"></div>
+                            <canvas id="score-chart" role="img" aria-label="Share of users who paid within 14 days, by intent score"></canvas>
+                            <div class="chart-tip" id="score-tip"></div>
                         </div>
                     </div>
                 </div>
@@ -254,39 +298,40 @@
                 <div class="hero">
                     <h1 class="display">Parameters</h1>
                     <div class="hero-side">
-                        <p class="lede">The rules the engine follows: where each tier begins, how many credits each trigger gives, and the limits that keep spend in check.</p>
+                        <p class="lede">The rules the engine follows: where each tier begins, how many credits each decision gives, and the limits on spend.</p>
                         <div class="spec" id="spec-policy"></div>
                     </div>
                 </div>
                 <div class="policy">
                     <div class="policy-group">
                         <span class="card-idx">01/</span>
-                        <h3>Intent thresholds</h3>
-                        <p>The intent scores required to enter each tier.</p>
-                        <div class="field"><label for="policy-low-max">Low intent max</label><input type="number" step="0.01" min="0" max="1" value="0.33" id="policy-low-max"></div>
-                        <div class="field"><label for="policy-mid-min">Mid intent min</label><input type="number" step="0.01" min="0" max="1" value="0.34" id="policy-mid-min" disabled></div>
-                        <div class="field"><label for="policy-high-min">High intent min</label><input type="number" step="0.01" min="0" max="1" value="0.67" id="policy-high-min"></div>
+                        <h3>Intent tiers</h3>
+                        <p>The score, out of 100, where each tier begins.</p>
+                        <div class="field"><label for="policy-low-max">Low intent, up to</label><input type="number" step="1" min="1" max="98" value="39" id="policy-low-max"></div>
+                        <div class="field"><label for="policy-mid-range">Mid intent</label><input type="text" value="40 – 69" id="policy-mid-range" disabled></div>
+                        <div class="field"><label for="policy-high-min">High intent, from</label><input type="number" step="1" min="2" max="99" value="70" id="policy-high-min"></div>
                     </div>
                     <div class="policy-group">
                         <span class="card-idx">02/</span>
-                        <h3>Credit dispersal</h3>
-                        <p>The base credit amounts given for each trigger.</p>
-                        <div class="field"><label for="policy-low-credit">Low credit drip</label><input type="number" step="1" min="1" value="10" id="policy-low-credit"></div>
-                        <div class="field"><label for="policy-mid-credit">Mid usage bonus</label><input type="number" step="1" min="1" value="25" id="policy-mid-credit"></div>
-                        <div class="field"><label for="policy-high-credit">High progressive top-up base</label><input type="number" step="1" min="1" value="40" id="policy-high-credit"></div>
+                        <h3>Credit amounts</h3>
+                        <p>What each decision gives when a user runs out.</p>
+                        <div class="field"><label for="policy-starter">Starter credits at signup</label><input type="number" step="10" min="0" value="150" id="policy-starter"></div>
+                        <div class="field"><label for="policy-mid-topup">Mid-intent top-up, up to twice</label><input type="number" step="10" min="0" value="100" id="policy-mid-topup"></div>
+                        <div class="field"><label for="policy-high-topup">High-intent top-up</label><input type="number" step="10" min="0" value="300" id="policy-high-topup"></div>
                     </div>
                     <div class="policy-group">
                         <span class="card-idx">03/</span>
-                        <h3>Progressive top-ups</h3>
-                        <p>How top-ups grow over time for engaged users, and the ceilings on them.</p>
-                        <div class="field"><label for="policy-multiplier">Top-up multiplier</label><input type="number" step="0.1" min="1" value="1.2" id="policy-multiplier"></div>
-                        <div class="field"><label for="policy-max-topup">Maximum single top-up</label><input type="number" step="1" min="10" value="100" id="policy-max-topup"></div>
-                        <div class="field"><label for="policy-max-daily">Max daily credits per user</label><input type="number" step="1" min="10" value="200" id="policy-max-daily"></div>
+                        <h3>Limits</h3>
+                        <p>Ceilings that hold whatever the score says.</p>
+                        <div class="field"><label for="policy-user-cap">Most free credits per user</label><input type="number" step="50" min="0" value="1000" id="policy-user-cap"></div>
+                        <div class="field"><label for="policy-repeat">Repeat accounts</label><input type="text" value="Starter credits only" id="policy-repeat" disabled></div>
+                        <div class="field"><label for="policy-control">Control group</label><input type="text" value="20% of signups · 500 credits" id="policy-control" disabled></div>
                     </div>
                 </div>
                 <div class="actions">
                     <button class="btn" id="btn-save-policy">Apply changes</button>
                     <button class="link-btn" id="btn-reset-policy">Reset to defaults</button>
+                    <p class="actions-note">Tier changes re-sort users straight away. Credit amounts apply to new decisions only; credits already given don't change.</p>
                 </div>
             </section>
 
@@ -296,7 +341,7 @@
     <footer class="foot">
         <div class="foot-inner">
             <span>© 2026 Ignitris</span>
-            <span>Simulated data. No real customer records.</span>
+            <span>Sample data. These are not real people or customers.</span>
             <span class="mono" id="foot-updated"></span>
         </div>
     </footer>
@@ -305,7 +350,7 @@
     <div class="scrim" id="scrim"></div>
     <aside class="drawer" id="drawer" aria-label="User record" aria-hidden="true">
         <div class="drawer-top">
-            <span class="label">Object · Free user</span>
+            <span class="label" id="drawer-kind">Record</span>
             <button class="icon-btn" id="drawer-close" aria-label="Close record">×</button>
         </div>
         <div id="drawer-body"></div>

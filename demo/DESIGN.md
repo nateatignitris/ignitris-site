@@ -35,3 +35,20 @@ no Palantir logo, name, imagery or fonts.
 - **Metrics** sit on filled cards with a clipped corner and "01/" indexes. Charts sit in outlined frames.
 - **Buttons** are square outlines and invert on hover. Filters are pills.
 - **Records** open in a side panel rather than a modal, so the table stays visible.
+- **Status** reads "Sample data" with a hollow dot. A filled, pulsing dot would claim a live connection.
+
+## Sample data
+
+The page reads `sample_data.json`, made by `scripts/demo_data.py` with a fixed seed. To change the story, edit the
+constants at the top of the script and run `python3 scripts/demo_data.py`.
+
+- **The story:** a fictional AI app runs a 30-day pilot. 80% of signups get credits from Ignitris; a random 20%
+  keep the old rule (500 credits at signup). The overview compares the two groups.
+- **Time is real time:** no ticks or simulation steps. The page moves every date forward by whole days, so the
+  latest moment in the file is always today.
+- **Numbers agree with each other:** users act in visits, and sessions, credits, scores and decisions count only
+  what has happened by now. Each decision records the score at that moment. A user's score breakdown adds up
+  to their score exactly.
+- **The comparison is fair:** paid rates use only users who signed up at least 14 days ago, so both groups had
+  the same time to decide. Lift is shown with its 95% range and p-value, computed on the page from the counts.
+- **People are fictional:** generated names and masked emails only.

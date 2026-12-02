@@ -1,49 +1,154 @@
-/* Ignitris demo console. Renders simulation_results.json; see DESIGN.md for the visual language. */
+/* Ignitris demo console. Renders sample_data.json (made by scripts/demo_data.py).
+   See DESIGN.md for the visual language. All data is fictional. */
 
-const CREDIT_PRICE = 0.005;
 const VIEWS = [
-    { id: 'overview', index: '0.1', name: 'Overview' },
-    { id: 'users',    index: '0.2', name: 'Users' },
-    { id: 'events',   index: '0.3', name: 'Live feed' },
-    { id: 'tiers',    index: '0.4', name: 'Distribution' },
-    { id: 'policy',   index: '0.5', name: 'Parameters' },
+    { id: 'overview',  index: '0.1', name: 'Overview' },
+    { id: 'users',     index: '0.2', name: 'Users' },
+    { id: 'decisions', index: '0.3', name: 'Decisions' },
+    { id: 'tiers',     index: '0.4', name: 'Distribution' },
+    { id: 'policy',    index: '0.5', name: 'Parameters' },
 ];
 const TIERS = [
-    { key: 'high', label: 'High intent', varName: '--tier-high' },
-    { key: 'mid',  label: 'Mid intent',  varName: '--tier-mid' },
-    { key: 'low',  label: 'Low intent',  varName: '--tier-low' },
+    { key: 'high', label: 'High intent' },
+    { key: 'mid',  label: 'Mid intent' },
+    { key: 'low',  label: 'Low intent' },
 ];
-const ACTION_LABELS = {
-    low_intent_drip:   'Low-intent drip credit',
-    low_drip:          'Low-intent drip credit',
-    progressive_topup: 'Progressive top-up issued',
-    usage_bonus:       'Usage bonus triggered',
-    initial_grant:     'Initial credit grant',
-    credit_topup:      'Credit top-up issued',
+const ACTIONS = {
+    starter:       { label: 'Starter credits',        kind: 'signup' },
+    control_grant: { label: 'Standard grant',         kind: 'signup' },
+    topup_mid:     { label: 'Top-up, mid intent',     kind: 'topup' },
+    topup_high:    { label: 'Top-up, high intent',    kind: 'topup' },
+    skipped:       { label: 'No top-up',              kind: 'none' },
+    held:          { label: 'Held, repeat account',   kind: 'none' },
+    upgraded:      { label: 'Upgraded to Pro',        kind: 'upgraded' },
 };
+const MINUS = '−';
 
 let data = null;
-let currentView = 'overview';
+let meta = null;
+let dayShift = 0;
 let currentFilter = 'all';
-let currentSort = 'intent_score';
+let currentGroup = 'all';
+let currentSort = 'last_active';
+let currentKind = 'all';
 let openUserId = null;
 const charts = {};
 const prevValues = {};
 
 const $ = id => document.getElementById(id);
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const fmt = n => Math.round(n).toLocaleString('en-US');
-const pretty = s => (s ?? '').replace(/_/g, ' ');
-const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function getTier(score) {
-    const high = parseFloat($('policy-high-min')?.value) || 0.67;
-    const lowMax = parseFloat($('policy-low-max')?.value) || 0.33;
-    if (score >= high) return 'high';
-    if (score > lowMax) return 'mid';
-    return 'low';
+/* ─── Formatting ───────────────────────────────────── */
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const signed = (n, f = fmt) => (n > 0 ? '+' : n < 0 ? MINUS : '') + f(Math.abs(n));
+const pct = (x, d = 1) => (x * 100).toFixed(d) + '%';
+const signedPct = (x, d = 0) => signed(x * 100, v => v.toFixed(d)) + '%';
+const money = n => n >= 100 ? '$' + fmt(n) : '$' + n.toFixed(2);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* Dates in the file are local wall-clock times. The page moves them forward by whole days so the
+   file's last moment lands on the most recent matching time today, keeping the sample current. */
+function parseLocal(s) {
+    const [d, t = '00:00:00'] = s.split('T');
+    const [y, m, day] = d.split('-').map(Number);
+    const [h, mi, sec] = t.split(':').map(Number);
+    return new Date(y, m - 1, day, h, mi, sec || 0);
 }
+function at(s) {
+    const d = parseLocal(s);
+    d.setDate(d.getDate() + dayShift);
+    return d;
+}
+function computeShift(asOfStr) {
+    const asOf = parseLocal(asOfStr);
+    const now = new Date();
+    const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), asOf.getHours(), asOf.getMinutes(), asOf.getSeconds());
+    if (target > now) target.setDate(target.getDate() - 1);
+    const a = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate());
+    const b = new Date(target.getFullYear(), target.getMonth(), target.getDate());
+    dayShift = Math.round((b - a) / 864e5);
+}
+const dayLabel = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const clock = d => d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+function when(d) {
+    const now = at(meta.as_of);
+    const y = new Date(now); y.setDate(y.getDate() - 1);
+    if (sameDay(d, now)) return `Today ${clock(d)}`;
+    if (sameDay(d, y)) return `Yesterday ${clock(d)}`;
+    return `${dayLabel(d)}, ${clock(d)}`;
+}
+function periodDays() {
+    const start = at(meta.start);
+    return Array.from({ length: meta.days }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d; });
+}
+function periodLabel() {
+    const days = periodDays();
+    return `${dayLabel(days[0])} – ${dayLabel(days[days.length - 1])}`;
+}
+
+/* ─── Statistics ───────────────────────────────────── */
+function erf(x) {
+    const s = Math.sign(x); x = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * x);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return s * y;
+}
+const normCdf = z => 0.5 * (1 + erf(z / Math.SQRT2));
+
+function groupTotals(group, lo = 0, hi = 100) {
+    const t = { users: 0, matured: 0, paid: 0, used: 0, repeat: 0, scoreSum: 0 };
+    data.buckets[group].forEach((b, score) => {
+        if (score < lo || score > hi) return;
+        t.users += b[0]; t.matured += b[1]; t.paid += b[2]; t.used += b[3]; t.repeat += b[4]; t.scoreSum += score * b[0];
+    });
+    return t;
+}
+
+function experiment() {
+    const T = groupTotals('ignitris'), C = groupTotals('control');
+    const pt = T.paid / T.matured, pc = C.paid / C.matured;
+    const diff = pt - pc;
+    const se = Math.sqrt(pt * (1 - pt) / T.matured + pc * (1 - pc) / C.matured);
+    const z = diff / se;
+    const p = 2 * (1 - normCdf(Math.abs(z)));
+    // Relative lift and its 95% range, from the log of the ratio of the two rates.
+    const seLog = Math.sqrt((1 - pt) / (pt * T.matured) + (1 - pc) / (pc * C.matured));
+    const ratio = pt / pc;
+    const costT = T.used * meta.credit_cost, costC = C.used * meta.credit_cost;
+    return {
+        T, C, pt, pc, p,
+        lift: ratio - 1,
+        liftLo: ratio * Math.exp(-1.96 * seLog) - 1,
+        liftHi: ratio * Math.exp(1.96 * seLog) - 1,
+        extra: diff * T.matured,
+        extraLo: (diff - 1.96 * se) * T.matured,
+        extraHi: (diff + 1.96 * se) * T.matured,
+        cpsT: costT / T.users, cpsC: costC / C.users,
+        cppT: (costT / T.users) / pt, cppC: (costC / C.users) / pc,
+    };
+}
+
+/* ─── Tiers (driven by Parameters) ─────────────────── */
+function thresholds() {
+    let lowMax = parseInt($('policy-low-max').value, 10);
+    let highMin = parseInt($('policy-high-min').value, 10);
+    if (!Number.isFinite(lowMax)) lowMax = meta.policy.low_max;
+    if (!Number.isFinite(highMin)) highMin = meta.policy.high_min;
+    lowMax = Math.min(98, Math.max(1, lowMax));
+    highMin = Math.min(99, Math.max(lowMax + 1, highMin));
+    return { lowMax, highMin };
+}
+function tierOf(score) {
+    const { lowMax, highMin } = thresholds();
+    return score >= highMin ? 'high' : score > lowMax ? 'mid' : 'low';
+}
+function tierRange(key) {
+    const { lowMax, highMin } = thresholds();
+    return key === 'high' ? [highMin, 99] : key === 'mid' ? [lowMax + 1, highMin - 1] : [1, lowMax];
+}
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
 /* ─── Init ─────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
@@ -53,7 +158,6 @@ document.addEventListener('DOMContentLoaded', () => {
     initPolicy();
     initDrawer();
     loadData();
-    setInterval(loadData, 8000);
 
     const gate = $('gate');
     const gateOpen = gate && gate.style.display !== 'none';
@@ -89,7 +193,8 @@ function initNavigation() {
 }
 
 function viewFromHash() {
-    const id = location.hash.replace('#', '');
+    let id = location.hash.replace('#', '');
+    if (id === 'events') id = 'decisions';
     return VIEWS.some(v => v.id === id) ? id : 'overview';
 }
 
@@ -100,8 +205,11 @@ function goTo(viewId) {
 
 function switchView(viewId, { silent = false } = {}) {
     if (!VIEWS.some(v => v.id === viewId)) viewId = 'overview';
-    currentView = viewId;
-    document.querySelectorAll('.tabs .pill').forEach(p => p.classList.toggle('active', p.dataset.view === viewId));
+    document.querySelectorAll('.tabs .pill').forEach(p => {
+        const on = p.dataset.view === viewId;
+        p.classList.toggle('active', on);
+        if (on) p.setAttribute('aria-current', 'page'); else p.removeAttribute('aria-current');
+    });
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${viewId}`));
     window.scrollTo(0, 0);
     if (!silent) typeTitle(activeTitle());
@@ -143,11 +251,14 @@ function typeTitle(el) {
 /* ─── Data ─────────────────────────────────────────── */
 async function loadData() {
     try {
-        const res = await fetch('simulation_results.json', { cache: 'no-store' });
+        const res = await fetch('sample_data.json');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         data = await res.json();
+        meta = data.meta;
+        computeShift(meta.as_of);
         renderAll();
     } catch (err) {
-        console.error('Failed to load simulation_results.json', err);
+        console.error('Failed to load sample_data.json', err);
     }
 }
 
@@ -156,16 +267,16 @@ function renderAll() {
     renderStatus();
     renderOverview();
     renderUsers();
-    renderEvents();
+    renderDecisions();
     renderTiers();
     renderPolicySpec();
     if (openUserId) renderDrawer(openUserId);
 }
 
 function renderStatus() {
-    $('status-tick').textContent = `Tick ${data.summary.current_tick}`;
-    const last = data.history?.[data.history.length - 1];
-    if (last) $('foot-updated').textContent = `Simulation clock ${new Date(last.timestamp).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`;
+    const asOf = at(meta.as_of);
+    $('status-asof').textContent = `${dayLabel(asOf)}, ${clock(asOf)}`;
+    $('foot-updated').textContent = `Data as of ${dayLabel(asOf)}, ${asOf.getFullYear()}, ${clock(asOf)}`;
 }
 
 function spec(id, columns) {
@@ -178,67 +289,88 @@ function spec(id, columns) {
 
 /* ─── Overview ─────────────────────────────────────── */
 function renderOverview() {
-    const s = data.summary;
-    const users = data.users;
-    const pool = data.pool ?? { total_allocated: 1000000, total_remaining: 1000000 - s.total_credits_dispersed, utilization_pct: s.total_credits_dispersed / 10000 };
+    const x = experiment();
+    const controlPct = Math.round(meta.control_share * 100);
 
     spec('spec-overview', [
-        ['Dataset', 'Simulation', `${fmt(s.total_users)} users`],
-        ['Clock', `Tick ${s.current_tick}`, `${fmt(s.total_events)} events`],
-        ['Pool', `${fmt(pool.total_allocated)} credits`, `${pool.utilization_pct.toFixed(1)}% used`],
+        ['Workspace', meta.workspace, `${meta.plan.name} plan, $${meta.plan.price}/mo`],
+        ['Pilot', periodLabel(), `${meta.days} days`],
+        ['Split', `${100 - controlPct}% Ignitris`, `${controlPct}% control`],
     ]);
 
-    countUp('today-total', s.total_credits_dispersed * CREDIT_PRICE, v => '$' + fmt(v));
-    const avgIntent = users.reduce((a, u) => a + u.intent_score, 0) / users.length;
-    countUp('agg-intent-score', avgIntent, v => v.toFixed(3));
-    $('agg-intent-sub').textContent = `Mean across ${users.length} sampled users`;
-    countUp('kpi-credits-dispersed', s.total_credits_dispersed, fmt);
-    countUp('pool-remaining', pool.total_remaining, fmt);
-    $('pool-used').textContent = `${pool.utilization_pct.toFixed(1)}% of the pool used`;
-    $('pool-total').textContent = `Of ${fmt(pool.total_allocated)} allocated`;
-    requestAnimationFrame(() => { $('pool-bar-fill').style.width = `${Math.min(100, pool.utilization_pct)}%`; });
+    countUp('kpi-conv', x.pt, v => pct(v));
+    $('kpi-conv-sub').textContent = `Control ${pct(x.pc)} · ${signedPct(x.lift)}`;
+    countUp('kpi-extra', x.extra, v => signed(v));
+    $('kpi-extra-sub').textContent = `95% range ${signed(x.extraLo)} to ${signed(x.extraHi)}`;
+    countUp('kpi-cps', x.cpsT, money);
+    $('kpi-cps-sub').textContent = `Control ${money(x.cpsC)} · ${signedPct(x.cpsT / x.cpsC - 1)}`;
+    countUp('kpi-cpp', x.cppT, money);
+    $('kpi-cpp-sub').textContent = `Control ${money(x.cppC)} · ${signedPct(x.cppT / x.cppC - 1)}`;
 
-    const counts = tierCounts(users);
-    $('cohorts').innerHTML = TIERS.map(t =>
-        `<button class="tag-box" data-goto-filter="${t.key}"><span class="dot ${t.key}"></span>${t.label}<span class="n">${counts[t.key]}</span></button>`
-    ).join('');
-    $('cohorts').querySelectorAll('[data-goto-filter]').forEach(b => b.addEventListener('click', () => {
-        setFilter(b.dataset.gotoFilter);
-        goTo('users');
-    }));
+    $('fact-lift').textContent = signedPct(x.lift);
+    $('fact-ci').textContent = `${signedPct(x.liftLo)} to ${signedPct(x.liftHi)}`;
+    $('fact-p').textContent = x.p < 0.001 ? '< 0.001' : x.p.toFixed(3);
+    $('n-ignitris').textContent = `n = ${fmt(x.T.matured)}`;
+    $('n-control').textContent = `n = ${fmt(x.C.matured)}`;
 
-    const hist = data.history ?? [];
-    if (hist.length) {
-        const vals = hist.map(h => h.credits_dispersed);
-        const peak = Math.max(...vals);
-        const peakTick = hist[vals.indexOf(peak)].tick;
-        $('fact-peak').textContent = `${fmt(peak)}`;
-        $('fact-peak').title = `Tick ${peakTick}`;
-        $('fact-avg').textContent = fmt(vals.reduce((a, b) => a + b, 0) / vals.length);
-        $('fact-latest').textContent = fmt(vals[vals.length - 1]);
-        $('velocity-range').textContent = `Ticks ${hist[0].tick}–${hist[hist.length - 1].tick}`;
-        lineChart('velocity', 'timeline-chart', 'velocity-tip', hist.map(h => h.tick), [
-            { label: 'Credits', data: vals, color: css('--fg'), fill: true },
-        ]);
-    }
+    const curveT = data.curve.ignitris.map(v => v / x.T.matured);
+    const curveC = data.curve.control.map(v => v / x.C.matured);
+    lineChart('curve', 'curve-chart', 'curve-tip', curveT.map((_, i) => i), [
+        { label: 'Ignitris', data: curveT, color: css('--fg') },
+        { label: 'Control', data: curveC, color: css('--fg-3'), dash: [5, 4] },
+    ], {
+        y: v => pct(v, 1),
+        tick: v => `Day ${v}`,
+        title: i => i === 0 ? 'Signup day' : `Day ${i} after signup`,
+        value: v => pct(v, 2),
+    });
 
-    const gross = s.total_credits_dispersed * CREDIT_PRICE;
-    countUp('rev-gross', gross, v => '$' + fmt(v));
-    countUp('rev-mrr', gross, v => '$' + fmt(v));
-    countUp('rev-arr', gross * 12, v => '$' + fmt(v));
-    countUp('rev-arpu', s.total_users ? gross / s.total_users : 0, v => '$' + v.toFixed(2));
-}
+    // Spend: the Ignitris group, and the control group's spend per user scaled to the Ignitris group's size.
+    const days = periodDays();
+    let cumT = 0, cumC = 0;
+    const actual = [], estimate = [];
+    data.daily.forEach(r => {
+        cumT += r.signups[0]; cumC += r.signups[1];
+        actual.push(r.credits[0] * meta.credit_cost);
+        estimate.push(cumC ? r.credits[1] * meta.credit_cost * (cumT / cumC) : null);
+    });
+    const saved = estimate.reduce((a, v, i) => a + (v ?? actual[i]) - actual[i], 0);
+    const held = data.daily.reduce((a, r) => a + r.held, 0);
+    const peak = Math.max(...actual);
+    const peakDay = days[actual.indexOf(peak)];
+    $('fact-saved').textContent = money(saved);
+    $('fact-held').textContent = fmt(held);
+    $('fact-peak').textContent = money(peak);
+    $('fact-peak').title = dayLabel(peakDay);
+    lineChart('spend', 'spend-chart', 'spend-tip', days.map(dayLabel), [
+        { label: 'Ignitris', data: actual, color: css('--fg'), fill: true },
+        { label: 'Old rule, est.', data: estimate, color: css('--fg-3'), dash: [5, 4] },
+    ], {
+        y: v => '$' + fmt(v),
+        title: i => days[i].toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+        value: v => money(v),
+    });
 
-function tierCounts(users) {
-    const c = { high: 0, mid: 0, low: 0 };
-    users.forEach(u => c[getTier(u.intent_score)]++);
-    return c;
+    const signups = data.daily.reduce((a, r) => a + r.signups[0] + r.signups[1], 0);
+    const paid = data.daily.reduce((a, r) => a + r.paid[0] + r.paid[1], 0);
+    const cost = data.daily.reduce((a, r) => a + r.credits[0] + r.credits[1], 0) * meta.credit_cost;
+    $('totals-note').textContent = `Both groups combined, ${periodLabel()}. One credit costs $${meta.credit_cost} in model usage.`;
+    countUp('tot-signups', signups, fmt);
+    countUp('tot-paid', paid, fmt);
+    countUp('tot-mrr', paid * meta.plan.price, v => '$' + fmt(v));
+    countUp('tot-cost', cost, v => '$' + fmt(v));
 }
 
 /* ─── Users ────────────────────────────────────────── */
 function initFilters() {
     document.querySelectorAll('[data-filter]').forEach(btn => btn.addEventListener('click', () => setFilter(btn.dataset.filter)));
+    document.querySelectorAll('[data-kind]').forEach(btn => btn.addEventListener('click', () => {
+        currentKind = btn.dataset.kind;
+        document.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('active', b === btn));
+        renderDecisions();
+    }));
     $('sort-select').addEventListener('change', e => { currentSort = e.target.value; renderUsers(); });
+    $('group-select').addEventListener('change', e => { currentGroup = e.target.value; renderUsers(); });
 }
 
 function setFilter(key) {
@@ -250,73 +382,75 @@ function setFilter(key) {
 function renderUsers() {
     if (!data) return;
     const all = data.users;
-    const personas = {};
-    all.forEach(u => { personas[u.persona] = (personas[u.persona] || 0) + 1; });
-    const topPersonas = Object.entries(personas).sort((a, b) => b[1] - a[1]).slice(0, 2);
+    const { lowMax, highMin } = thresholds();
+    const paying = all.filter(u => u.status === 'paid').length;
     spec('spec-users', [
-        ['Sample', `${all.length} users shown`, `of ${fmt(data.summary.total_users)} simulated`],
-        ['Tiers', `High ≥ ${$('policy-high-min').value}`, `Low ≤ ${$('policy-low-max').value}`],
-        ['Top personas', ...topPersonas.map(([p, n]) => `${pretty(p)} ${n}`)],
+        ['Showing', `${all.length} most recent`, `of ${fmt(meta.total_users)} users`],
+        ['Tiers', `High ≥ ${highMin}`, `Low ≤ ${lowMax}`],
+        ['In view', `${paying} paying`, `${all.filter(u => u.repeat).length} repeat accounts`],
     ]);
 
-    let users = currentFilter === 'all' ? [...all] : all.filter(u => getTier(u.intent_score) === currentFilter);
-    users.sort((a, b) => (b[currentSort] ?? 0) - (a[currentSort] ?? 0));
+    let users = all.filter(u => currentGroup === 'all' || u.group === currentGroup);
+    if (currentFilter === 'paid') users = users.filter(u => u.status === 'paid');
+    else if (currentFilter !== 'all') users = users.filter(u => tierOf(u.score) === currentFilter);
+    const key = currentSort;
+    const val = u => key === 'last_active' || key === 'signed_up' ? parseLocal(u[key]).getTime() : (u[key] ?? 0);
+    users.sort((a, b) => val(b) - val(a));
 
-    $('users-tbody').innerHTML = users.map(u => {
-        const tier = getTier(u.intent_score);
-        const depth = Math.round((u.feature_depth ?? 0) * 100);
+    $('users-tbody').innerHTML = users.length ? users.map(u => {
+        const tier = tierOf(u.score);
         return `
         <tr data-user="${u.id}" class="${u.id === openUserId ? 'selected' : ''}" tabindex="0">
-            <td><div class="who"><span>${pretty(u.name)}</span><small>${pretty(u.persona)}</small></div></td>
-            <td class="num mono ${tier === 'high' ? 'score-high' : ''}">${u.intent_score.toFixed(3)}</td>
-            <td><span class="tier"><span class="dot ${tier}"></span>${tier[0].toUpperCase() + tier.slice(1)}</span></td>
-            <td class="num mono">${fmt(u.credit_balance)}</td>
-            <td class="num mono">${fmt(u.total_credits_received ?? 0)}</td>
-            <td class="num mono">${u.total_sessions}</td>
-            <td><div class="bar" title="${depth}%"><i style="width:${depth}%"></i></div></td>
-            <td class="num mono">${shortDate(u.last_active)}</td>
+            <td><div class="who"><span>${esc(u.name)}${u.repeat ? '<i class="flag" title="Repeat account">Repeat</i>' : ''}</span><small>${esc(u.email)}</small></div></td>
+            <td class="${u.group === 'control' ? 'muted' : ''}">${u.group === 'control' ? 'Control' : 'Ignitris'}</td>
+            <td class="num mono ${tier === 'high' ? 'score-high' : ''}">${u.score}</td>
+            <td><span class="tier"><span class="dot ${u.status === 'paid' ? 'paid' : tier}"></span>${u.status === 'paid' ? 'Paying' : cap(tier)}</span></td>
+            <td class="num mono">${fmt(u.credits_used)}</td>
+            <td class="num mono">${u.credits_left == null ? '<span class="muted">Pro</span>' : fmt(u.credits_left)}</td>
+            <td class="num mono">${u.sessions}</td>
+            <td class="num mono">${dayLabel(at(u.signed_up))}</td>
+            <td class="num mono">${when(at(u.last_active))}</td>
         </tr>`;
-    }).join('');
+    }).join('') : `<tr class="empty"><td colspan="9">No users match these filters.</td></tr>`;
+    $('users-foot').textContent = `${users.length} of ${all.length} shown`;
 
-    $('users-tbody').querySelectorAll('tr').forEach(tr => {
+    $('users-tbody').querySelectorAll('tr[data-user]').forEach(tr => {
         tr.addEventListener('click', () => openDrawer(tr.dataset.user));
         tr.addEventListener('keydown', e => { if (e.key === 'Enter') openDrawer(tr.dataset.user); });
     });
 }
 
-function shortDate(iso) {
-    return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-}
-
-/* ─── Live feed ────────────────────────────────────── */
-function renderEvents() {
+/* ─── Decisions ────────────────────────────────────── */
+function renderDecisions() {
+    if (!data) return;
     const list = $('events-list');
-    const events = (data.events ?? []).slice(0, 80);
+    const all = data.events;
     const byId = Object.fromEntries(data.users.map(u => [u.id, u]));
-    const actions = [...new Set(events.map(e => ACTION_LABELS[e.action] ?? pretty(e.action)))];
-
-    spec('spec-events', [
-        ['Showing', `${events.length} latest`, `${fmt(data.summary.total_events)} in total`],
-        ['Credits in view', `${fmt(events.reduce((a, e) => a + (e.amount || 0), 0))}`],
-        ['Actions', ...actions.slice(0, 2)],
+    const given = all.filter(e => ACTIONS[e.action].kind !== 'upgraded').reduce((a, e) => a + e.amount, 0);
+    const oldest = at(all[all.length - 1].t);
+    spec('spec-decisions', [
+        ['Showing', `${all.length} latest`, `since ${clock(oldest)}`],
+        ['Credits given', fmt(given), `${all.filter(e => ACTIONS[e.action].kind === 'topup').length} top-ups`],
+        ['Held back', `${all.filter(e => ACTIONS[e.action].kind === 'none').length} decisions`, `${all.filter(e => e.action === 'upgraded').length} upgrades`],
     ]);
-    $('feed-count').textContent = `${events.length} decisions · newest first`;
 
+    const events = currentKind === 'all' ? all : all.filter(e => ACTIONS[e.action].kind === currentKind);
+    $('feed-count').textContent = `${events.length} decisions · newest first`;
     if (!events.length) {
-        list.innerHTML = `<div class="feed-row"><span class="act">No credit decisions recorded yet.</span></div>`;
+        list.innerHTML = `<div class="feed-row empty"><span class="act">No decisions of this kind in view.</span></div>`;
         return;
     }
     list.innerHTML = events.map(e => {
-        const u = byId[e.user_id];
-        const who = u
-            ? `<button data-open-user="${u.id}">${pretty(u.name)}</button>`
-            : `<span class="mono">usr_${e.user_id}</span>`;
+        const u = byId[e.user];
+        const a = ACTIONS[e.action];
+        const showTier = a.kind === 'topup' || a.kind === 'none';
+        const amt = e.action === 'upgraded' ? `$${e.amount}/mo` : e.amount ? '+' + fmt(e.amount) : '<span class="muted">0</span>';
         return `
         <div class="feed-row">
-            <span class="time">${new Date(e.timestamp).toLocaleTimeString('en-US', { hour12: false })}</span>
-            <span>${who}</span>
-            <span class="act">${ACTION_LABELS[e.action] ?? pretty(e.action)} <span class="tier"><span class="dot ${e.tier}"></span></span></span>
-            <span class="amt">${e.amount ? '+' + fmt(e.amount) : ''}</span>
+            <span class="time">${clock(at(e.t))}</span>
+            <span><button data-open-user="${u.id}">${esc(u.name)}</button></span>
+            <span class="act">${showTier ? `<span class="dot ${e.tier}"></span>` : '<span class="dot none"></span>'}<span class="what">${a.label}<small>${esc(e.reason)}</small></span></span>
+            <span class="amt">${amt}</span>
         </div>`;
     }).join('');
     list.querySelectorAll('[data-open-user]').forEach(b => b.addEventListener('click', () => openDrawer(b.dataset.openUser)));
@@ -324,66 +458,66 @@ function renderEvents() {
 
 /* ─── Distribution ─────────────────────────────────── */
 function renderTiers() {
-    const users = data.users;
-    const total = users.length;
-    const groups = { high: [], mid: [], low: [] };
-    users.forEach(u => groups[getTier(u.intent_score)].push(u));
-    const avg = (g, f) => g.length ? g.reduce((a, u) => a + (u[f] ?? 0), 0) / g.length : 0;
-
-    const last = data.history?.[data.history.length - 1]?.tier_counts;
+    const T = groupTotals('ignitris');
+    const stats = TIERS.map(t => {
+        const [lo, hi] = tierRange(t.key);
+        const g = groupTotals('ignitris', lo, hi);
+        return { ...t, lo, hi, ...g, rate: g.matured ? g.paid / g.matured : 0 };
+    });
+    const { lowMax, highMin } = thresholds();
     spec('spec-tiers', [
-        ['Sample now', `${groups.high.length} high`, `${groups.low.length} low`],
-        ['Simulation now', last ? `${fmt(last.high)} high` : '—', last ? `${fmt(last.low)} low` : '—'],
-        ['Converted', last ? `${fmt(last.paid)} paid` : '—'],
+        ['Group', 'Ignitris', `${fmt(T.users)} users`],
+        ['Tiers', `High ≥ ${highMin}`, `Low ≤ ${lowMax}`],
+        ['Paid in 14 days', `High ${pct(stats[0].rate)}`, `Low ${pct(stats[2].rate)}`],
     ]);
 
-    $('tier-analysis-grid').innerHTML = TIERS.map((t, i) => {
-        const g = groups[t.key];
-        const pct = total ? (g.length / total) * 100 : 0;
+    $('tier-analysis-grid').innerHTML = stats.map((s, i) => {
+        const share = T.users ? s.users / T.users : 0;
         return `
         <div class="card tier-card">
-            <div class="card-top"><span class="card-idx">0${i + 1}/</span><span class="tier label"><span class="dot ${t.key}"></span>${t.label}</span></div>
-            <div class="card-value">${g.length}</div>
-            <div class="meter${t.key === 'high' ? ' signal' : ''}"><i style="width:${pct}%"></i></div>
-            <div class="card-sub">${pct.toFixed(1)}% of sampled users</div>
+            <div class="card-top"><span class="card-idx">0${i + 1}/</span><span class="tier label"><span class="dot ${s.key}"></span>${s.label} · ${s.lo}–${s.hi}</span></div>
+            <div class="card-value">${fmt(s.users)}</div>
+            <div class="meter${s.key === 'high' ? ' signal' : ''}"><i style="width:${(share * 100).toFixed(1)}%"></i></div>
+            <div class="card-sub">${pct(share)} of users</div>
             <div class="rows">
-                <div class="row"><span>Avg intent score</span><span>${avg(g, 'intent_score').toFixed(3)}</span></div>
-                <div class="row"><span>Avg credit balance</span><span>${fmt(avg(g, 'credit_balance'))}</span></div>
-                <div class="row"><span>Avg credits received</span><span>${fmt(avg(g, 'total_credits_received'))}</span></div>
+                <div class="row"><span>Paid within 14 days</span><span class="${s.key === 'high' ? 'score-high' : ''}">${pct(s.rate)}</span></div>
+                <div class="row"><span>Average credits used</span><span>${s.users ? fmt(s.used / s.users) : '—'}</span></div>
+                <div class="row"><span>Average score</span><span>${s.users ? Math.round(s.scoreSum / s.users) : '—'}</span></div>
             </div>
         </div>`;
     }).join('');
 
-    const hist = data.history ?? [];
-    if (hist.length) {
-        lineChart('cohort', 'cohort-chart', 'cohort-tip', hist.map(h => h.tick), [
-            { label: 'High', data: hist.map(h => h.tier_counts.high), color: css('--tier-high') },
-            { label: 'Mid',  data: hist.map(h => h.tier_counts.mid),  color: css('--tier-mid') },
-            { label: 'Low',  data: hist.map(h => h.tier_counts.low),  color: css('--tier-low') },
-            { label: 'Paid', data: hist.map(h => h.tier_counts.paid), color: css('--tier-paid'), dash: [4, 4] },
-        ]);
-    }
+    const bands = Array.from({ length: 10 }, (_, i) => {
+        const lo = i * 10, hi = i * 10 + 9;
+        const g = groupTotals('ignitris', lo, hi);
+        return { label: `${lo}–${hi}`, lo, hi, users: g.users, matured: g.matured, rate: g.matured ? g.paid / g.matured : 0 };
+    });
+    // A band takes the colour of the tier that holds most of its scores.
+    const colorFor = b => css(`--tier-${tierOf(b.lo + 5)}`);
+    barChart('score', 'score-chart', 'score-tip', bands);
+    const chart = charts.score;
+    chart.data.datasets[0].backgroundColor = bands.map(colorFor);
+    chart.update('none');
 }
 
 /* ─── Parameters ───────────────────────────────────── */
-const POLICY_DEFAULTS = {
-    'policy-low-max': '0.33', 'policy-mid-min': '0.34', 'policy-high-min': '0.67',
-    'policy-low-credit': '10', 'policy-mid-credit': '25', 'policy-high-credit': '40',
-    'policy-multiplier': '1.2', 'policy-max-topup': '100', 'policy-max-daily': '200',
-};
+const POLICY_INPUTS = ['policy-low-max', 'policy-high-min', 'policy-starter', 'policy-mid-topup', 'policy-high-topup', 'policy-user-cap'];
+let policyDefaults = {};
 
 function initPolicy() {
+    POLICY_INPUTS.forEach(id => { policyDefaults[id] = $(id).value; });
     $('btn-save-policy').addEventListener('click', () => {
         const btn = $('btn-save-policy');
-        const low = parseFloat($('policy-low-max').value);
-        $('policy-mid-min').value = (low + 0.01).toFixed(2);
+        const { lowMax, highMin } = thresholds();
+        $('policy-low-max').value = lowMax;
+        $('policy-high-min').value = highMin;
         renderAll();
         btn.textContent = 'Applied';
         btn.classList.add('done');
         setTimeout(() => { btn.textContent = 'Apply changes'; btn.classList.remove('done'); }, 1800);
     });
     $('btn-reset-policy').addEventListener('click', () => {
-        Object.entries(POLICY_DEFAULTS).forEach(([id, v]) => { $(id).value = v; });
+        POLICY_INPUTS.forEach(id => { $(id).value = policyDefaults[id]; });
         renderAll();
     });
     document.querySelectorAll('.policy input').forEach(i => i.addEventListener('input', renderPolicySpec));
@@ -391,23 +525,27 @@ function initPolicy() {
 
 function renderPolicySpec() {
     const v = id => $(id).value;
-    const changed = Object.entries(POLICY_DEFAULTS).filter(([id, d]) => $(id).value !== d).length;
+    const { lowMax, highMin } = thresholds();
+    $('policy-mid-range').value = `${lowMax + 1} – ${highMin - 1}`;
+    const changed = POLICY_INPUTS.filter(id => $(id).value !== policyDefaults[id]).length;
     spec('spec-policy', [
-        ['Thresholds', `Low ≤ ${v('policy-low-max')}`, `High ≥ ${v('policy-high-min')}`],
-        ['Ceilings', `${v('policy-max-topup')} per top-up`, `${v('policy-max-daily')} per day`],
-        ['Status', changed ? `${changed} edited` : 'Simulation defaults'],
+        ['Tiers', `Low ≤ ${lowMax}`, `High ≥ ${highMin}`],
+        ['Top-ups', `+${v('policy-mid-topup')} mid`, `+${v('policy-high-topup')} high`],
+        ['Status', changed ? `${changed} edited` : 'Pilot defaults'],
     ]);
 }
 
-/* ─── Object drawer ────────────────────────────────── */
+/* ─── Record drawer ────────────────────────────────── */
 function initDrawer() {
     $('drawer-close').addEventListener('click', closeDrawer);
     $('scrim').addEventListener('click', closeDrawer);
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && openUserId) closeDrawer(); });
 }
 
+let lastFocus = null;
 function openDrawer(userId) {
     if (!data?.users.some(u => u.id === userId)) return;
+    if (!openUserId) lastFocus = document.activeElement;
     openUserId = userId;
     renderDrawer(userId);
     $('drawer').classList.add('open');
@@ -423,56 +561,92 @@ function closeDrawer() {
     $('drawer').setAttribute('aria-hidden', 'true');
     $('scrim').classList.remove('open');
     document.querySelectorAll('#users-tbody tr.selected').forEach(tr => tr.classList.remove('selected'));
+    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
 }
 
 function renderDrawer(userId) {
     const u = data.users.find(x => x.id === userId);
     if (!u) return;
-    const tier = getTier(u.intent_score);
+    const tier = tierOf(u.score);
     const tierLabel = TIERS.find(t => t.key === tier).label;
-    const mine = (data.events ?? []).filter(e => e.user_id === u.id).slice(0, 6);
-    const rows = [
-        ['Credit balance', fmt(u.credit_balance)],
-        ['Total received', fmt(u.total_credits_received ?? 0)],
-        ['Sessions', u.total_sessions],
-        ['Feature depth', `${((u.feature_depth ?? 0) * 100).toFixed(1)}%`],
-        ['API usage volume', fmt(u.api_usage_vol ?? 0)],
-        ['Seats invited', u.seats_invited ?? 0],
-        ['Friction proximity', (u.friction_proximity ?? 0).toFixed(2)],
-        ['Last active', shortDate(u.last_active)],
+    const paid = u.status === 'paid';
+    $('drawer-kind').textContent = paid ? 'Record · Paying customer' : 'Record · Free user';
+
+    const why = [['Baseline', meta.baseline], ...u.reasons];
+    const props = [
+        ['Signed up', when(at(u.signed_up))],
+        ['Last active', when(at(u.last_active))],
+        ['Sessions', u.sessions],
+        ['Active on', `${u.days_active} ${u.days_active === 1 ? 'day' : 'days'}`],
+        ['Free credits used', fmt(u.credits_used)],
+        ['Free credits left', u.credits_left == null ? 'On Pro plan' : fmt(u.credits_left)],
+        ['Teammates invited', u.teammates],
+        ['API connected', u.api ? 'Yes' : 'No'],
     ];
+    const decisions = [...u.decisions].reverse();
+
     $('drawer-body').innerHTML = `
         <span class="obj-id">usr_${u.id}</span>
-        <h2 class="obj-name">${pretty(u.name)}</h2>
+        <h2 class="obj-name">${esc(u.name)}</h2>
+        <span class="obj-email">${esc(u.email)}</span>
         <div class="obj-tags">
             <span class="tag-box"><span class="dot ${tier}"></span>${tierLabel}</span>
-            <span class="tag-box">${cap(pretty(u.persona))}</span>
-            ${u.current_state ? `<span class="tag-box">${cap(pretty(u.current_state))}</span>` : ''}
+            <span class="tag-box">${u.group === 'control' ? 'Control group' : 'Ignitris group'}</span>
+            ${paid ? `<span class="tag-box"><span class="dot paid"></span>Pro since ${dayLabel(at(u.paid_at))}</span>` : ''}
+            ${u.repeat ? '<span class="tag-box">Repeat account</span>' : ''}
         </div>
         <div class="obj-score">
             <span class="label">Intent score</span>
-            <b class="mono ${tier === 'high' ? 'score-high' : ''}">${u.intent_score.toFixed(3)}</b>
-            <div class="meter${tier === 'high' ? ' signal' : ''}"><i style="width:${Math.min(100, u.intent_score * 100)}%"></i></div>
+            <b class="mono ${tier === 'high' ? 'score-high' : ''}">${u.score}<small>/100</small></b>
+            <div class="meter${tier === 'high' ? ' signal' : ''}"><i></i></div>
+            ${u.group === 'control' ? '<p class="obj-note">Scored, but not acted on: the control group keeps the old rule.</p>' : ''}
+        </div>
+        <div class="obj-section">
+            <span class="label">Why this score</span>
+            <div class="rows why">
+                ${why.map(([k, v]) => `<div class="row"><span>${esc(k)}</span><span class="${v < 0 ? 'neg' : ''}">${k === 'Baseline' ? v : signed(v)}</span></div>`).join('')}
+                <div class="row total"><span>Score</span><span>${u.score}</span></div>
+            </div>
         </div>
         <div class="obj-section">
             <span class="label">Properties</span>
-            <div class="rows">${rows.map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
+            <div class="rows">${props.map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
         </div>
         <div class="obj-section">
             <span class="label">Credit decisions</span>
-            <div class="rows">${mine.length
-                ? mine.map(e => `<div class="row"><span>${ACTION_LABELS[e.action] ?? pretty(e.action)}</span><span>+${fmt(e.amount || 0)}</span></div>`).join('')
-                : `<div class="row"><span>None in the latest feed</span><span></span></div>`}
+            <div class="rows">${decisions.map(d => `
+                <div class="row"><span>${ACTIONS[d.action].label}<small>${when(at(d.t))}</small></span><span>${d.action === 'upgraded' ? `$${d.amount}/mo` : d.amount ? '+' + fmt(d.amount) : '0'}</span></div>`).join('')}
             </div>
         </div>`;
     requestAnimationFrame(() => {
         const bar = $('drawer-body').querySelector('.meter i');
-        if (bar) bar.style.width = `${Math.min(100, u.intent_score * 100)}%`;
+        if (bar) bar.style.width = `${Math.min(100, u.score)}%`;
     });
 }
 
 /* ─── Charts ───────────────────────────────────────── */
-function lineChart(key, canvasId, tipId, labels, series) {
+function baseScales(yFormat, xTick) {
+    const mono = css('--mono') || 'monospace';
+    const tickColor = css('--fg-3');
+    return {
+        y: {
+            beginAtZero: true,
+            border: { display: false },
+            grid: { color: 'rgba(255, 255, 255, 0.07)' },
+            ticks: { color: tickColor, font: { family: mono, size: 10 }, maxTicksLimit: 5, padding: 10, callback: v => yFormat(v) },
+        },
+        x: {
+            border: { color: 'rgba(255, 255, 255, 0.33)' },
+            grid: { display: false },
+            ticks: {
+                color: tickColor, font: { family: mono, size: 10 }, maxTicksLimit: 8, maxRotation: 0, autoSkipPadding: 16, padding: 8,
+                ...(xTick ? { callback(v) { return xTick(this.getLabelForValue(v)); } } : {}),
+            },
+        },
+    };
+}
+
+function lineChart(key, canvasId, tipId, labels, series, fmtr) {
     const canvas = $(canvasId);
     if (!canvas || typeof Chart === 'undefined') return;
 
@@ -484,16 +658,12 @@ function lineChart(key, canvasId, tipId, labels, series) {
         return;
     }
 
-    const mono = css('--mono') || 'monospace';
-    const tickColor = css('--fg-3');
-    const grid = 'rgba(255, 255, 255, 0.07)';
     const ctx = canvas.getContext('2d');
-
     const datasets = series.map(s => {
         let background = 'transparent';
         if (s.fill) {
             const g = ctx.createLinearGradient(0, 0, 0, canvas.parentElement.offsetHeight || 300);
-            g.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+            g.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
             g.addColorStop(1, 'rgba(255, 255, 255, 0)');
             background = g;
         }
@@ -505,7 +675,8 @@ function lineChart(key, canvasId, tipId, labels, series) {
             fill: !!s.fill,
             borderWidth: 1.5,
             borderDash: s.dash || [],
-            tension: 0.35,
+            tension: 0.3,
+            spanGaps: true,
             pointRadius: 0,
             pointHoverRadius: 3.5,
             pointHoverBackgroundColor: s.color,
@@ -539,45 +710,77 @@ function lineChart(key, canvasId, tipId, labels, series) {
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            animation: reduceMotion() ? false : { duration: 1200, easing: 'easeInOutQuart' },
+            animation: reduceMotion() ? false : { duration: 1000, easing: 'easeInOutQuart' },
             interaction: { mode: 'index', intersect: false },
             plugins: {
                 legend: { display: false },
-                tooltip: { enabled: false, external: ctxTip => externalTip(ctxTip, tipId) },
-            },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    border: { display: false },
-                    grid: { color: grid },
-                    ticks: { color: tickColor, font: { family: mono, size: 10 }, maxTicksLimit: 5, padding: 10, callback: v => fmt(v) },
-                },
-                x: {
-                    border: { color: 'rgba(255, 255, 255, 0.33)' },
-                    grid: { display: false },
-                    ticks: { color: tickColor, font: { family: mono, size: 10 }, maxTicksLimit: 8, maxRotation: 0, padding: 8 },
+                tooltip: {
+                    enabled: false,
+                    external: c => externalTip(c, tipId, p => fmtr.title(p[0].dataIndex), p => p.map(pt => [pt.dataset.label, pt.raw == null ? '—' : fmtr.value(pt.raw)])),
                 },
             },
+            scales: baseScales(fmtr.y, fmtr.tick),
         },
     });
 }
 
-function externalTip(context, tipId) {
+function barChart(key, canvasId, tipId, bands) {
+    const canvas = $(canvasId);
+    if (!canvas || typeof Chart === 'undefined') return;
+    const labels = bands.map(b => b.label);
+    const values = bands.map(b => b.rate);
+    if (charts[key]) {
+        const c = charts[key];
+        c.$bands = bands;
+        c.data.datasets[0].data = values;
+        c.update('none');
+        return;
+    }
+    charts[key] = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: { labels, datasets: [{ label: 'Paid within 14 days', data: values, backgroundColor: css('--fg-3'), borderWidth: 0, borderRadius: 0, barPercentage: 0.72, categoryPercentage: 0.9 }] },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: reduceMotion() ? false : { duration: 900, easing: 'easeOutQuart' },
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    enabled: false,
+                    external: c => externalTip(c, tipId, p => `Score ${p[0].label}`, p => {
+                        const b = charts[key].$bands[p[0].dataIndex];
+                        return [['Paid within 14 days', pct(b.rate)], ['Users', fmt(b.users)]];
+                    }),
+                },
+            },
+            scales: (() => {
+                const sc = baseScales(v => pct(v, 0));
+                sc.x.ticks.maxTicksLimit = bands.length;
+                sc.x.ticks.autoSkipPadding = 6;
+                return sc;
+            })(),
+        },
+    });
+    charts[key].$bands = bands;
+}
+
+function externalTip(context, tipId, titleFn, rowsFn) {
     const tip = $(tipId);
     const t = context.tooltip;
     if (!tip) return;
     if (t.opacity === 0) { tip.classList.remove('visible'); return; }
     const pts = t.dataPoints || [];
     if (!pts.length) return;
-    tip.innerHTML = `<div class="t">Tick ${pts[0].label}</div>` + pts.map(p =>
-        `<div class="r"><span>${p.dataset.label}</span><span>${fmt(p.raw)}</span></div>`
+    tip.innerHTML = `<div class="t">${titleFn(pts)}</div>` + rowsFn(pts).map(([k, v]) =>
+        `<div class="r"><span>${k}</span><span>${v}</span></div>`
     ).join('');
     const wrap = tip.parentElement;
     const w = tip.offsetWidth || 160;
     let left = t.caretX + 14;
     if (left + w > wrap.clientWidth) left = t.caretX - w - 14;
     tip.style.left = `${Math.max(0, left)}px`;
-    tip.style.top = `${Math.max(0, t.caretY - 24)}px`;
+    tip.style.top = `${Math.max(0, Math.min(t.caretY - 24, wrap.clientHeight - tip.offsetHeight))}px`;
     tip.classList.add('visible');
 }
 
