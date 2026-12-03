@@ -170,7 +170,7 @@ public struct Workspace: Sendable {
             if let prog = programs[programID] {
                 let what: String
                 switch to {
-                case .always: what = "Switched \(prog.name) to always on. \(Int(settings(prog).control))% of \(prog.people) stay on today’s rule so the result stays measured."
+                case .always: what = "Switched \(prog.name) to always on. \(Int(settings(prog).control))% of \(prog.people) stay on today’s offer so the result stays measured."
                 case .pilot: what = "Approved the \(prog.name) pilot."
                 default: what = "Moved \(prog.name) to \(to.label.lowercased())."
                 }
@@ -205,10 +205,10 @@ public struct Workspace: Sendable {
         guard let b = before else { return "Saved settings for \(prog.name)." }
         var parts: [String] = []
         if b.value != s.value { parts.append("value of a \(prog.successNoun) \(Format.usd(b.value)) → \(Format.usd(s.value))") }
-        if b.maxRung != s.maxRung { parts.append("most generous offer: \(prog.rungs[safe: s.maxRung]?.label.lowercased() ?? "—")") }
+        if b.maxRung != s.maxRung { parts.append("most generous offer: \(prog.rungs[safe: s.maxRung]?.label.lowercased() ?? "none")") }
         if b.approval != s.approval { parts.append("approval needed over \(Format.usd(s.approval))") }
         if b.budget != s.budget { parts.append("monthly budget \(s.budget > 0 ? Format.usd(s.budget) : "no limit")") }
-        if b.control != s.control { parts.append("control group \(Int(b.control))% → \(Int(s.control))%") }
+        if b.control != s.control { parts.append("comparison group \(Int(b.control))% → \(Int(s.control))%") }
         return parts.isEmpty ? "Saved \(prog.name) settings with no changes." : "Changed \(prog.name): " + parts.joined(separator: "; ") + "."
     }
 
@@ -293,11 +293,11 @@ public struct Workspace: Sendable {
 
     public func status(_ p: Person) -> PersonStatus {
         switch p.outcome {
-        case "waiting": return PersonStatus(kind: .waiting, label: "Not decided yet")
+        case "waiting": return PersonStatus(kind: .waiting, label: "No offer yet")
         case "open":
             let a = actionByPerson[p.id]
             if let a, a.status == "approval", approval(of: p) == "pending" { return PersonStatus(kind: .open, label: "Waiting for approval") }
-            if let a, a.status == "approval" || a.status == "scheduled" { return PersonStatus(kind: .open, label: "Goes out at 10:00") }
+            if let a, a.status == "approval" || a.status == "scheduled" { return PersonStatus(kind: .open, label: "Goes out at \(Format.sendTime)") }
             if p.program == "intro" { return PersonStatus(kind: .open, label: "Offer out") }
             if p.timeline.contains(where: { $0.text.contains("Accepted the offer") || $0.text.contains("Decided to stay") }) {
                 return PersonStatus(kind: .open, label: "Stayed so far")

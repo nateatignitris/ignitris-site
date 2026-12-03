@@ -1,0 +1,240 @@
+#if DEBUG
+import SwiftUI
+import AppKit
+import IgnitrisCore
+import IgnitrisStore
+
+// Development only (never in the release build): draws each screen of Ignitris into a PNG without anyone
+// clicking through the app, so a change to the look can be checked screen by screen.
+//
+//   swift build && .build/debug/Ignitris --snapshot <folder> [--only today,people] [--width 1360] [--height 880]
+//                                                  [--program <id>] [--text 0…3]
+//
+// It uses its own throwaway data folder, never real data. Scenes: intro, welcome, signin, today, programs, people,
+// person, approvals, data, report, setup1…setup4, start, members-empty, members, yoursetup, settings, failure.
+
+@MainActor
+enum ScreenShots {
+    static let all = ["intro", "welcome", "signin", "today", "programs", "people", "person", "approvals", "data", "report",
+                      "setup1", "setup2", "setup3", "setup4", "start", "members-empty", "members", "yoursetup", "settings", "failure"]
+
+    static func argument(_ name: String) -> String? {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: name), i + 1 < a.count else { return nil }
+        return a[i + 1]
+    }
+
+    static func run(into folder: URL) async {
+        let only = argument("--only")?.split(separator: ",").map(String.init)
+        let scenes = only ?? all
+        let width = CGFloat(Double(argument("--width") ?? "") ?? 1360)
+        let height = CGFloat(Double(argument("--height") ?? "") ?? 880)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: AppModel.dataDirectory)
+
+        let model = AppModel()
+        model.load()
+        // --text 0…3: Standard, Large, Larger, Largest.
+        if let t = argument("--text").flatMap({ Int($0) }).flatMap({ TextSize(rawValue: $0) }) { model.textSize = t }
+        var liveReady = false
+
+        for scene in scenes {
+            var size = CGSize(width: width, height: height)
+            let view: AnyView
+            var wait = 0.9
+            switch scene {
+            case "intro":
+                view = AnyView(IntroView { })
+                wait = 1.5
+            case "welcome":
+                view = AnyView(WelcomeView())
+            case "signin":
+                sample(model)
+                model.signedIn = false
+                view = AnyView(SignInView())
+            case "today", "programs", "people", "approvals", "data", "report", "person":
+                sample(model)
+                model.personID = nil
+                model.screen = Screen(rawValue: scene == "person" ? "people" : scene) ?? .today
+                if let p = argument("--program") { model.programID = p }
+                if scene == "person" { model.personID = model.workspace?.snapshot.people.first?.id }
+                view = AnyView(MainHost())
+                wait = 1.4
+            case "setup1", "setup2", "setup3", "setup4":
+                model.signedIn = true
+                var s = filledSetup(owner: model.actor)
+                s.step = SetupStep(rawValue: (Int(scene.dropFirst(5)) ?? 1) - 1) ?? .gym
+                s.reached = .review
+                model.setup = s
+                if scene != "setup1", model.setupTable == nil, let url = memberFile() {
+                    model.chooseMemberFile(url)
+                    await pause(0.8)
+                    model.setup?.step = s.step
+                }
+                view = AnyView(SetupView())
+                wait = 1.2
+            case "start", "members-empty", "members", "yoursetup":
+                if !liveReady {
+                    model.discardSetup()
+                    model.signedIn = true
+                    var s = filledSetup(owner: model.actor)
+                    s.reached = .review
+                    s.step = .review
+                    model.setup = s
+                    model.finishSetup()
+                    liveReady = true
+                }
+                if let live = model.newestLive, model.record?.id != live.id { model.switchTo(live) }
+                if scene == "members", model.members == nil, let url = memberFile() {
+                    model.chooseMemberFile(url, forSetup: false)
+                    await pause(1.0)
+                    model.confirmReimport()
+                    model.toast = nil
+                }
+                model.liveScreen = scene == "start" ? .start : scene == "yoursetup" ? .setup : .members
+                view = AnyView(MainHost())
+                wait = 1.2
+            case "failure":
+                view = AnyView(FailureView(message: "The file “Ignitris.sqlite” couldn’t be opened: the disk image is malformed (11)."))
+            case "settings":
+                sample(model)
+                size = CGSize(width: 560, height: 860)
+                view = AnyView(SettingsView())
+            default:
+                FileHandle.standardError.write(Data("Unknown scene \(scene). Scenes: \(all.joined(separator: ", "))\n".utf8))
+                continue
+            }
+            model.toast = nil
+            let out = folder.appendingPathComponent("\(scene).png")
+            if await draw(view, model: model, size: size, wait: wait, to: out) { print(out.path) }
+            else { FileHandle.standardError.write(Data("Couldn’t draw \(scene)\n".utf8)) }
+            if scene.hasPrefix("setup") { model.closeSetup() }
+        }
+    }
+
+    private static func sample(_ model: AppModel) {
+        if model.setup != nil { model.closeSetup() }
+        if model.store == nil { model.load() }
+        if !(model.record?.isSample ?? false) || model.workspace == nil { model.openSample() }
+        model.signedIn = true
+    }
+
+    private static func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+
+    /// The workspace as RootView shows it once someone is in.
+    private struct MainHost: View {
+        @Environment(AppModel.self) private var model
+        var body: some View {
+            if let ws = model.workspace {
+                if model.showsResults { MainView(ws: ws) } else { LiveMainView(ws: ws) }
+            }
+        }
+    }
+
+    private static func draw(_ view: AnyView, model: AppModel, size: CGSize, wait: Double, to url: URL) async -> Bool {
+        let root = view
+            .environment(model)
+            .environment(\.textScale, model.textSize.scale)
+            .frame(width: size.width, height: size.height)
+            .tint(Theme.signal)
+            .buttonStyle(.secondaryAction)
+            .preferredColorScheme(.dark)
+            .background(Theme.page)
+            // Nothing eases in a snapshot: every screen is drawn as it ends up.
+            .transaction { $0.animation = nil }
+        let host = NSHostingView(rootView: root)
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.contentView = host
+        if let screen = NSScreen.main {
+            window.setFrameOrigin(CGPoint(x: screen.frame.minX + 40, y: screen.frame.maxY - size.height - 60))
+        }
+        // Behind every other window, so it never covers what the person is doing.
+        window.orderBack(nil)
+        await pause(wait)
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        CATransaction.flush()
+        await pause(0.15)
+        let png = argument("--capture") == "view" ? fromView(host) : (fromWindowServer(window) ?? fromView(host))
+        window.orderOut(nil)
+        window.contentView = nil
+        guard let png else { return false }
+        do { try png.write(to: url); return true } catch { return false }
+    }
+
+    /// What the window server has composited for the window: the truest picture, glass and glows included.
+    private static func fromWindowServer(_ window: NSWindow) -> Data? {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let capture = unsafeBitCast(symbol, to: Capture.self)
+        // .optionIncludingWindow; .boundsIgnoreFraming + .bestResolution
+        guard let image = capture(.null, 1 << 3, UInt32(window.windowNumber), 1 | (1 << 3))?.takeRetainedValue(),
+              image.width > 8, !isBlank(image) else { return nil }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+
+    private static func fromView(_ view: NSView) -> Data? {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    private static func isBlank(_ image: CGImage) -> Bool {
+        let w = 32, h = 32
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return true }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var lo: UInt8 = 255, hi: UInt8 = 0
+        for i in stride(from: 0, to: px.count, by: 4) { lo = min(lo, px[i + 2]); hi = max(hi, px[i + 2]) }
+        return hi &- lo < 4
+    }
+
+    // MARK: Made-up answers and members for the pictures
+
+    private static func filledSetup(owner: String) -> GymSetup {
+        var s = GymSetup.blank(owner: owner)
+        s.business = "Riverside Strength"
+        s.locations = ["Riverside", "Old Mill"]
+        // The same count as the made-up member list below, so the pictures never show two totals.
+        s.members = 184
+        s.dues = 59
+        s.joiningFee = 49
+        s.system = .mindbody
+        s.siteID = "482913"
+        s.textsConsent = true
+        s.easyCancel = true
+        return s
+    }
+
+    /// A made-up member list, the same every time.
+    private static func memberFile() -> URL? {
+        let first = ["Ava", "Noah", "Mia", "Liam", "Zoe", "Ethan", "Ivy", "Owen", "Nora", "Caleb", "Ruth", "Hugo", "Tess", "Amir", "Lena", "Jude",
+                     "Maya", "Reid", "Elsa", "Dean", "Rosa", "Cole", "Faye", "Omar"]
+        let last = ["Park", "Murphy", "Silva", "Novak", "Tanaka", "Doyle", "Brennan", "Farah", "Andersen", "Kowalski", "Reyes", "Hale", "Okafor", "Lindgren"]
+        var seed: UInt64 = 0x1F7B_FF00_C0FF_EE11
+        func next(_ n: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(n))
+        }
+        let day = 86_400.0
+        let f = DateFormatter()
+        f.dateFormat = "MM/dd/yyyy"
+        var lines = ["First Name,Last Name,Email,Mobile Phone,Home Location,Status,Membership,Member Since,Last Visit"]
+        for i in 0..<184 {
+            let a = first[next(first.count)], b = last[next(last.count)]
+            let joined = Date().addingTimeInterval(-day * Double(40 + next(900)))
+            let gap = [1, 2, 3, 5, 8, 13, 21, 34, 55, 90][next(10)]
+            let visit = Date().addingTimeInterval(-day * Double(gap))
+            let status = next(12) == 0 ? "Suspended" : "Active"
+            lines.append("\(a),\(b),\(a.lowercased()).\(b.lowercased())\(i)@example.com,(415) 555-01\(10 + next(89)),\(next(3) == 0 ? "Old Mill" : "Riverside"),\(status),\(next(4) == 0 ? "Annual" : "Monthly"),\(f.string(from: joined)),\(f.string(from: visit))")
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Riverside members.csv")
+        do { try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8); return url } catch { return nil }
+    }
+}
+#endif

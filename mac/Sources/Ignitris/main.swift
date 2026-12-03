@@ -133,4 +133,18 @@ if let i = CommandLine.arguments.firstIndex(of: "--export-report") {
     catch { FileHandle.standardError.write(Data("Couldn’t write \(out.path): \(error)\n".utf8)); exit(1) }
 }
 
+#if DEBUG
+// `Ignitris --snapshot <folder>` draws every screen into PNGs and quits (development builds only; see Snapshot.swift).
+if let folder = ScreenShots.argument("--snapshot") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        await ScreenShots.run(into: URL(fileURLWithPath: folder))
+        try? FileManager.default.removeItem(at: AppModel.dataDirectory)
+        exit(0)
+    }
+    app.run()
+}
+#endif
+
 IgnitrisApp.main()

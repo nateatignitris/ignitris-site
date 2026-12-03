@@ -58,12 +58,44 @@ Finder. If Ignitris is locked, the file waits until someone signs in.
 
 ## How it looks
 
-Frosted glass over a night sky: dark panels with a light edge, a soft blue horizon low in the window, and the
-brand blue (#1F7BFF) for anything you can act on. The rules live in `Sources/Ignitris/Theme.swift` and the
-character in `Brand.swift`. The app icon is drawn by `Tools/make_icon.swift`; delete `Resources/AppIcon.icns`
-and `./build.sh` draws it again.
+Graphite glass. The window is dark glass all the way through, with the desktop glowing behind it: the sidebar is
+the clearest pane, the work surface a darker pane set into it, and cards are lighter panes on top (`Theme.pane`,
+`.panel()`). Light comes from above. The rules:
+
+- **Neutral graphite, never navy.** Blue belongs to the character (the eyes) and to nothing else.
+- **One thing is lit.** The sheen (`Theme.sheen`, `SheenBar`, `IsoLook.lit`) is on one slab per screen, the thing
+  Ignitris chose, and on the bar beside its caption. Anything a person merely selected gets a plain white hairline
+  (`.litEdge`).
+- **Numbers lead.** The figures that matter are set large and light, with the sign, currency and cents dimmed
+  (`Numeral`). At most four per screen sit on solid colour tiles in black ink (`StatTile`), and the numbers of a
+  row of tiles share one line. Chips are neutral glass with only a coloured dot.
+- **Pictures are drawn from the data.** Locations, offers and the three steps are opaque isometric slabs in
+  hairlines (`Iso.swift`: `ClubField`, `OfferSteps`, `IsoStack`); results are charts, gauges and plots. Name plates
+  never lie on a slab: they stand off it on a leader with a small square (`SlabPlate`, `Iso.leader`). No stock art.
+- **Small labels are wide capitals**, never under 11pt. Text that carries information is never the faint grey.
+- **One white button per screen** for the thing to do next. Every button is in Title Case.
+- **Every size.** Each screen holds from 1080 x 700 to a large window and at all four text sizes: rows wrap
+  (`ChipFlow`), notes fold to one line (`FeedLine`), nothing is cut with an ellipsis.
+- **One vocabulary.** "Today's offer" and "comparison group"; "proven" and "not proven yet"; "likely between X and
+  Y"; "locations"; "audit trail". Times always come from `Format.clock`, `Format.when` and `Format.sendTime`.
+
+The opening, sign in, welcome and the data-problem screen share the scope around the eyes (`ScopeRing`), so the way
+in reads as one piece. Lists share one component (`ConsoleList.swift`).
+
+The rules live in `Sources/Ignitris/Theme.swift`, the pieces in `Kit.swift` and `Iso.swift`, and the character
+in `Brand.swift`. The app icon is drawn by `Tools/make_icon.swift`; delete `Resources/AppIcon.icns` and
+`./build.sh` draws it again.
 
 The printed report stays black on white, with a flat-colour logo, so it prints cleanly.
+
+### Seeing every screen
+
+A debug build can draw each screen into a PNG without anyone clicking through the app:
+
+    swift build --product Ignitris
+    .build/debug/Ignitris --snapshot /tmp/ignitris-shots [--only today,people] [--width 1080 --height 700] [--text 0...3]
+
+It uses its own throwaway data, never real data, and is left out of release builds (`Snapshot.swift`).
 
 ## How it is built
 

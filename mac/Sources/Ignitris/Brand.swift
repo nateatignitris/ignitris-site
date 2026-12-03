@@ -133,14 +133,25 @@ struct IntroView: View {
     @State private var gaze: CGSize = .zero
     @State private var blink: CGFloat = 0
     @State private var hop: CGFloat = 0
+    /// How much of the scope around the eyes has been drawn, 0…1.
+    @State private var drawn: CGFloat = 0
+    /// Where the lit arc is on the scope, in degrees.
+    @State private var sweep: Double = -90
+    @State private var leaving = false
     @State private var finished = false
     @FocusState private var focused: Bool
 
     var body: some View {
         ZStack {
-            ConsoleGround(glow: false)
-            Circle().fill(Theme.brand.opacity(0.22)).frame(width: 460, height: 460).blur(radius: 110)
+            ConsoleGround(kind: .glass, glow: false, grid: 0)
+            // Light, not colour: the only blue on the screen is the character itself.
+            RadialGradient(colors: [.white.opacity(0.085), .white.opacity(0.025), .clear], center: .center, startRadius: 0, endRadius: 360)
+                .frame(width: 720, height: 720)
                 .opacity(shown ? 1 : 0)
+            Scope(drawn: drawn, sweep: sweep)
+                .frame(width: 520, height: 520)
+                .scaleEffect(leaving ? 1.45 : 1)
+                .opacity(leaving ? 0 : 1)
             EyesMark(size: 148, gaze: gaze, blink: blink, glow: 0.9, match: ns)
                 .scaleEffect(shown ? 1 : 0.35)
                 .opacity(shown ? 1 : 0)
@@ -164,12 +175,15 @@ struct IntroView: View {
 
     private func play() async {
         if reduceMotion {
-            withAnimation(.easeOut(duration: 0.3)) { shown = true }
+            withAnimation(.easeOut(duration: 0.3)) { shown = true; drawn = 1 }
             await pause(0.6)
             finish()
             return
         }
         withAnimation(.spring(response: 0.62, dampingFraction: 0.6)) { shown = true }
+        // The scope draws itself around the eyes, and a lit arc goes once round it while they look about.
+        withAnimation(.easeOut(duration: 0.9).delay(0.15)) { drawn = 1 }
+        withAnimation(.easeInOut(duration: 2.3).delay(0.3)) { sweep = 270 }
         await pause(0.7)
         withAnimation(.easeInOut(duration: 0.3)) { gaze = CGSize(width: -1, height: 0.15) }
         await pause(0.55)
@@ -182,7 +196,10 @@ struct IntroView: View {
         withAnimation(.spring(response: 0.34, dampingFraction: 0.62)) { gaze = .zero; hop = 12 }
         await pause(0.17)
         withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { hop = 0 }
-        await pause(0.5)
+        await pause(0.36)
+        // The scope opens out and lets go as the eyes leave for the next page.
+        withAnimation(.easeIn(duration: 0.3)) { leaving = true }
+        await pause(0.16)
         finish()
     }
 
@@ -190,6 +207,96 @@ struct IntroView: View {
         guard !finished else { return }
         finished = true
         done()
+    }
+}
+
+/// The drawing around the eyes while Ignitris opens: two hairline rings, marks at the compass points, and one lit
+/// arc that goes round. It says "watching" without a word.
+private struct Scope: View {
+    var drawn: CGFloat
+    var sweep: Double
+
+    var body: some View {
+        ZStack {
+            Circle().trim(from: 0, to: drawn)
+                .stroke(.white.opacity(0.24), lineWidth: 1)
+                .frame(width: 252, height: 252).rotationEffect(.degrees(-90))
+            Circle().trim(from: 0, to: drawn)
+                .stroke(.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [2, 7]))
+                .frame(width: 344, height: 344).rotationEffect(.degrees(90))
+            Circle().trim(from: 0, to: 0.13)
+                .stroke(Theme.sheen(.topLeading, .bottomTrailing), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .frame(width: 252, height: 252).rotationEffect(.degrees(sweep))
+                .opacity(Double(drawn))
+            Canvas { ctx, size in
+                let c = CGPoint(x: size.width / 2, y: size.height / 2)
+                var marks = Path(), long = Path(), corners = Path()
+                for k in 0..<4 {
+                    let a = CGFloat(k) * .pi / 2
+                    let dx = cos(a), dy = sin(a)
+                    marks.move(to: CGPoint(x: c.x + dx * 118, y: c.y + dy * 118)); marks.addLine(to: CGPoint(x: c.x + dx * 134, y: c.y + dy * 134))
+                    long.move(to: CGPoint(x: c.x + dx * 180, y: c.y + dy * 180)); long.addLine(to: CGPoint(x: c.x + dx * 256, y: c.y + dy * 256))
+                    // A small cross at each corner of the square the scope sits in.
+                    let q = CGPoint(x: c.x + (k < 2 ? -1 : 1) * 214, y: c.y + (k % 2 == 0 ? -1 : 1) * 214)
+                    corners.move(to: CGPoint(x: q.x - 5, y: q.y)); corners.addLine(to: CGPoint(x: q.x + 5, y: q.y))
+                    corners.move(to: CGPoint(x: q.x, y: q.y - 5)); corners.addLine(to: CGPoint(x: q.x, y: q.y + 5))
+                }
+                for k in 0..<24 where k % 6 != 0 {
+                    let a = CGFloat(k) * .pi / 12
+                    marks.move(to: CGPoint(x: c.x + cos(a) * 122, y: c.y + sin(a) * 122)); marks.addLine(to: CGPoint(x: c.x + cos(a) * 126, y: c.y + sin(a) * 126))
+                }
+                ctx.stroke(marks, with: .color(.white.opacity(0.5)), lineWidth: 1)
+                ctx.stroke(long, with: .color(.white.opacity(0.14)), lineWidth: 1)
+                ctx.stroke(corners, with: .color(.white.opacity(0.3)), lineWidth: 1)
+            }
+            .opacity(Double(drawn))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The scope from the opening, at rest: a hairline ring with tick marks round the eyes and one short bright arc
+/// that goes slowly round. It stays with the character on the way in (sign in, welcome, a problem with the data),
+/// so those screens read as one piece with the opening. Plain white: the only colour is the character.
+struct ScopeRing: View {
+    /// The size of the eyes it goes round.
+    var size: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var turning = false
+
+    var body: some View {
+        let d = size * 1.5
+        ZStack {
+            Circle().stroke(.white.opacity(0.13), lineWidth: 1)
+            Canvas { ctx, box in
+                let c = CGPoint(x: box.width / 2, y: box.height / 2)
+                let r = min(box.width, box.height) / 2
+                var small = Path(), long = Path()
+                for k in 0..<48 {
+                    let a = CGFloat(k) * .pi / 24
+                    if k % 12 == 0 {
+                        long.move(to: CGPoint(x: c.x + cos(a) * (r + 3), y: c.y + sin(a) * (r + 3)))
+                        long.addLine(to: CGPoint(x: c.x + cos(a) * (r + 11), y: c.y + sin(a) * (r + 11)))
+                    } else if k % 2 == 0 {
+                        small.move(to: CGPoint(x: c.x + cos(a) * (r + 3), y: c.y + sin(a) * (r + 3)))
+                        small.addLine(to: CGPoint(x: c.x + cos(a) * (r + 6), y: c.y + sin(a) * (r + 6)))
+                    }
+                }
+                ctx.stroke(small, with: .color(.white.opacity(0.2)), lineWidth: 1)
+                ctx.stroke(long, with: .color(.white.opacity(0.5)), lineWidth: 1)
+            }
+            .padding(-12)
+            Circle().trim(from: 0, to: 0.1)
+                .stroke(.white.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .rotationEffect(.degrees(turning ? 300 : -60))
+        }
+        .frame(width: d, height: d)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear {
+            guard !reduceMotion, !AppModel.isSnapshot else { return }
+            withAnimation(.linear(duration: 40).repeatForever(autoreverses: false)) { turning = true }
+        }
     }
 }
 
@@ -215,8 +322,8 @@ enum SignInMethod {
     }
 }
 
-/// The door into a gym's data. Ignitris asks for the Mac's Touch ID or password, so someone else at the front desk
-/// can't open it. The eyes follow the pointer.
+/// The door into a gym's data: a pane of frosted glass with the eyes, the gym and one button. Ignitris asks for the
+/// Mac's Touch ID or password, so someone else at the front desk can't open it. The eyes follow the pointer.
 struct SignInView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.brandSpace) private var ns
@@ -226,21 +333,25 @@ struct SignInView: View {
     var body: some View {
         let method = model.signInMethod
         ZStack {
-            ConsoleGround()
+            ConsoleGround(kind: .glass, grid: 88)
             VStack(spacing: 0) {
                 Spacer(minLength: 40)
-                VStack(spacing: 30) {
-                    LivingEyes(size: 92, pointer: pointer, match: ns)
-                    VStack(spacing: 10) {
-                        Text(greeting).eyebrow(Theme.accent)
+                VStack(spacing: 0) {
+                    LivingEyes(size: 88, pointer: pointer, match: ns)
+                        .background { ScopeRing(size: 88).opacity(shown ? 1 : 0) }
+                        .padding(.top, 54)
+                    VStack(spacing: 8) {
+                        Text(greeting).eyebrow(Theme.muted)
                         Text(model.firstName.map { "Welcome back, \($0)" } ?? "Welcome back")
                             .textStyle(.display).foregroundStyle(Theme.text)
+                            .lineLimit(1).minimumScaleFactor(0.6)
                         Text("Sign in to open \(model.workspace?.meta.workspace ?? "your gym").")
-                            .textStyle(.body).foregroundStyle(Theme.muted)
+                            .textStyle(.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     .multilineTextAlignment(.center)
+                    .padding(.top, 40).padding(.horizontal, 28)
                     .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 8)
-                    VStack(spacing: 14) {
+                    VStack(spacing: 10) {
                         workspaceCard
                         Button { model.signIn() } label: {
                             HStack(spacing: 10) {
@@ -257,10 +368,30 @@ struct SignInView: View {
                                 StatusDot(color: Theme.caution, size: 6)
                                 Text(m).textStyle(.label).foregroundStyle(Theme.caution)
                             }
+                            .padding(.top, 4)
                         }
                     }
-                    .frame(width: 400)
+                    .padding(.horizontal, 22).padding(.top, 30).padding(.bottom, 22)
                     .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 14)
+                }
+                .frame(width: 460)
+                .background {
+                    // The pane: lighter than the glass behind it, with an edge that catches the light.
+                    // Frosted, so the light behind the window softens as it passes through the pane.
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 38, style: .continuous).fill(.ultraThinMaterial)
+                        RoundedRectangle(cornerRadius: 38, style: .continuous).fill(.white.opacity(0.06))
+                        RoundedRectangle(cornerRadius: 38, style: .continuous)
+                            .fill(LinearGradient(colors: [.white.opacity(0.11), .white.opacity(0)], startPoint: .top, endPoint: .center))
+                    }
+                    .shadow(color: .black.opacity(0.45), radius: 44, y: 22)
+                    .opacity(shown ? 1 : 0)
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 38, style: .continuous)
+                        .strokeBorder(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.1), .white.opacity(0.06)],
+                                                     startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                        .opacity(shown ? 1 : 0)
                 }
                 Spacer(minLength: 40)
                 footer.padding(.bottom, 26).opacity(shown ? 1 : 0)
@@ -284,25 +415,23 @@ struct SignInView: View {
 
     private var workspaceCard: some View {
         HStack(spacing: 13) {
-            Initials(name: model.workspace?.meta.workspace ?? "Ignitris", size: 38)
+            Initials(name: model.workspace?.meta.workspace ?? "Ignitris", size: 42)
             VStack(alignment: .leading, spacing: 3) {
-                Text(model.workspace?.meta.workspace ?? "Your gym").textStyle(.heading).foregroundStyle(Theme.text).lineLimit(1)
-                Text(summary).textStyle(.small).foregroundStyle(Theme.muted).lineLimit(1)
+                Text(model.workspace?.meta.workspace ?? "Your gym").textStyle(.title).foregroundStyle(Theme.text).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(summary).textStyle(.label).foregroundStyle(Theme.muted).lineLimit(1)
             }
             Spacer(minLength: 8)
-            if let l = model.ledger {
-                StatusDot(color: l.isIntact ? Theme.positive : Theme.negative, size: 7)
-                    .help(l.isIntact ? "Audit trail intact" : "Audit trail broken")
-            }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .panel(radius: 16)
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.1)))
     }
 
     private var summary: String {
         guard let ws = model.workspace else { return "" }
-        let kind = model.isSample ? "Sample gym" : "Your gym"
-        return "\(kind) · \(Format.plural(ws.meta.clubs.count, "location", "locations"))"
+        let places = Format.plural(ws.meta.clubs.count, "location", "locations")
+        return model.isSample ? "Sample data · \(places)" : places
     }
 
     private var footer: some View {
@@ -310,11 +439,11 @@ struct SignInView: View {
             if let l = model.ledger {
                 HStack(spacing: 7) {
                     StatusDot(color: l.isIntact ? Theme.positive : Theme.negative, size: 5)
-                    Text(l.isIntact ? "Audit trail intact" : "Audit trail broken").eyebrow(Theme.faint)
+                    Text(l.isIntact ? "Audit trail intact" : "Audit trail broken").eyebrow(Theme.muted)
                 }
             }
-            Text("·").eyebrow(Theme.faint)
-            Text("Your data stays on this Mac").eyebrow(Theme.faint)
+            Text("·").eyebrow(Theme.muted)
+            Text("Your data stays on this Mac").eyebrow(Theme.muted)
         }
     }
 }

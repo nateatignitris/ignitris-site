@@ -1,73 +1,62 @@
 import SwiftUI
 import IgnitrisCore
 
-/// The first thing a new person sees after the opening: what Ignitris does, in three lines, and two ways in.
+/// The first thing a new person sees after the opening, laid out like a drawing: on the left what Ignitris is and
+/// two ways in; on the right its three steps as slabs, one a full slab above the next, each with a note in its own
+/// ruled cell. One step is lit at a time.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.brandSpace) private var ns
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.textScale) private var scale
     @State private var shown = false
     @State private var pointer: CGPoint?
+    @State private var step = 0
+    /// Set when the person points at a step, so it stays lit while they read.
+    @State private var held = false
+
+    static let steps: [(title: String, text: String)] = [
+        ("Spot", "Who is on a free pass, who has stopped coming in, and who has asked to cancel."),
+        ("Offer", "The best offer for each person, never past your limits. Bigger ones wait for your yes."),
+        ("Prove", "A random few stay on what you offer today, so you can compare. Every gain is measured, not guessed."),
+    ]
+
+    /// Where the drawing puts things, worked out from the room it has.
+    private struct Plan {
+        var side: CGFloat
+        var gap: CGFloat
+        var stackWidth: CGFloat
+        var left: CGFloat
+        var top: CGFloat
+        var noteWidth: CGFloat
+    }
 
     var body: some View {
         ZStack {
-            ConsoleGround()
+            ConsoleGround(kind: .glass, grid: 0)
             GeometryReader { geo in
-                ScrollView {
-                    VStack(spacing: 36) {
-                        VStack(spacing: 20) {
-                            LivingEyes(size: 96, pointer: pointer, match: ns)
-                            VStack(spacing: 20) {
-                            HStack(spacing: 8) {
-                                StatusDot(color: Theme.positive, size: 6)
-                                Text("Ignitris for gyms").eyebrow(Theme.muted)
-                            }
-                            .padding(.horizontal, 12).padding(.vertical, 5)
-                            .background(.white.opacity(0.045), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Theme.line))
-                            Text("Welcome to Ignitris")
-                                .textStyle(.display).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-                            Text("Ignitris finds the people who are ready to join or about to leave, offers each one the right thing within limits you set, and proves what that earned you.")
-                                .textStyle(.body).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-                                .frame(maxWidth: 560).fixedSize(horizontal: false, vertical: true)
-                            }
-                            .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 8)
+                let w = geo.size.width, h = geo.size.height
+                let split = min(max(430, w * 0.4), 620)
+                let plan = plan(width: w - split, height: h)
+                let stack = IsoStack(lit: step, side: plan.side, gap: plan.gap)
+                let size = CGSize(width: plan.stackWidth, height: stack.height)
+                // A rule above each note, so each one sits at the top of its own cell.
+                let rules = (0..<3).map { i in plan.top + stack.corner(i, in: size).y - 36 }
+                ZStack(alignment: .topLeading) {
+                    Frame(split: split, rules: rules).opacity(shown ? 1 : 0)
+                    HStack(spacing: 0) {
+                        ViewThatFits(in: .vertical) {
+                            intro(compact: false)
+                            intro(compact: true)
                         }
-                        HStack(alignment: .top, spacing: 14) {
-                            Idea(index: "01", icon: "scope", title: "Spot", tone: Theme.brandLight,
-                                 text: "Who is on a free pass, who has stopped coming in, and who has asked to cancel.")
-                            Idea(index: "02", icon: "gift", title: "Offer", tone: Theme.violet,
-                                 text: "The best offer for each person, never past your limits. Bigger ones wait for your yes.")
-                            Idea(index: "03", icon: "checkmark.seal", title: "Prove", tone: Theme.positive,
-                                 text: "A random few keep today’s offers, so every gain is measured, not guessed.")
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 840)
-                        .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 12)
-                        VStack(spacing: 12) {
-                            Button { model.startSetup() } label: {
-                                HStack(spacing: 10) {
-                                    Text(model.draftExists ? (model.draftName.map { "Continue Setting Up \($0)" } ?? "Continue Setting Up Your Gym") : "Set Up Your Gym")
-                                    Image(systemName: "arrow.right").font(.system(size: 12, weight: .bold))
-                                }
-                                .frame(minWidth: 260)
-                            }
-                            .buttonStyle(.primaryAction).controlSize(.extraLarge)
-                            .keyboardShortcut(.defaultAction)
-                            Button { model.openSample() } label: { Text("Look Around a Sample Gym First").frame(minWidth: 260) }
-                                .controlSize(.extraLarge)
-                        }
-                        .opacity(shown ? 1 : 0)
-                        HStack(spacing: 18) {
-                            Spec(text: "4 short steps")
-                            Spec(text: "Saved as you go")
-                            Spec(text: "Stays on this Mac")
-                        }
-                        .opacity(shown ? 1 : 0)
+                        .padding(.leading, w < 1200 ? 52 : 64).padding(.trailing, 36)
+                        // Kept clear of the ruled border at the top and the foot.
+                        .padding(.vertical, 44)
+                        .frame(width: split, height: h, alignment: .leading)
+                        drawing(stack, plan: plan, size: size, width: w - split, height: h)
+                            .opacity(shown ? 1 : 0)
                     }
-                    .padding(.horizontal, 48).padding(.vertical, 48)
-                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
                 }
-                .scrollContentBackground(.hidden)
             }
         }
         .coordinateSpace(name: "entrance")
@@ -79,38 +68,176 @@ struct WelcomeView: View {
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onAppear { withAnimation(.easeOut(duration: 0.6).delay(0.3)) { shown = true } }
+        .task {
+            guard !reduceMotion, !AppModel.isSnapshot else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3.2))
+                if !held { withAnimation(.easeInOut(duration: 0.5)) { step = (step + 1) % 3 } }
+            }
+        }
+    }
+
+    private func intro(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            LivingEyes(size: compact ? 56 : 84, pointer: pointer, match: ns)
+                .background { if !compact { ScopeRing(size: 84).opacity(shown ? 1 : 0) } }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 9) {
+                    EyebrowTick()
+                    Text("Ignitris for gyms").eyebrow(Theme.muted)
+                }
+                .padding(.top, compact ? 16 : 34)
+                Text("Welcome to Ignitris")
+                    .textStyle(compact ? .pageTitle : .display).foregroundStyle(Theme.text)
+                    .lineLimit(2).minimumScaleFactor(0.7)
+                    .padding(.top, compact ? 8 : 12)
+                Text("Ignitris finds the people who are ready to join or about to leave, offers each one the right thing within limits you set, and proves what that earned you.")
+                    .textStyle(.body).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: 400 * min(scale, 1.25), alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, compact ? 10 : 14)
+                // Both buttons take the width of the wider one, at any text size.
+                VStack(alignment: .leading, spacing: 10) {
+                    Button { model.startSetup() } label: {
+                        HStack(spacing: 10) {
+                            Text(model.draftExists ? (model.draftName.map { "Continue Setting Up \($0)" } ?? "Continue Setting Up Your Gym") : "Set Up Your Gym")
+                            Image(systemName: "arrow.right").font(.system(size: 12 * scale, weight: .bold))
+                        }
+                        .frame(minWidth: 250, maxWidth: .infinity)
+                    }
+                    .buttonStyle(.primaryAction).controlSize(compact ? .large : .extraLarge)
+                    .keyboardShortcut(.defaultAction)
+                    Button { model.openSample() } label: { Text("Look Around a Sample Gym First").frame(minWidth: 250, maxWidth: .infinity) }
+                        .buttonStyle(.secondaryAction).controlSize(compact ? .large : .extraLarge)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.top, compact ? 18 : 34)
+                if !compact {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) { specs }
+                        VStack(alignment: .leading, spacing: 8) { specs }
+                    }
+                    .padding(.top, 30)
+                }
+            }
+            .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 8)
+        }
+    }
+
+    @ViewBuilder private var specs: some View {
+        Spec(text: "Setup takes 4 short steps")
+        Spec(text: "Saved as you go")
+        Spec(text: "Stays on this Mac")
+    }
+
+    /// The largest slabs that leave every note room to be read. A slab stands a full slab above the next, so every
+    /// top face and its icon is in clear view.
+    private func plan(width: CGFloat, height: CGFloat) -> Plan {
+        let noteMin = 232 * min(scale, 1.3)
+        let longest = CGFloat(Self.steps.map(\.text.count).max() ?? 90)
+        var pick = Plan(side: 96, gap: 84, stackWidth: 96 * Iso.cx * 2 + 20, left: 30, top: 30, noteWidth: noteMin)
+        for side in stride(from: CGFloat(232), through: 96, by: -4) {
+            let stackWidth = side * Iso.cx * 2 + 20
+            let noteWidth = min(400 * min(scale, 1.25), width - stackWidth - 30 - 34)
+            // A rough height for the longest note: its heading and its wrapped lines.
+            let line = max(120, noteWidth - 66)
+            let lines = (longest * 6.4 * scale / line).rounded(.up)
+            let noteHeight = 24 * scale + lines * 17 * scale
+            // A full slab apart, and further when the notes need the room.
+            let gap = max(side * 0.88, noteHeight + 44)
+            let stackHeight = side * Iso.cy * 2 + gap * 2 + side * 0.2 + 24
+            pick = Plan(side: side, gap: gap, stackWidth: stackWidth, left: max(30, (width - stackWidth - noteWidth - 6) / 2 - 8),
+                        top: max(26, (height - stackHeight) / 2), noteWidth: max(160, noteWidth))
+            if noteWidth >= noteMin, stackHeight <= height - 52 { break }
+        }
+        return pick
+    }
+
+    /// The three slabs with a note beside each, joined to it by a hairline.
+    private func drawing(_ stack: IsoStack, plan: Plan, size: CGSize, width: CGFloat, height: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            stack.frame(width: plan.stackWidth).offset(x: plan.left, y: plan.top)
+            ForEach(0..<3, id: \.self) { i in
+                let c = stack.corner(i, in: size)
+                StepNote(index: i, title: Self.steps[i].title, text: Self.steps[i].text, on: i == step)
+                    .frame(width: plan.noteWidth, alignment: .leading)
+                    .offset(x: plan.left + c.x + 6, y: plan.top + c.y - 7)
+                    .onHover { inside in
+                        held = inside
+                        if inside { withAnimation(.easeInOut(duration: 0.3)) { step = i } }
+                    }
+            }
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: step)
     }
 }
 
-private struct Idea: View {
-    let index: String
-    let icon: String
+/// The ruled lines of the drawing: a border, an upright between the two halves, and a rule across the right half
+/// between each pair of notes.
+private struct Frame: View {
+    let split: CGFloat
+    let rules: [CGFloat]
+    var body: some View {
+        Canvas { ctx, size in
+            let inset: CGFloat = 22
+            var p = Path()
+            p.addRect(CGRect(x: inset, y: inset, width: size.width - inset * 2, height: size.height - inset * 2))
+            p.move(to: CGPoint(x: split, y: inset)); p.addLine(to: CGPoint(x: split, y: size.height - inset))
+            ctx.stroke(p, with: .color(.white.opacity(0.1)), lineWidth: 1)
+            var cells = Path(), ticks = Path()
+            for y in rules where y > inset + 20 && y < size.height - inset - 20 {
+                cells.move(to: CGPoint(x: split, y: y.rounded() + 0.5)); cells.addLine(to: CGPoint(x: size.width - inset, y: y.rounded() + 0.5))
+                // A small cross where the rule meets the upright and the border, as on a drawing sheet.
+                for x in [split, size.width - inset] {
+                    ticks.move(to: CGPoint(x: x - 5, y: y.rounded() + 0.5)); ticks.addLine(to: CGPoint(x: x + 5, y: y.rounded() + 0.5))
+                    ticks.move(to: CGPoint(x: x, y: y - 5)); ticks.addLine(to: CGPoint(x: x, y: y + 5))
+                }
+            }
+            for k in 0...8 {
+                let y = inset + (size.height - inset * 2) * CGFloat(k) / 8
+                ticks.move(to: CGPoint(x: split - 4, y: y)); ticks.addLine(to: CGPoint(x: split + 4, y: y))
+            }
+            ctx.stroke(cells, with: .color(.white.opacity(0.075)), lineWidth: 1)
+            ctx.stroke(ticks, with: .color(.white.opacity(0.24)), lineWidth: 1)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A note beside a slab: a hairline from the slab, the lit bar, the step and what it does. Every note is easy to
+/// read whether or not its slab is lit; the lit one is marked by its bar and its white title, not by dimming the rest.
+private struct StepNote: View {
+    @Environment(\.textScale) private var scale
+    let index: Int
     let title: String
-    let tone: Color
     let text: String
+    let on: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(index).eyebrow(Theme.faint)
-                Spacer()
-                Image(systemName: icon).font(.system(size: 14, weight: .medium)).foregroundStyle(tone)
-                    .frame(width: 32, height: 32)
-                    .background(tone.opacity(0.12), in: Circle())
-                    .overlay(Circle().strokeBorder(tone.opacity(0.25)))
+        HStack(alignment: .top, spacing: 0) {
+            Callout(length: 34).opacity(on ? 1 : 0.5).padding(.top, 4)
+            HStack(alignment: .top, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.16))
+                    if on { SheenBar(width: 3) }
+                }
+                .frame(width: 3)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text("0\(index + 1)").eyebrow(Theme.muted)
+                        Text(title).font(.system(size: 15 * scale, weight: .semibold).width(.expanded)).textCase(.uppercase)
+                            .foregroundStyle(on ? Theme.text : Theme.text.opacity(0.74))
+                    }
+                    Text(text).textStyle(.label).foregroundStyle(on ? Theme.text.opacity(0.92) : Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .frame(height: 32)
-            Text(title).textStyle(.title).foregroundStyle(Theme.text).padding(.top, 16)
-            Text(text).textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            .padding(.leading, 12)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(alignment: .topTrailing) {
-            Circle().fill(tone.opacity(0.16)).frame(width: 160, height: 160).blur(radius: 50).offset(x: 40, y: -50)
-                .allowsHitTesting(false)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .panel(radius: 16)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -119,7 +246,8 @@ private struct Spec: View {
     var body: some View {
         HStack(spacing: 7) {
             Rectangle().fill(Theme.lineStrong).frame(width: 10, height: 1)
-            Text(text).eyebrow(Theme.faint)
+            Text(text).eyebrow(Theme.muted)
         }
+        .fixedSize()
     }
 }

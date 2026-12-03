@@ -183,7 +183,7 @@ if waiting.count >= 2 {
     if let prog = ws.programs[b.program] {
         check((prog.rungs[safe: ws.given(b)]?.cost ?? .infinity) <= snapshot.meta.approvalOver, "the fallback is within the approval limit")
     }
-    check(ws.status(a).label == "Goes out at 10:00", "approved person's status reads \(ws.status(a).label)")
+    check(ws.status(a).label == "Goes out at \(Format.sendTime)", "approved person's status reads \(ws.status(a).label)")
     ws.apply(rec(.offerChanged(person: b.id, given: 0, reason: "Asked for no offer")))
     check(ws.given(b) == 0, "an override wins")
     if let intro = ws.programs["intro"] {

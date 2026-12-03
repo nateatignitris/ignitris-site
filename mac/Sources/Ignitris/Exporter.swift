@@ -33,7 +33,7 @@ enum Exporter {
 
     static func saveReportPDF(_ model: AppModel) {
         guard let ws = model.workspace, let pdf = reportPDF(model) else { return }
-        save(pdf, name: "Ignitris report – \(ws.meta.workspace) – \(stamp(ws.asOf)).pdf", type: .pdf, model: model,
+        save(pdf, name: "Ignitris report - \(ws.meta.workspace) - \(stamp(ws.asOf)).pdf", type: .pdf, model: model,
              done: "Saved the report as a PDF.")
     }
 
@@ -78,7 +78,7 @@ enum Exporter {
                         Format.pct((r.person.chances[safe: r.given] ?? 0) / 100, 0), r.action.dest, r.status.label, decision])
         }
         let what = filter.map { $0.label.lowercased() } ?? "all"
-        save(csv(out), name: "Ignitris \(what) – \(stamp(ws.asOf)).csv", type: .commaSeparatedText, model: model,
+        save(csv(out), name: "Ignitris \(what) - \(stamp(ws.asOf)).csv", type: .commaSeparatedText, model: model,
              done: "Saved \(Format.plural(rows.count, "row", "rows")) as CSV.")
     }
 
@@ -91,7 +91,7 @@ enum Exporter {
             let offer = (rung?.cost ?? 0) == 0 ? "None: ask why, then confirm the cancel" : (rung?.label ?? "")
             out.append([r.person.name, r.person.contact, r.person.club, offer, Format.pct((r.person.chances[safe: r.given] ?? 0) / 100, 0)])
         }
-        save(csv(out), name: "Ignitris call list – \(stamp(ws.asOf)).csv", type: .commaSeparatedText, model: model,
+        save(csv(out), name: "Ignitris call list - \(stamp(ws.asOf)).csv", type: .commaSeparatedText, model: model,
              done: "Saved the call list.")
     }
 
@@ -101,7 +101,7 @@ enum Exporter {
         guard let store = model.store, let rec = model.record, let ws = model.workspace else { return }
         do {
             let data = try store.exportLedger(rec)
-            save(data, name: "Ignitris audit trail – \(ws.meta.workspace) – \(stamp(ws.asOf)).jsonl", type: .plainText, model: model,
+            save(data, name: "Ignitris audit trail - \(ws.meta.workspace) - \(stamp(ws.asOf)).jsonl", type: .plainText, model: model,
                  done: "Saved the audit trail.")
         } catch {
             model.problem = Problem(title: "Couldn’t export the audit trail", message: String(describing: error))

@@ -77,22 +77,36 @@ public enum Format {
     }
     /// "December 2, 2026"
     public static func dateFull(_ d: Date) -> String { df("yMMMMd").string(from: d) }
-    /// "09:12"
+    /// The time of day the way this Mac shows it: "9:12 AM", or "09:12" where the clock is set to 24 hours.
+    /// Every time on screen goes through here, so two clocks never disagree.
     public static func clock(_ d: Date) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
+        f.locale = .autoupdatingCurrent
         f.timeZone = .current
-        f.dateFormat = "HH:mm"
+        f.setLocalizedDateFormatFromTemplate("jmm")
         return f.string(from: d)
     }
-    /// "Today 09:12", "Yesterday 17:40", "Nov 28, 14:00"
+    /// "today at 9:12 AM", "yesterday at 5:40 PM", "Nov 28 at 2:00 PM". Lower case, to sit inside a sentence;
+    /// use `.upperFirst` where it starts a line.
+    /// A time of day in the Mac's own format, such as "10:00 AM".
+    public static func clock(hour: Int, minute: Int = 0) -> String {
+        let d = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: hour, minute: minute)) ?? Date(timeIntervalSinceReferenceDate: 0)
+        return clock(d)
+    }
+    /// When the day's offers go out.
+    public static var sendTime: String { clock(hour: 10) }
+    /// When the morning's calls should be made by.
+    public static var callBy: String { clock(hour: 12) }
+
     public static func when(_ d: Date, now: Date) -> String {
         let cal = Calendar.current
-        if cal.isDate(d, inSameDayAs: now) { return "Today \(clock(d))" }
-        if let y = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(d, inSameDayAs: y) { return "Yesterday \(clock(d))" }
-        if let t = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(d, inSameDayAs: t) { return "Tomorrow \(clock(d))" }
-        return "\(dayMaybeYear(d, now: now)), \(clock(d))"
+        if cal.isDate(d, inSameDayAs: now) { return "today at \(clock(d))" }
+        if let y = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(d, inSameDayAs: y) { return "yesterday at \(clock(d))" }
+        if let t = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(d, inSameDayAs: t) { return "tomorrow at \(clock(d))" }
+        return "\(dayMaybeYear(d, now: now)) at \(clock(d))"
     }
+    /// "Thu, Dec 3 at 9:12 AM"
+    public static func weekdayTime(_ d: Date) -> String { "\(df("EEEMMMd").string(from: d)) at \(clock(d))" }
 }
 
 public extension String {

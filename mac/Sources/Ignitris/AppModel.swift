@@ -66,7 +66,8 @@ final class AppModel {
     var problem: Problem?
     var toast: String?
     var textSize: TextSize {
-        didSet { UserDefaults.standard.set(textSize.rawValue, forKey: "textSize") }
+        // A snapshot run tries other text sizes; it must not change the size the person chose.
+        didSet { if !Self.isSnapshot { UserDefaults.standard.set(textSize.rawValue, forKey: "textSize") } }
     }
 
     private(set) var store: Store?
@@ -112,7 +113,8 @@ final class AppModel {
         return false
     }
     /// Test data opened with `--preview-data` lives in its own throwaway folder and needs no sign-in.
-    static let isPreview = CommandLine.arguments.contains("--preview-data")
+    static let isSnapshot = CommandLine.arguments.contains("--snapshot")
+    static let isPreview = CommandLine.arguments.contains("--preview-data") || isSnapshot
     /// Settings › Ask for Touch ID or your Mac password when Ignitris opens. On unless turned off.
     var askToSignIn: Bool { UserDefaults.standard.object(forKey: "signInOnOpen") as? Bool ?? true }
     var signInMethod: SignInMethod {
@@ -135,7 +137,7 @@ final class AppModel {
     }()
 
     init() {
-        textSize = TextSize(rawValue: UserDefaults.standard.integer(forKey: "textSize")) ?? .standard
+        textSize = Self.isSnapshot ? .standard : TextSize(rawValue: UserDefaults.standard.integer(forKey: "textSize")) ?? .standard
         draftExists = SetupDrafts.exists
         // Setup answers are saved a moment after each change; make sure the last one lands when the app quits.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -162,6 +164,11 @@ final class AppModel {
         if let i = args.firstIndex(of: "--preview-data"), i + 1 < args.count {
             return FileManager.default.temporaryDirectory.appendingPathComponent("Ignitris preview", isDirectory: true)
                 .appendingPathComponent(args[i + 1], isDirectory: true)
+        }
+        // Drawing the screens into pictures (development builds) never touches real data either.
+        if args.contains("--snapshot") {
+            return FileManager.default.temporaryDirectory.appendingPathComponent("Ignitris preview", isDirectory: true)
+                .appendingPathComponent("snapshot-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
         }
         return Store.defaultDirectory
     }()
@@ -309,7 +316,7 @@ final class AppModel {
             let rec = try createSample(in: store)
             personID = nil
             try open(rec, in: store)
-            say("The sample workspace is back to its first day.")
+            say("The sample gym is back to its first day.")
         } catch {
             problem = Problem(title: "Couldn’t reset the sample", message: String(describing: error))
         }
@@ -333,7 +340,7 @@ final class AppModel {
     }
 
     func approve(_ p: Person) {
-        if commit([.approvalDecided(person: p.id, approved: true)]) { say("Approved. \(firstName(p))’s offer goes out at 10:00.") }
+        if commit([.approvalDecided(person: p.id, approved: true)]) { say("Approved. \(firstName(p))’s offer goes out at \(Format.sendTime).") }
     }
 
     func decline(_ p: Person) {
@@ -347,7 +354,7 @@ final class AppModel {
         let rows = ws.actionRows.filter { $0.status == .approval }
         guard !rows.isEmpty else { return }
         if commit(rows.map { .approvalDecided(person: $0.person.id, approved: true) }) {
-            say("Approved \(Format.plural(rows.count, "offer", "offers")). They go out at 10:00.")
+            say("Approved \(Format.plural(rows.count, "offer", "offers")). They go out at \(Format.sendTime).")
         }
     }
 

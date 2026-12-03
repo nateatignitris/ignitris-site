@@ -235,7 +235,7 @@ public struct GymSetup: Codable, Sendable, Equatable {
         var out: [String] = []
         switch step {
         case .gym:
-            if business.trimmed.isEmpty { out.append("Add your business name.") }
+            if business.trimmed.isEmpty { out.append("Add your gym’s name.") }
             if ownerName.trimmed.isEmpty { out.append("Add your name.") }
             if locations.isEmpty { out.append("Add at least one location.") }
             if (members ?? 0) < 1 { out.append("Add about how many members you have.") }
