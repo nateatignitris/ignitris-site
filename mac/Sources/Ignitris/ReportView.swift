@@ -10,19 +10,16 @@ struct ReportView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Report").textStyle(.pageTitle)
-                    Text("A two-page summary to share with owners and managers. It shows the same numbers as the app.")
-                        .textStyle(.body).foregroundStyle(Theme.muted)
+            PageHeader(title: "Report", lede: "A two-page summary to share with owners and managers. It shows the same numbers as the app.",
+                       eyebrow: "For owners") {
+                HStack(spacing: 10) {
+                    Button("Print…") { Exporter.printReport(model) }
+                    Button("Export PDF…") { Exporter.saveReportPDF(model) }.buttonStyle(.primaryAction)
                 }
-                Spacer()
-                Button("Print…") { Exporter.printReport(model) }
-                Button("Export PDF…") { Exporter.saveReportPDF(model) }.buttonStyle(.borderedProminent)
+                .controlSize(.large)
             }
-            .controlSize(.large)
-            .padding(.horizontal, 36).padding(.vertical, 22)
-            Divider()
+            .padding(.horizontal, 32).padding(.top, 26).padding(.bottom, 20)
+            Rectangle().fill(Theme.line).frame(height: 1)
             ScrollView {
                 VStack(spacing: 28) {
                     ForEach(0..<ReportPages.count, id: \.self) { i in
@@ -34,7 +31,7 @@ struct ReportView: View {
                 .padding(36)
                 .frame(maxWidth: .infinity)
             }
-            .background(Color(light: 0xD9DBDF, dark: 0x1B1C1F))
+
         }
     }
 }
@@ -56,9 +53,26 @@ private enum Ink {
     static let text = Color(red: 0.09, green: 0.10, blue: 0.12)
     static let muted = Color(red: 0.38, green: 0.40, blue: 0.45)
     static let rule = Color(red: 0.84, green: 0.85, blue: 0.87)
-    static let ember = Color(red: 1.0, green: 0.42, blue: 0.17)
+    static let ember = Color(red: 0.12, green: 0.48, blue: 1.0)
     static let green = Color(red: 0.09, green: 0.47, blue: 0.29)
     static let paper = Color.white
+}
+
+/// The logo for paper: flat colours only, because gradients and soft light don't survive printing to PDF.
+private struct PrintedMark: View {
+    let size: CGFloat
+    var body: some View {
+        ZStack {
+            Circle().fill(Color(red: 0.094, green: 0.467, blue: 0.969))
+            HStack(spacing: size * 0.065) {
+                Ellipse().fill(Color.white).frame(width: size * 0.195, height: size * 0.335)
+                Ellipse().fill(Color.white).frame(width: size * 0.195, height: size * 0.335)
+            }
+            .offset(y: -size * 0.015)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
 }
 
 private struct PageFrame<Content: View>: View {
@@ -69,8 +83,8 @@ private struct PageFrame<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 2).fill(Ink.ember).frame(width: 8, height: 8)
-                    Text("IGNITRIS").font(.system(size: 9.5, weight: .semibold)).tracking(2.2)
+                    PrintedMark(size: 13)
+                    Text("Ignitris").font(.system(size: 11, weight: .semibold))
                 }
                 Spacer()
                 Text("\(ws.meta.workspace) · as of \(Format.dateFull(ws.asOf))").font(.system(size: 9)).foregroundStyle(Ink.muted)

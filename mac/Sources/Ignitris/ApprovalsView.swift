@@ -15,17 +15,15 @@ struct ApprovalsView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 18) {
                 PageHeader(title: "Approvals",
-                           lede: "Today’s decisions. Offers over \(Format.usd(ws.meta.approvalOver)) need a manager’s yes before the 10:00 send. The call list is \(model.vertical.customers) who asked to cancel online, with the offer to make.")
+                           lede: "Today’s decisions. Offers over \(Format.usd(ws.meta.approvalOver)) need a manager’s yes before the 10:00 send. The call list is \(model.vertical.customers) who asked to cancel online, with the offer to make.",
+                           eyebrow: "Before the 10:00 send")
                 HStack(spacing: 14) {
-                    Picker("Show", selection: $model.approvalsFilter) {
-                        ForEach(ActionStatus.allCases, id: \.self) { s in
-                            Text("\(s.label) (\(all.filter { $0.status == s }.count))").tag(s)
-                        }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 620)
+                    Segments(options: ActionStatus.allCases.map { s in (s, "\(s.label) · \(all.filter { $0.status == s }.count)") },
+                             selection: $model.approvalsFilter)
+                        .fixedSize()
                     Spacer()
                     if model.approvalsFilter == .approval && pending > 0 {
-                        Button("Approve All \(pending)…") { confirmAll = true }.buttonStyle(.borderedProminent)
+                        Button("Approve All \(pending)…") { confirmAll = true }.buttonStyle(.primaryAction)
                     }
                     if model.approvalsFilter == .call {
                         Button("Export Call List…") { Exporter.saveCallList(model) }
@@ -35,7 +33,7 @@ struct ApprovalsView: View {
                 .controlSize(.large)
                 Text(explainer(model.approvalsFilter)).textStyle(.label).foregroundStyle(Theme.muted)
             }
-            .padding(.horizontal, 36).padding(.top, 28).padding(.bottom, 16)
+            .padding(.horizontal, 32).padding(.top, 26).padding(.bottom, 16)
 
             Table(rows, selection: $selection) {
                 TableColumn("Person") { r in
@@ -45,8 +43,8 @@ struct ApprovalsView: View {
                     }
                     .padding(.vertical, 5)
                 }
-                .width(min: 200, ideal: 240)
-                TableColumn("Program") { r in Text(r.program.name).textStyle(.body) }.width(min: 100, ideal: 120)
+                .width(min: 180, ideal: 210)
+                TableColumn("Program") { r in Text(r.program.name).textStyle(.body) }.width(min: 90, ideal: 106)
                 TableColumn("Offer") { r in
                     let rung = r.program.rungs[safe: r.given]
                     VStack(alignment: .leading, spacing: 1) {
@@ -54,15 +52,16 @@ struct ApprovalsView: View {
                         Text(Format.price(rung?.cost ?? 0)).textStyle(.small).foregroundStyle(Theme.muted)
                     }
                 }
-                .width(min: 200, ideal: 260)
+                .width(min: 170, ideal: 210)
                 TableColumn("Chance") { r in Text(Format.pct((r.person.chances[safe: r.given] ?? 0) / 100, 0)).textStyle(.body) }
-                    .width(min: 60, ideal: 70)
+                    .width(min: 54, ideal: 60)
                 TableColumn("Goes out") { r in Text(destination(r.action.dest)).textStyle(.label).foregroundStyle(Theme.muted) }
-                    .width(min: 120, ideal: 150)
+                    .width(min: 100, ideal: 120)
                 TableColumn("Decision") { r in DecisionCell(model: model, ws: ws, row: r) }
-                    .width(min: 190, ideal: 220)
+                    .width(min: 180, ideal: 196)
             }
-            .tableStyle(.inset(alternatesRowBackgrounds: true))
+            .tableStyle(.inset(alternatesRowBackgrounds: false))
+            .consoleTable()
             .contextMenu(forSelectionType: ActionRow.ID.self) { ids in
                 if let id = ids.first, let r = rows.first(where: { $0.id == id }) {
                     Button("Show \(r.person.name)") { open(r) }
@@ -78,7 +77,6 @@ struct ApprovalsView: View {
                 }
             }
         }
-        .background(Theme.page)
         .confirmationDialog("Approve all \(pending) offers?", isPresented: $confirmAll, titleVisibility: .visible) {
             Button("Approve All \(pending)") { model.approveAll() }
             Button("Cancel", role: .cancel) {}
@@ -117,7 +115,7 @@ struct DecisionCell: View {
     var body: some View {
         if row.status == .approval {
             HStack(spacing: 8) {
-                Button("Approve") { model.approve(row.person) }.buttonStyle(.borderedProminent)
+                Button("Approve") { model.approve(row.person) }.buttonStyle(.primaryAction)
                 Button("Decline") { model.decline(row.person) }
             }
             .controlSize(.regular)

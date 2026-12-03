@@ -8,8 +8,8 @@ struct TodayView: View {
 
     var body: some View {
         Page {
-            PageHeader(title: "Today", lede: lede) {
-                Text(Format.dateFull(.now)).textStyle(.body).foregroundStyle(Theme.muted)
+            PageHeader(title: "Today", lede: lede, eyebrow: "Daily briefing") {
+                Text(Format.dateFull(.now)).textStyle(.data).foregroundStyle(Theme.muted)
             }
             NeedsYou(ws: ws)
             if let intro = ws.programs["intro"], let e = ws.estimate(intro) {

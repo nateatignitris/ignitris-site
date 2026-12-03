@@ -25,10 +25,11 @@ struct PeopleView: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 16) {
-                    PageHeader(title: "People", lede: "Everyone Ignitris has decided for or is about to, and the control group kept on today’s rule. Select a person to see their offer and why.")
+                    PageHeader(title: "People", lede: "Everyone Ignitris has decided for or is about to, and the control group kept on today’s rule. Select a person to see their offer and why.",
+                               eyebrow: "Everyone in play")
                     FilterBar(ws: ws, filter: $model.peopleFilter, count: rows.count)
                 }
-                .padding(.horizontal, 36).padding(.top, 28).padding(.bottom, 16)
+                .padding(.horizontal, 32).padding(.top, 26).padding(.bottom, 16)
 
                 Table(rows, selection: $model.personID, sortOrder: $sort) {
                     TableColumn("Name", value: \.name) { r in
@@ -38,23 +39,24 @@ struct PeopleView: View {
                         }
                         .padding(.vertical, 4)
                     }
-                    .width(min: 180, ideal: 220)
+                    .width(min: 170, ideal: 200)
                     TableColumn(model.vertical.site.upperFirst, value: \.club) { r in Text(r.club).textStyle(.body) }
-                        .width(min: 90, ideal: 110)
+                        .width(min: 86, ideal: 100)
                     TableColumn("Program", value: \.program) { r in Text(r.program).textStyle(.body) }
-                        .width(min: 100, ideal: 120)
+                        .width(min: 90, ideal: 106)
                     TableColumn("Offer", value: \.offer) { r in
                         Text(r.offer).textStyle(.body).foregroundStyle(r.person.isIgnitris ? .primary : Theme.muted)
                     }
-                    .width(min: 160, ideal: 230)
+                    .width(min: 140, ideal: 180)
                     TableColumn("Chance", value: \.chance) { r in Text(Format.pct(r.chance / 100, 0)).textStyle(.body) }
-                        .width(min: 60, ideal: 70)
+                        .width(min: 54, ideal: 60)
                     TableColumn("Status", value: \.statusLabel) { r in Chip(text: r.status.label, color: Theme.statusColor(r.status.kind)) }
-                        .width(min: 140, ideal: 170)
+                        .width(min: 130, ideal: 150)
                     TableColumn("Last activity", value: \.last) { r in Text(Format.when(r.last, now: .now)).textStyle(.label).foregroundStyle(Theme.muted) }
-                        .width(min: 120, ideal: 140)
+                        .width(min: 100, ideal: 120)
                 }
-                .tableStyle(.inset(alternatesRowBackgrounds: true))
+                .tableStyle(.inset(alternatesRowBackgrounds: false))
+                .consoleTable()
                 .overlay {
                     if rows.isEmpty {
                         ContentUnavailableView("No one matches", systemImage: "person.crop.circle.badge.questionmark",
@@ -66,9 +68,10 @@ struct PeopleView: View {
 
             // The selected person, in a plain side panel. (SwiftUI's .inspector mislays this screen on macOS 26.)
             if let id = model.personID, let p = ws.people[id] {
-                Divider()
+                Rectangle().fill(Theme.line).frame(width: 1)
                 VStack(spacing: 0) {
                     HStack {
+                        Text("Person").eyebrow(Theme.faint)
                         Spacer()
                         Button { model.personID = nil } label: { Label("Close", systemImage: "xmark") }
                             .keyboardShortcut(.cancelAction)
@@ -79,11 +82,9 @@ struct PeopleView: View {
                 }
                 .frame(width: 420)
                 .frame(maxHeight: .infinity, alignment: .top)
-                .background(Theme.card)
+                .glassColumn()
             }
         }
-        .background(Theme.page)
-        .searchable(text: $model.peopleFilter.query, placement: .toolbar, prompt: "Search by name, \(model.vertical.site) or phone")
     }
 
     private var filtered: [PersonRow] {
@@ -111,12 +112,22 @@ struct FilterBar: View {
     let count: Int
     @Environment(AppModel.self) private var model
 
+    // The search box sits in a row whose layout never changes, so typing (which brings up Clear Filters) can't
+    // rebuild it and take the cursor away mid-word.
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { pickers; Spacer(minLength: 14); tail }
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) { pickers }
-                HStack(spacing: 14) { tail }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                ConsoleField(prompt: "Search by name, \(model.vertical.site) or phone", text: $filter.query, icon: "magnifyingglass")
+                    .frame(maxWidth: 340)
+                Spacer(minLength: 14)
+                Text(Format.plural(count, "person", "people")).eyebrow(Theme.muted)
+                Button("Clear Filters") { filter = PeopleFilter() }
+                    .opacity(filter != PeopleFilter() ? 1 : 0)
+                    .disabled(filter == PeopleFilter())
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { pickers }
+                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 10) { pickers } }
             }
         }
         .labelsHidden()
@@ -150,12 +161,6 @@ struct FilterBar: View {
         .fixedSize()
     }
 
-    @ViewBuilder private var tail: some View {
-        Text(Format.plural(count, "person", "people")).textStyle(.label).foregroundStyle(Theme.muted)
-        if filter != PeopleFilter() {
-            Button("Clear Filters") { filter = PeopleFilter() }
-        }
-    }
 }
 
 // MARK: One person
@@ -228,7 +233,7 @@ struct OfferBlock: View {
                     Text("This offer is over \(Format.usd(ws.meta.approvalOver)), so it waits for a manager’s yes. If nobody decides by 10:00, \(prog.rungs[safe: ws.fallbackRung(person)]?.label.lowercased() ?? "the best smaller offer") goes out instead.")
                         .textStyle(.label).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
-                        Button("Approve") { model.approve(person) }.buttonStyle(.borderedProminent)
+                        Button("Approve") { model.approve(person) }.buttonStyle(.primaryAction)
                         Button("Decline") { model.decline(person) }
                     }
                     .controlSize(.large)
@@ -367,7 +372,7 @@ struct ChangeOfferSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.primaryAction)
                 .disabled(reason.trimmingCharacters(in: .whitespaces).isEmpty || choice == ws.given(person))
             }
             .controlSize(.large)

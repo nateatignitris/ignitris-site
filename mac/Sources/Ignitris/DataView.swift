@@ -11,7 +11,8 @@ struct DataView: View {
     var body: some View {
         let id = selected ?? ws.snapshot.sources.first?.id
         Page {
-            PageHeader(title: "Data", lede: "The systems Ignitris reads from, exactly what it reads and never reads, and how healthy each feed is today.")
+            PageHeader(title: "Data", lede: "The systems Ignitris reads from, exactly what it reads and never reads, and how healthy each feed is today.",
+                       eyebrow: "Sources")
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 10) {
                     ForEach(ws.snapshot.sources) { s in
@@ -89,7 +90,11 @@ struct SourceDetail: View {
                 Chart {
                     ForEach(Array(source.daily.enumerated()), id: \.offset) { i, v in
                         BarMark(x: .value("Day", ws.clock.addDays(ws.asOf, i - source.daily.count + 1), unit: .day), y: .value("Records", v))
-                            .foregroundStyle(i == source.daily.count - 1 ? Theme.ember.opacity(0.4) : Theme.ember.opacity(0.85))
+                            .foregroundStyle(LinearGradient(colors: i == source.daily.count - 1
+                                                                ? [Theme.brandLight.opacity(0.35), Theme.brand.opacity(0.08)]
+                                                                : [Theme.brandLight.opacity(0.95), Theme.brand.opacity(0.25)],
+                                                            startPoint: .top, endPoint: .bottom))
+                            .cornerRadius(4)
                     }
                 }
                 .chartXAxis { AxisMarks(values: .stride(by: .day, count: 2)) { v in AxisValueLabel { if let d = v.as(Date.self) { Text(Format.day(d)).textStyle(.small) } } } }

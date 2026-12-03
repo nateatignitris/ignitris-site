@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import LocalAuthentication
 import Observation
 import IgnitrisCore
 import IgnitrisStore
@@ -51,7 +53,9 @@ struct Problem: Identifiable {
 @MainActor
 @Observable
 final class AppModel {
-    enum Phase { case loading, ready, failed(String) }
+    /// `welcome` is the first launch: no workspace yet, so the person chooses between setting up their gym
+    /// and looking around the sample.
+    enum Phase { case loading, welcome, ready, failed(String) }
 
     var phase: Phase = .loading
     var screen: Screen = .today
@@ -69,7 +73,60 @@ final class AppModel {
     private(set) var record: WorkspaceRecord?
     private(set) var workspace: Workspace?
     private(set) var ledger: LedgerCheck?
+    private(set) var allWorkspaces: [WorkspaceRecord] = []
     private var toastTask: Task<Void, Never>?
+
+    // A gym's own workspace
+    var liveScreen: LiveScreen = .start
+    var membersQuietOnly = false
+    /// The newest member list read for the open workspace, and when it was stored.
+    private(set) var members: MemberRead?
+    private(set) var membersStoredAt: Date?
+
+    // Setup. `setup` is non-nil while the setup assistant is open; its answers are saved to disk as they change.
+    var setup: GymSetup? { didSet { if setup != nil { draftChanged() } } }
+    var setupTable: MemberTable?
+    var setupPreview: MemberRead?
+    var readingFile = false
+    var draftExists = false
+    var draftTask: Task<Void, Never>?
+    var previewTask: Task<Void, Never>?
+
+    // Importing a newer member list into a gym's workspace.
+    var choosingNewerFile = false
+    var reimportTable: MemberTable?
+    var reimportMapping: [MemberField: Int] = [:]
+    var reimportPreview: MemberRead?
+    /// A member list opened from Finder before the data was ready; taken in once it is.
+    var fileFromFinder: URL?
+
+    // Signing in. A workspace opens behind the sign-in page; nothing in it shows, and no menu command reaches it,
+    // until the person has signed in with the Mac's Touch ID or password.
+    var signedIn = false
+    var signingIn = false
+    var signInMessage: String?
+    @ObservationIgnored private var authContext: LAContext?
+    /// True while a workspace is open but the person hasn't signed in yet.
+    var locked: Bool {
+        if case .ready = phase { return !signedIn }
+        return false
+    }
+    /// Test data opened with `--preview-data` lives in its own throwaway folder and needs no sign-in.
+    static let isPreview = CommandLine.arguments.contains("--preview-data")
+    /// Settings › Ask for Touch ID or your Mac password when Ignitris opens. On unless turned off.
+    var askToSignIn: Bool { UserDefaults.standard.object(forKey: "signInOnOpen") as? Bool ?? true }
+    var signInMethod: SignInMethod {
+        guard askToSignIn, !Self.isPreview else { return .open }
+        let ctx = LAContext()
+        var error: NSError?
+        if ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error), ctx.biometryType == .touchID { return .touchID }
+        if ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) { return .password }
+        return .open
+    }
+    var firstName: String? {
+        guard actor != "You", let f = actor.split(separator: " ").first else { return nil }
+        return String(f)
+    }
 
     /// Who changes are recorded as.
     let actor: String = {
@@ -79,42 +136,155 @@ final class AppModel {
 
     init() {
         textSize = TextSize(rawValue: UserDefaults.standard.integer(forKey: "textSize")) ?? .standard
+        draftExists = SetupDrafts.exists
+        // Setup answers are saved a moment after each change; make sure the last one lands when the app quits.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushDraft() }
+        }
     }
 
     var vertical: Vertical { Vertical.named(record?.vertical ?? "fitness") }
     var isSample: Bool { record?.isSample ?? true }
+    /// True when the open workspace has people, offers and results to show (the sample, or a gym once its
+    /// daily data arrives). A gym that has just set up shows its getting-started screens instead.
+    var showsResults: Bool { isSample || !(workspace?.snapshot.people.isEmpty ?? true) }
+    /// The newest of the person's own gyms, if they have set one up.
+    var newestLive: WorkspaceRecord? { allWorkspaces.last { !$0.isSample } }
 
     /// The real time. Everything written to the audit trail is stamped with it. A sample workspace's data is
     /// moved so its morning load is never later than this.
     var now: Date { Date() }
 
-    static var dataDirectory: URL { Store.defaultDirectory }
-    static var backupsDirectory: URL { Store.defaultDirectory.appendingPathComponent("Backups", isDirectory: true) }
+    /// Where Ignitris keeps its data. `--preview-data <name>` uses a separate, throwaway folder instead, so the
+    /// first-launch screens can be tried without touching real data.
+    static let dataDirectory: URL = {
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--preview-data"), i + 1 < args.count {
+            return FileManager.default.temporaryDirectory.appendingPathComponent("Ignitris preview", isDirectory: true)
+                .appendingPathComponent(args[i + 1], isDirectory: true)
+        }
+        return Store.defaultDirectory
+    }()
+    static var backupsDirectory: URL { dataDirectory.appendingPathComponent("Backups", isDirectory: true) }
 
     // MARK: Loading
 
-    func load() {
+    /// Opens the data. With no workspace yet, shows the welcome screen, unless `sampleIfEmpty` (for exports
+    /// run from the command line).
+    /// Asks the Mac to confirm it is the person (Touch ID, or the Mac's password), then opens the workspace.
+    func signIn() {
+        guard locked, !signingIn else { return }
+        guard signInMethod != .open else { enter(); return }
+        signingIn = true
+        signInMessage = nil
+        let ctx = LAContext()
+        ctx.localizedCancelTitle = "Not Now"
+        authContext = ctx
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "open your gym’s data") { [weak self] ok, error in
+            let code = (error as? LAError)?.code
+            let cancelled = code == .userCancel || code == .appCancel || code == .systemCancel
+            Task { @MainActor in self?.signInFinished(ok, cancelled: cancelled) }
+        }
+    }
+
+    private func signInFinished(_ ok: Bool, cancelled: Bool) {
+        signingIn = false
+        authContext = nil
+        if ok { enter() }
+        else if !cancelled { signInMessage = "That didn’t work. Try again, or use your Mac’s password." }
+    }
+
+    /// In, and anything opened from Finder while the door was shut is taken in now.
+    func enter() {
+        signInMessage = nil
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { signedIn = true }
+        if let url = fileFromFinder {
+            fileFromFinder = nil
+            openFromFinder(url)
+        }
+    }
+
+    /// Shuts the door: back to the sign-in page. Nothing is closed or lost.
+    func lock() {
+        guard case .ready = phase, setup == nil else { return }
+        personID = nil
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) { signedIn = false }
+    }
+
+    func load(sampleIfEmpty: Bool = false) {
         do {
             let store = try Store(url: Self.dataDirectory.appendingPathComponent("Ignitris.sqlite"))
-            let rec = try store.activeWorkspace() ?? createSample(in: store)
-            try open(rec, in: store)
+            self.store = store
+            allWorkspaces = try store.workspaces()
+            if let rec = try store.activeWorkspace() {
+                try open(rec, in: store)
+            } else if sampleIfEmpty {
+                try open(createSample(in: store), in: store)
+            } else {
+                phase = .welcome
+            }
             store.backupIfDue(to: Self.backupsDirectory)
+            if let url = fileFromFinder {
+                fileFromFinder = nil
+                openFromFinder(url)
+            }
         } catch {
             phase = .failed(String(describing: error))
         }
     }
 
-    private func open(_ rec: WorkspaceRecord, in store: Store) throws {
+    func open(_ rec: WorkspaceRecord, in store: Store) throws {
         let snap = try store.snapshot(for: rec)
         let shift = rec.isSample ? WallClock.shift(asOf: snap.meta.asOf, now: Date()) : rec.dayShift
         var ws = Workspace(snapshot: snap, clock: WallClock(dayShift: shift))
         ws.replay(try store.records(for: rec))
+        let latest = try store.latestRead(for: rec, source: "members")
+        let read = try latest.map { try JSONDecoder().decode(MemberRead.self, from: $0.1) }
         self.store = store
         record = rec
         workspace = ws
+        members = read
+        membersStoredAt = latest?.0.at
         ledger = try store.verify(rec)
+        allWorkspaces = try store.workspaces()
         if ws.programs[programID] == nil { programID = snap.programs.first?.id ?? "" }
         phase = .ready
+    }
+
+    /// Shows a member list just stored, with the ledger entries stored alongside it.
+    func adopt(_ read: MemberRead, storedAt: Date, records: [Recorded]) throws {
+        guard let store, let rec = record, var ws = workspace else { return }
+        for r in records { ws.apply(r) }
+        workspace = ws
+        members = read
+        membersStoredAt = storedAt
+        ledger = try store.verify(rec)
+    }
+
+    /// Opens another workspace, such as the sample or the person's own gym, and makes it the one Ignitris
+    /// opens next time.
+    func switchTo(_ rec: WorkspaceRecord) {
+        guard let store else { return }
+        do {
+            try store.activate(rec)
+            personID = nil
+            try open(rec, in: store)
+        } catch {
+            problem = Problem(title: "Couldn’t open \(rec.name)", message: String(describing: error))
+        }
+    }
+
+    /// Opens the newest sample, making one if there is none.
+    func openSample() {
+        guard let store else { return }
+        signedIn = true
+        if let s = allWorkspaces.last(where: \.isSample) { switchTo(s); return }
+        do {
+            personID = nil
+            try open(createSample(in: store), in: store)
+        } catch {
+            problem = Problem(title: "Couldn’t open the sample", message: String(describing: error))
+        }
     }
 
     private func createSample(in store: Store) throws -> WorkspaceRecord {

@@ -58,11 +58,12 @@ public enum Policy {
         ["intro": 40000, "saves": 12000, "winback": 65000][programID] ?? 0
     }
 
-    public static func defaults(for prog: Program, stage: Stage, approvalOver: Double) -> PolicySettings {
+    /// `budgets` comes from a gym's own setup; without it (the sample) the sample's budgets apply.
+    public static func defaults(for prog: Program, stage: Stage, approvalOver: Double, budgets: [String: Double]? = nil) -> PolicySettings {
         PolicySettings(value: prog.value,
                        maxRung: prog.rungs.count - 1,
                        approval: approvalOver,
-                       budget: defaultBudget(for: prog.id),
+                       budget: budgets.map { $0[prog.id] ?? 0 } ?? defaultBudget(for: prog.id),
                        control: stage == .always ? 10 : (prog.controlShare * 100).rounded())
     }
 

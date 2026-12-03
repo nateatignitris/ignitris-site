@@ -24,6 +24,10 @@ public enum Event: Codable, Sendable, Hashable {
     case offerChanged(person: String, given: Int, reason: String)
     case stageChanged(program: String, to: Stage)
     case settingsSaved(program: String, settings: PolicySettings)
+    /// A gym finished setup. The answers themselves are in the workspace's snapshot.
+    case setupCompleted(business: String, summary: String)
+    /// A member file was read and stored. `sha256` is the stored read's fingerprint.
+    case membersImported(file: String, members: Int, rows: Int, sha256: String)
 
     public var kind: String {
         switch self {
@@ -31,6 +35,8 @@ public enum Event: Codable, Sendable, Hashable {
         case .offerChanged: "offer.changed"
         case .stageChanged: "program.stage"
         case .settingsSaved: "program.settings"
+        case .setupCompleted: "workspace.setup"
+        case .membersImported: "members.imported"
         }
     }
 }
@@ -176,6 +182,12 @@ public struct Workspace: Sendable {
             if let prog = programs[programID] {
                 log(r, program: programID, what: settingsChangeText(prog, before: before, after: s))
             }
+        case let .setupCompleted(_, summary):
+            log(r, program: nil, what: summary)
+        case let .membersImported(file, members, rows, _):
+            let skipped = rows - members
+            log(r, program: nil, what: "Imported \(Format.plural(members, "member", "members")) from \(file)."
+                + (skipped > 0 ? " \(Format.plural(skipped, "row was", "rows were")) skipped for having no name." : ""))
         }
     }
 
@@ -208,7 +220,7 @@ public struct Workspace: Sendable {
     }
 
     public func defaults(_ prog: Program) -> PolicySettings {
-        Policy.defaults(for: prog, stage: stage(prog), approvalOver: meta.approvalOver)
+        Policy.defaults(for: prog, stage: stage(prog), approvalOver: meta.approvalOver, budgets: meta.budgets)
     }
 
     public func settings(_ prog: Program) -> PolicySettings { state.settings[prog.id] ?? defaults(prog) }

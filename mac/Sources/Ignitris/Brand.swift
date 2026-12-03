@@ -1,0 +1,320 @@
+import SwiftUI
+import IgnitrisCore
+
+// The Ignitris character: a blue circle with two white eyes. Far away it reads as one eye; close up it is a face.
+// It opens the app, looks around, and then follows the pointer on the sign-in page.
+
+private struct BrandSpaceKey: EnvironmentKey {
+    nonisolated(unsafe) static let defaultValue: Namespace.ID? = nil
+}
+
+extension EnvironmentValues {
+    /// Shared by the opening animation and the page it lands on, so the eyes fly from one to the other.
+    var brandSpace: Namespace.ID? {
+        get { self[BrandSpaceKey.self] }
+        set { self[BrandSpaceKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Ties this view to the eyes of the opening animation, when there is one.
+    @ViewBuilder func brandMatched(_ ns: Namespace.ID?) -> some View {
+        if let ns { matchedGeometryEffect(id: "ignitris.eyes", in: ns) } else { self }
+    }
+}
+
+/// The logo. `gaze` is where the eyes look, each axis −1…1. `blink` is 0 open to 1 shut. `match` ties it to the
+/// eyes on the next page, so one character flies from the opening to where it lands.
+struct EyesMark: View {
+    var size: CGFloat
+    var gaze: CGSize = .zero
+    var blink: CGFloat = 0
+    /// How much blue light the mark gives off, 0…1.
+    var glow: Double = 0.5
+    var match: Namespace.ID? = nil
+
+    var body: some View {
+        EyesFace(gaze: gaze, blink: blink, glow: glow)
+            .brandMatched(match)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The drawing itself. It fills whatever square it is given, so it can grow and shrink smoothly in flight.
+private struct EyesFace: View {
+    var gaze: CGSize
+    var blink: CGFloat
+    var glow: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = min(geo.size.width, geo.size.height)
+            ZStack {
+                if glow > 0 {
+                    Circle().fill(Theme.brand).blur(radius: size * 0.28).opacity(glow * 0.6)
+                }
+                Circle().fill(LinearGradient(colors: [Color(hex: 0x3593FF), Color(hex: 0x1877F7), Color(hex: 0x0E63E6)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                Circle().fill(RadialGradient(colors: [.white.opacity(0.22), .white.opacity(0)], center: UnitPoint(x: 0.32, y: 0.2),
+                                             startRadius: 0, endRadius: size * 0.6))
+                Circle().strokeBorder(.white.opacity(0.18), lineWidth: max(0.5, size * 0.01))
+                HStack(spacing: size * 0.065) { eye(size); eye(size) }
+                    .scaleEffect(x: 1 - abs(gaze.width) * 0.1, y: 1)
+                    .offset(x: gaze.width * size * 0.1, y: gaze.height * size * 0.075 - size * 0.015)
+            }
+            .frame(width: size, height: size)
+            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+        }
+    }
+
+    private func eye(_ size: CGFloat) -> some View {
+        Ellipse().fill(.white)
+            .frame(width: size * 0.195, height: size * 0.335)
+            .scaleEffect(x: 1, y: max(0.07, 1 - blink), anchor: .center)
+            .shadow(color: Color(hex: 0x00205F).opacity(0.3), radius: size * 0.02, y: size * 0.012)
+    }
+}
+
+/// The mark, alive: it glances around and blinks now and then, and follows the pointer when one is given.
+/// `pointer` is in the coordinate space named `space`.
+struct LivingEyes: View {
+    var size: CGFloat
+    var pointer: CGPoint? = nil
+    var space = "entrance"
+    var match: Namespace.ID? = nil
+    @State private var idle: CGSize = .zero
+    @State private var blink: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let f = geo.frame(in: .named(space))
+            let look = pointer.map { p in
+                CGSize(width: max(-1, min(1, (p.x - f.midX) / 340)), height: max(-1, min(1, (p.y - f.midY) / 280)))
+            } ?? idle
+            EyesFace(gaze: look, blink: blink, glow: 0.7)
+                .animation(.spring(response: 0.3, dampingFraction: 0.78), value: look)
+        }
+        .brandMatched(match)
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Double.random(in: 2.4...4.8)))
+                if Task.isCancelled { break }
+                if reduceMotion || Bool.random() {
+                    await blinkOnce()
+                } else {
+                    idle = CGSize(width: Double.random(in: -1...1), height: Double.random(in: -0.6...0.5))
+                    try? await Task.sleep(for: .seconds(0.9))
+                    idle = .zero
+                }
+            }
+        }
+    }
+
+    private func blinkOnce() async {
+        withAnimation(.easeIn(duration: 0.07)) { blink = 1 }
+        try? await Task.sleep(for: .seconds(0.09))
+        withAnimation(.easeOut(duration: 0.13)) { blink = 0 }
+    }
+}
+
+// MARK: Opening
+
+/// Plays once when Ignitris opens: the eyes appear, look around, blink, look at you, and then fly to the page
+/// that follows. A click or any key skips it.
+struct IntroView: View {
+    let done: () -> Void
+    @Environment(\.brandSpace) private var ns
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+    @State private var gaze: CGSize = .zero
+    @State private var blink: CGFloat = 0
+    @State private var hop: CGFloat = 0
+    @State private var finished = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ZStack {
+            ConsoleGround(glow: false)
+            Circle().fill(Theme.brand.opacity(0.22)).frame(width: 460, height: 460).blur(radius: 110)
+                .opacity(shown ? 1 : 0)
+            EyesMark(size: 148, gaze: gaze, blink: blink, glow: 0.9, match: ns)
+                .scaleEffect(shown ? 1 : 0.35)
+                .opacity(shown ? 1 : 0)
+                .offset(y: -hop)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { finish() }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress { _ in finish(); return .handled }
+        .task {
+            focused = true
+            await play()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Ignitris")
+    }
+
+    private func pause(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+
+    private func play() async {
+        if reduceMotion {
+            withAnimation(.easeOut(duration: 0.3)) { shown = true }
+            await pause(0.6)
+            finish()
+            return
+        }
+        withAnimation(.spring(response: 0.62, dampingFraction: 0.6)) { shown = true }
+        await pause(0.7)
+        withAnimation(.easeInOut(duration: 0.3)) { gaze = CGSize(width: -1, height: 0.15) }
+        await pause(0.55)
+        withAnimation(.easeInOut(duration: 0.36)) { gaze = CGSize(width: 1, height: -0.25) }
+        await pause(0.6)
+        withAnimation(.easeIn(duration: 0.07)) { blink = 1 }
+        await pause(0.09)
+        withAnimation(.easeOut(duration: 0.13)) { blink = 0 }
+        await pause(0.22)
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.62)) { gaze = .zero; hop = 12 }
+        await pause(0.17)
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { hop = 0 }
+        await pause(0.5)
+        finish()
+    }
+
+    private func finish() {
+        guard !finished else { return }
+        finished = true
+        done()
+    }
+}
+
+// MARK: Sign in
+
+/// How the person proves it is them when Ignitris opens.
+enum SignInMethod {
+    case touchID, password, open
+
+    var label: String {
+        switch self {
+        case .touchID: "Sign In with Touch ID"
+        case .password: "Sign In with Your Mac Password"
+        case .open: "Sign In"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .touchID: "touchid"
+        case .password: "lock.fill"
+        case .open: "arrow.right"
+        }
+    }
+}
+
+/// The door into a gym's data. Ignitris asks for the Mac's Touch ID or password, so someone else at the front desk
+/// can't open it. The eyes follow the pointer.
+struct SignInView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.brandSpace) private var ns
+    @State private var pointer: CGPoint?
+    @State private var shown = false
+
+    var body: some View {
+        let method = model.signInMethod
+        ZStack {
+            ConsoleGround()
+            VStack(spacing: 0) {
+                Spacer(minLength: 40)
+                VStack(spacing: 30) {
+                    LivingEyes(size: 92, pointer: pointer, match: ns)
+                    VStack(spacing: 10) {
+                        Text(greeting).eyebrow(Theme.accent)
+                        Text(model.firstName.map { "Welcome back, \($0)" } ?? "Welcome back")
+                            .textStyle(.display).foregroundStyle(Theme.text)
+                        Text("Sign in to open \(model.workspace?.meta.workspace ?? "your gym").")
+                            .textStyle(.body).foregroundStyle(Theme.muted)
+                    }
+                    .multilineTextAlignment(.center)
+                    .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 8)
+                    VStack(spacing: 14) {
+                        workspaceCard
+                        Button { model.signIn() } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: method.icon).font(.system(size: 15, weight: .semibold))
+                                Text(method.label)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.primaryAction).controlSize(.extraLarge)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(model.signingIn)
+                        if let m = model.signInMessage {
+                            HStack(spacing: 8) {
+                                StatusDot(color: Theme.caution, size: 6)
+                                Text(m).textStyle(.label).foregroundStyle(Theme.caution)
+                            }
+                        }
+                    }
+                    .frame(width: 400)
+                    .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 14)
+                }
+                Spacer(minLength: 40)
+                footer.padding(.bottom, 26).opacity(shown ? 1 : 0)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .coordinateSpace(name: "entrance")
+        .onContinuousHover(coordinateSpace: .named("entrance")) { phase in
+            switch phase {
+            case .active(let p): pointer = p
+            case .ended: pointer = nil
+            }
+        }
+        .onAppear { withAnimation(.easeOut(duration: 0.55).delay(0.3)) { shown = true } }
+    }
+
+    private var greeting: String {
+        let h = Calendar.current.component(.hour, from: .now)
+        return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"
+    }
+
+    private var workspaceCard: some View {
+        HStack(spacing: 13) {
+            Initials(name: model.workspace?.meta.workspace ?? "Ignitris", size: 38)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.workspace?.meta.workspace ?? "Your gym").textStyle(.heading).foregroundStyle(Theme.text).lineLimit(1)
+                Text(summary).textStyle(.small).foregroundStyle(Theme.muted).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if let l = model.ledger {
+                StatusDot(color: l.isIntact ? Theme.positive : Theme.negative, size: 7)
+                    .help(l.isIntact ? "Audit trail intact" : "Audit trail broken")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .panel(radius: 16)
+    }
+
+    private var summary: String {
+        guard let ws = model.workspace else { return "" }
+        let kind = model.isSample ? "Sample gym" : "Your gym"
+        return "\(kind) · \(Format.plural(ws.meta.clubs.count, "location", "locations"))"
+    }
+
+    private var footer: some View {
+        HStack(spacing: 14) {
+            if let l = model.ledger {
+                HStack(spacing: 7) {
+                    StatusDot(color: l.isIntact ? Theme.positive : Theme.negative, size: 5)
+                    Text(l.isIntact ? "Audit trail intact" : "Audit trail broken").eyebrow(Theme.faint)
+                }
+            }
+            Text("·").eyebrow(Theme.faint)
+            Text("Your data stays on this Mac").eyebrow(Theme.faint)
+        }
+    }
+}

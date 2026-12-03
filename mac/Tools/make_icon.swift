@@ -1,29 +1,13 @@
-// Draws the Ignitris app icon (the "I" mark from favicon.svg on a graphite tile) at every size macOS
-// needs and writes an .iconset folder. build.sh turns it into Resources/AppIcon.icns with iconutil.
-// Usage: swift mac/Tools/make_icon.swift <output.iconset>
+// Draws the Ignitris app icon (the blue eyes on a night-sky tile) at every size macOS needs and writes an
+// .iconset folder. build.sh turns it into Resources/AppIcon.icns with iconutil.
+// Usage: swift mac/tools/make_icon.swift <output.iconset>
 import AppKit
 
 let out = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "AppIcon.iconset")
 try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-/// The mark from favicon.svg, in its own coordinates (y down).
-func markPath() -> CGMutablePath {
-    let p = CGMutablePath()
-    p.move(to: CGPoint(x: 852.788, y: 0))
-    p.addLine(to: CGPoint(x: 828.043, y: 114.951))
-    p.addCurve(to: CGPoint(x: 1053.84, y: 167.767), control1: CGPoint(x: 1013.63, y: 149.126), control2: CGPoint(x: 1013.63, y: 133.592))
-    p.addCurve(to: CGPoint(x: 1072.4, y: 375.922), control1: CGPoint(x: 1103.93, y: 210.338), control2: CGPoint(x: 1084.77, y: 314.822))
-    p.addLine(to: CGPoint(x: 806.391, y: 1749.13))
-    p.addCurve(to: CGPoint(x: 484.711, y: 2003.88), control1: CGPoint(x: 763.088, y: 2003.88), control2: CGPoint(x: 645.551, y: 1985.24))
-    p.addLine(to: CGPoint(x: 459.967, y: 2121.94))
-    p.addLine(to: CGPoint(x: 1418.82, y: 2121.94))
-    p.addLine(to: CGPoint(x: 1443.57, y: 2010.1))
-    p.addCurve(to: CGPoint(x: 1174.47, y: 1848.54), control1: CGPoint(x: 1275.3, y: 1992.7), control2: CGPoint(x: 1155.91, y: 1988.35))
-    p.addLine(to: CGPoint(x: 1452.84, y: 363.495))
-    p.addCurve(to: CGPoint(x: 1774.52, y: 118.058), control1: CGPoint(x: 1493.05, y: 164.66), control2: CGPoint(x: 1542.54, y: 130.485))
-    p.addLine(to: CGPoint(x: 1799.27, y: 0))
-    p.closeSubpath()
-    return p
+func rgb(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
+    CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: a)
 }
 
 func render(_ px: Int) -> Data {
@@ -34,42 +18,68 @@ func render(_ px: Int) -> Data {
     ctx.interpolationQuality = .high
     ctx.setShouldAntialias(true)
 
-    // macOS icon grid: an 824/1024 tile, centred, with a soft shadow.
+    // macOS icon grid: an 824/1024 tile, centred, with a soft shadow. (Core Graphics has y going up.)
     let inset = s * 100 / 1024
     let tile = CGRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset)
     let radius = tile.width * 0.2237
     let shape = CGPath(roundedRect: tile, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.012), blur: s * 0.03, color: CGColor(gray: 0, alpha: 0.35))
-    ctx.addPath(shape); ctx.setFillColor(CGColor(gray: 0.08, alpha: 1)); ctx.fillPath()
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.012), blur: s * 0.03, color: CGColor(gray: 0, alpha: 0.4))
+    ctx.addPath(shape); ctx.setFillColor(rgb(0x05070C)); ctx.fillPath()
     ctx.restoreGState()
 
     ctx.saveGState()
     ctx.addPath(shape); ctx.clip()
-    let g = CGGradient(colorsSpace: cs, colors: [CGColor(srgbRed: 0.16, green: 0.165, blue: 0.18, alpha: 1),
-                                                CGColor(srgbRed: 0.045, green: 0.047, blue: 0.055, alpha: 1)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: tile.maxY), end: CGPoint(x: 0, y: tile.minY), options: [])
-    // A low ember glow, the brand's one colour.
-    let glow = CGGradient(colorsSpace: cs, colors: [CGColor(srgbRed: 1, green: 0.42, blue: 0.17, alpha: 0.38),
-                                                   CGColor(srgbRed: 1, green: 0.42, blue: 0.17, alpha: 0)] as CFArray, locations: [0, 1])!
-    ctx.drawRadialGradient(glow, startCenter: CGPoint(x: tile.midX, y: tile.minY), startRadius: 0,
-                           endCenter: CGPoint(x: tile.midX, y: tile.minY), endRadius: tile.width * 0.62, options: [])
-    // Hairline highlight on the top edge.
-    ctx.addPath(CGPath(roundedRect: tile.insetBy(dx: s * 0.002, dy: s * 0.002), cornerWidth: radius, cornerHeight: radius, transform: nil))
-    ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.09)); ctx.setLineWidth(max(1, s * 0.004)); ctx.strokePath()
+    // Night sky.
+    let sky = CGGradient(colorsSpace: cs, colors: [rgb(0x0C1424), rgb(0x05070C)] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(sky, start: CGPoint(x: 0, y: tile.maxY), end: CGPoint(x: 0, y: tile.minY), options: [])
+    // Aurora from the top left.
+    let aurora = CGGradient(colorsSpace: cs, colors: [rgb(0x1F7BFF, 0.45), rgb(0x1F7BFF, 0)] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(aurora, startCenter: CGPoint(x: tile.minX, y: tile.maxY), startRadius: 0,
+                           endCenter: CGPoint(x: tile.minX, y: tile.maxY), endRadius: tile.width * 0.95, options: [])
+    // The lit rim of a planet low in the tile.
+    let planetR = tile.width * 1.25
+    let planetC = CGPoint(x: tile.midX + tile.width * 0.1, y: tile.minY - planetR + tile.height * 0.2)
+    ctx.saveGState()
+    ctx.setShadow(offset: .zero, blur: s * 0.06, color: rgb(0x1F7BFF, 0.9))
+    ctx.addEllipse(in: CGRect(x: planetC.x - planetR, y: planetC.y - planetR, width: planetR * 2, height: planetR * 2))
+    ctx.setFillColor(rgb(0x03050A)); ctx.fillPath()
+    ctx.restoreGState()
+    ctx.addEllipse(in: CGRect(x: planetC.x - planetR, y: planetC.y - planetR, width: planetR * 2, height: planetR * 2))
+    ctx.setStrokeColor(rgb(0x6CB2FF, 0.8)); ctx.setLineWidth(max(1, s * 0.004)); ctx.strokePath()
 
-    // The mark, centred, 56% of the tile's height.
-    let mark = markPath()
-    let bb = mark.boundingBoxOfPath
-    let scale = tile.height * 0.56 / bb.height
-    var t = CGAffineTransform.identity
-        .translatedBy(x: tile.midX, y: tile.midY)
-        .scaledBy(x: scale, y: -scale)
-        .translatedBy(x: -bb.midX, y: -bb.midY)
-    if let placed = mark.copy(using: &t) {
-        ctx.addPath(placed); ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fillPath()
+    // The eyes: a blue disc with two white ovals, a little above centre.
+    let d = tile.width * 0.56
+    let c = CGPoint(x: tile.midX, y: tile.midY + tile.height * 0.04)
+    let disc = CGRect(x: c.x - d / 2, y: c.y - d / 2, width: d, height: d)
+    ctx.saveGState()
+    ctx.setShadow(offset: .zero, blur: s * 0.09, color: rgb(0x1F7BFF, 0.85))
+    ctx.addEllipse(in: disc); ctx.setFillColor(rgb(0x1877F7)); ctx.fillPath()
+    ctx.restoreGState()
+    ctx.saveGState()
+    ctx.addEllipse(in: disc); ctx.clip()
+    let body = CGGradient(colorsSpace: cs, colors: [rgb(0x3593FF), rgb(0x1877F7), rgb(0x0E63E6)] as CFArray, locations: [0, 0.5, 1])!
+    ctx.drawLinearGradient(body, start: CGPoint(x: disc.minX, y: disc.maxY), end: CGPoint(x: disc.maxX, y: disc.minY), options: [])
+    let shine = CGGradient(colorsSpace: cs, colors: [CGColor(gray: 1, alpha: 0.25), CGColor(gray: 1, alpha: 0)] as CFArray, locations: [0, 1])!
+    let shineC = CGPoint(x: disc.minX + d * 0.32, y: disc.maxY - d * 0.2)
+    ctx.drawRadialGradient(shine, startCenter: shineC, startRadius: 0, endCenter: shineC, endRadius: d * 0.6, options: [])
+    ctx.restoreGState()
+    ctx.addEllipse(in: disc.insetBy(dx: s * 0.003, dy: s * 0.003))
+    ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.2)); ctx.setLineWidth(max(0.5, s * 0.004)); ctx.strokePath()
+
+    let ew = d * 0.195, eh = d * 0.335, gap = d * 0.065
+    for dx in [-(gap / 2 + ew / 2), gap / 2 + ew / 2] {
+        let e = CGRect(x: c.x + dx - ew / 2, y: c.y + d * 0.015 - eh / 2, width: ew, height: eh)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -d * 0.012), blur: d * 0.03, color: rgb(0x00205F, 0.35))
+        ctx.addEllipse(in: e); ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fillPath()
+        ctx.restoreGState()
     }
+
+    // Hairline highlight on the tile's top edge.
+    ctx.addPath(CGPath(roundedRect: tile.insetBy(dx: s * 0.002, dy: s * 0.002), cornerWidth: radius, cornerHeight: radius, transform: nil))
+    ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.1)); ctx.setLineWidth(max(1, s * 0.004)); ctx.strokePath()
     ctx.restoreGState()
 
     let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)

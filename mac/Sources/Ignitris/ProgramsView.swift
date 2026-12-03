@@ -9,13 +9,8 @@ struct ProgramsView: View {
     var body: some View {
         @Bindable var model = model
         Page {
-            Picker("Program", selection: $model.programID) {
-                ForEach(ws.snapshot.programs) { p in Text(p.name).tag(p.id) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.large)
-            .fixedSize()
+            Segments(options: ws.snapshot.programs.map { ($0.id, $0.name) }, selection: $model.programID)
+                .fixedSize()
 
             if let prog = ws.programs[model.programID] {
                 ProgramDetail(ws: ws, prog: prog).id(prog.id)
@@ -30,7 +25,8 @@ struct ProgramDetail: View {
 
     var body: some View {
         PageHeader(title: prog.name,
-                   lede: "\(prog.who). Decided \(prog.decides.lowerFirst). Counted as a success: \(prog.success.lowerFirst).")
+                   lede: "\(prog.who). Decided \(prog.decides.lowerFirst). Counted as a success: \(prog.success.lowerFirst).",
+                   eyebrow: "Program")
         StageCard(ws: ws, prog: prog)
         if let e = ws.estimate(prog) {
             ResultCard(ws: ws, prog: prog, e: e)
@@ -60,7 +56,7 @@ struct StageCard: View {
                 if let next = nextStep(stage) {
                     Button(next.label) { confirming = next.to }
                         .controlSize(.large)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.primaryAction)
                 }
             }
             Divider().padding(.vertical, 16)
@@ -298,7 +294,7 @@ struct SettingsCard: View {
                     if let d = draft { model.saveSettings(prog, d) }
                     draft = nil
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.primaryAction)
                 .disabled(draft == nil || draft == saved || !isValid(current))
             }
             .controlSize(.large)

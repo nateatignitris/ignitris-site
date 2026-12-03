@@ -11,6 +11,12 @@ cd mac
 open build/Ignitris.app
 ```
 
+To try the first-launch screens without touching real data, open it with a throwaway data folder:
+
+```bash
+open build/Ignitris.app --args --preview-data trial1   # any name; each name is its own empty folder
+```
+
 `./build.sh --debug` builds a debug copy. The build stops if any check fails, so a version with wrong numbers or
 a broken ledger can never be packaged.
 
@@ -19,7 +25,7 @@ the debugger, Instruments and asset catalogs, and it is required for App Store b
 
 ## What the checks cover
 
-`IgnitrisChecks` runs 653 checks before every build:
+`IgnitrisChecks` runs 716 checks before every build:
 
 - **The same numbers as the web demo.** `Tools/make_reference.mjs` runs the demo's own JavaScript
   (`demo/dashboard.js`) on `demo/sample_data.json` and writes `Tests/reference.json`. The Swift engine has to
@@ -28,6 +34,36 @@ the debugger, Instruments and asset catalogs, and it is required for App Store b
 - **Wording and formats.** Money, percentages, minus signs and dates must read exactly as intended.
 - **Storage.** Round trips, reopening, export and backup. Edits and deletes of the audit trail must be refused,
   and tampering must be detected.
+- **Gym setup.** Each step's answers are checked, offers are priced from the gym's own dues and fee, and a
+  number with an extra digit (6,405,949 members, $39,000 dues) is caught before it can skew prices.
+- **Member lists.** Exports from Mindbody, ABC Fitness, Glofox and spreadsheets are read, matched to the right
+  columns, and refused when they are empty or unreadable.
+
+## What a person sees
+
+1. **The opening.** The Ignitris character (the blue circle with two eyes) appears, looks around, blinks, looks
+   at you, and then flies to the next page as one piece. A click or any key skips it. It respects Reduce Motion.
+2. **Sign in.** With a gym set up, Ignitris asks for Touch ID or the Mac's password, so someone else at the front
+   desk can't open members' details. There are no Ignitris passwords to forget. It can be turned off in
+   Settings, and ⇧⌘L locks Ignitris at any time. The eyes follow the pointer on this page.
+3. **Welcome** (first launch only). What Ignitris does in three lines, then "Set Up Your Gym" or "Look Around a
+   Sample Gym First".
+4. **Gym setup.** Four short steps, saved as you go: the gym, where member records live (and the member list if
+   it's to hand), offers and limits, then check and start.
+5. **The workspace.** Getting started, Members and Your setup for a real gym; Today, Programs, People, Approvals,
+   Data and Report for the sample.
+
+A member list can also be opened by dropping a CSV on the Ignitris icon in the Dock, or with Open With in
+Finder. If Ignitris is locked, the file waits until someone signs in.
+
+## How it looks
+
+Frosted glass over a night sky: dark panels with a light edge, a soft blue horizon low in the window, and the
+brand blue (#1F7BFF) for anything you can act on. The rules live in `Sources/Ignitris/Theme.swift` and the
+character in `Brand.swift`. The app icon is drawn by `Tools/make_icon.swift`; delete `Resources/AppIcon.icns`
+and `./build.sh` draws it again.
+
+The printed report stays black on white, with a flat-colour logo, so it prints cleanly.
 
 ## How it is built
 
@@ -44,7 +80,8 @@ offer changes, stage changes, settings). What you see is rebuilt by replaying th
 never disagree with the audit trail.
 
 **Tamper-evident audit trail.** Each entry stores the SHA-256 of the one before it. SQLite triggers refuse
-updates and deletes, and the snapshot can't be changed once written. The chain is verified every time the app
+updates and deletes, and the snapshot can't be changed once written. Data read from a gym (a member list, say)
+is kept whole in the `reads` table with its own fingerprint, and can't be changed or deleted either. The chain is verified every time the app
 opens, and the sidebar shows whether it is intact.
 
 **Hard to lose data.**

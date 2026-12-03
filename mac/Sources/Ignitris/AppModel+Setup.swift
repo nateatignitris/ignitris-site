@@ -1,0 +1,330 @@
+import SwiftUI
+import IgnitrisCore
+import IgnitrisStore
+
+/// The screens of a gym that has set up but has no daily data yet.
+enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
+    case start, members, setup
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .start: "Getting started"
+        case .members: "Members"
+        case .setup: "Your setup"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .start: "flag.checkered"
+        case .members: "person.2"
+        case .setup: "slider.horizontal.3"
+        }
+    }
+}
+
+/// The setup answers while setup is open: one JSON file, plus the member file exactly as chosen.
+/// Both are written whole (atomically), so a crash leaves the old copy or the new one, never half of one.
+@MainActor
+enum SetupDrafts {
+    static var answersURL: URL { AppModel.dataDirectory.appendingPathComponent("Setup answers.json") }
+    static var fileURL: URL { AppModel.dataDirectory.appendingPathComponent("Setup member file") }
+
+    static var exists: Bool { FileManager.default.fileExists(atPath: answersURL.path) }
+
+    static func load() -> GymSetup? {
+        guard let d = try? Data(contentsOf: answersURL) else { return nil }
+        return try? JSONDecoder().decode(GymSetup.self, from: d)
+    }
+
+    static func save(_ s: GymSetup) throws {
+        try FileManager.default.createDirectory(at: AppModel.dataDirectory, withIntermediateDirectories: true)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys, .prettyPrinted]
+        try enc.encode(s).write(to: answersURL, options: .atomic)
+    }
+
+    static func saveFile(_ d: Data) throws {
+        try FileManager.default.createDirectory(at: AppModel.dataDirectory, withIntermediateDirectories: true)
+        try d.write(to: fileURL, options: .atomic)
+    }
+
+    static func loadFile() -> Data? { try? Data(contentsOf: fileURL) }
+    static func removeFile() { try? FileManager.default.removeItem(at: fileURL) }
+
+    static func clear() {
+        try? FileManager.default.removeItem(at: answersURL)
+        removeFile()
+    }
+}
+
+extension AppModel {
+    /// The setup answers as a binding for the setup screens.
+    var setupBinding: Binding<GymSetup> {
+        Binding(get: { self.setup ?? GymSetup() }, set: { self.setup = $0 })
+    }
+
+    var draftName: String? {
+        let n = (setup ?? SetupDrafts.load())?.business.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return n.isEmpty ? nil : n
+    }
+
+    // MARK: Opening and closing setup
+
+    /// Opens setup where it was left. `from` starts again from an earlier setup's answers, without its member file.
+    func startSetup(from earlier: GymSetup? = nil) {
+        guard !locked else { return }
+        signedIn = true
+        if setup == nil {
+            if var s = earlier {
+                s.step = .gym
+                s.reached = .review
+                s.importFile = nil
+                s.mapping = [:]
+                s.textsConsent = false
+                s.easyCancel = false
+                SetupDrafts.removeFile()
+                setup = s
+            } else {
+                setup = SetupDrafts.load() ?? GymSetup.blank(owner: actor)
+            }
+        }
+        if setupTable == nil, let name = setup?.importFile {
+            if let data = SetupDrafts.loadFile(), let t = try? MemberTable(fileName: name, data: data) {
+                setupTable = t
+                refreshSetupPreview()
+            } else {
+                setup?.importFile = nil
+                setup?.mapping = [:]
+            }
+        }
+        flushDraft()
+    }
+
+    /// Closes setup and keeps the answers for next time.
+    func closeSetup() {
+        flushDraft()
+        setup = nil
+        setupTable = nil
+        setupPreview = nil
+    }
+
+    /// Throws the answers away. Nothing else is touched.
+    func discardSetup() {
+        draftTask?.cancel()
+        setup = nil
+        setupTable = nil
+        setupPreview = nil
+        SetupDrafts.clear()
+        draftExists = false
+    }
+
+    func setupGo(_ step: SetupStep) {
+        guard var s = setup else { return }
+        s.step = step
+        if step.rawValue > s.reached.rawValue { s.reached = step }
+        setup = s
+        flushDraft()
+    }
+
+    func draftChanged() {
+        draftTask?.cancel()
+        draftTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            self?.flushDraft()
+        }
+    }
+
+    func flushDraft() {
+        draftTask?.cancel()
+        guard let s = setup else { return }
+        do {
+            try SetupDrafts.save(s)
+            draftExists = true
+        } catch {
+            problem = Problem(title: "Your setup answers weren’t saved", message: "Ignitris will try again with your next change. \(error)")
+        }
+    }
+
+    // MARK: The member file
+
+    /// Reads a member file the person chose. The file is parsed away from the main thread, then kept beside
+    /// the answers so setup can be closed and resumed.
+    func chooseMemberFile(_ url: URL, forSetup: Bool = true) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let name = url.lastPathComponent
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch {
+            problem = Problem(title: "Ignitris couldn’t open that file", message: error.localizedDescription)
+            return
+        }
+        readingFile = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { Result { try MemberTable(fileName: name, data: data) } }.value
+            readingFile = false
+            switch result {
+            case .failure(let e):
+                problem = Problem(title: "Ignitris couldn’t read that file", message: e.localizedDescription)
+            case .success(let t) where forSetup:
+                do { try SetupDrafts.saveFile(data) } catch {
+                    problem = Problem(title: "That file wasn’t kept", message: String(describing: error))
+                    return
+                }
+                setupTable = t
+                setup?.importFile = name
+                setup?.setMapping(t.guessMapping())
+                refreshSetupPreview()
+            case .success(let t):
+                reimportTable = t
+                reimportMapping = mapping(like: members, for: t)
+                refreshReimportPreview()
+            }
+        }
+    }
+
+    /// A member list opened from Finder (Open With, or dropped on the Dock icon). It goes into setup while setup
+    /// is open or before any gym is set up; otherwise it is offered to the person's gym as a newer list.
+    func openFromFinder(_ url: URL) {
+        guard store != nil, !locked else { fileFromFinder = url; return }
+        if setup != nil {
+            setupGo(.members)
+            chooseMemberFile(url, forSetup: true)
+        } else if let rec = record, !rec.isSample {
+            liveScreen = .start
+            chooseMemberFile(url, forSetup: false)
+        } else if let live = newestLive {
+            switchTo(live)
+            chooseMemberFile(url, forSetup: false)
+        } else {
+            startSetup()
+            setupGo(.members)
+            chooseMemberFile(url, forSetup: true)
+        }
+    }
+
+    func removeMemberFile() {
+        previewTask?.cancel()
+        setupTable = nil
+        setupPreview = nil
+        setup?.importFile = nil
+        setup?.mapping = [:]
+        SetupDrafts.removeFile()
+    }
+
+    func setSetupColumn(_ f: MemberField, _ column: Int?) {
+        setup?.mapping[f.rawValue] = column
+        refreshSetupPreview()
+    }
+
+    func refreshSetupPreview() {
+        guard let t = setupTable, let s = setup else { setupPreview = nil; return }
+        let mapping = s.fieldMapping, system = s.systemName
+        setupPreview = nil
+        guard MemberTable.canName(mapping) else { return }
+        previewTask?.cancel()
+        previewTask = Task {
+            let read = await Task.detached(priority: .userInitiated) { t.read(mapping: mapping, system: system, now: Date()) }.value
+            guard !Task.isCancelled else { return }
+            setupPreview = read
+        }
+    }
+
+    func addLocations(_ names: [String]) {
+        guard var s = setup else { return }
+        for n in names where !s.locations.contains(where: { $0.caseInsensitiveCompare(n) == .orderedSame }) { s.locations.append(n) }
+        setup = s
+    }
+
+    // MARK: Starting
+
+    /// Turns the answers into the gym's workspace: its snapshot, its first member list and the ledger entries
+    /// for both, stored in one transaction. The answers are kept until that has succeeded.
+    func finishSetup() {
+        guard let s = setup, let store else { return }
+        if let step = s.firstUnfinished { setupGo(step); return }
+        let now = Date()
+        do {
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            let snap = try enc.encode(s.snapshot(now: now))
+            var events: [Event] = [.setupCompleted(business: s.business.trimmingCharacters(in: .whitespacesAndNewlines), summary: s.summary)]
+            var read: (source: String, data: Data)?
+            if let t = setupTable, s.importFile != nil {
+                let mr = t.read(mapping: s.fieldMapping, system: s.systemName, now: now)
+                let data = try enc.encode(mr)
+                read = ("members", data)
+                events.append(.membersImported(file: t.fileName, members: mr.members.count, rows: mr.rows, sha256: Store.sha256(data)))
+            }
+            let name = s.business.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rec = try store.createWorkspace(name: name, vertical: "fitness", kind: "live", snapshot: snap, dayShift: 0, now: now,
+                                                read: read, events: events, actor: actor)
+            discardSetup()
+            liveScreen = .start
+            personID = nil
+            try open(rec, in: store)
+            say("Ignitris is set up for \(name).")
+        } catch {
+            problem = Problem(title: "Setup wasn’t saved", message: "Nothing was changed and your answers are still here. \(error)")
+        }
+    }
+
+    // MARK: A newer member list
+
+    /// Matches a new file's columns to the ones used last time, by heading; anything else is guessed.
+    private func mapping(like earlier: MemberRead?, for t: MemberTable) -> [MemberField: Int] {
+        var m = t.guessMapping()
+        for (field, heading) in earlier?.columns ?? [:] {
+            guard let f = MemberField(rawValue: field), let i = t.headers.firstIndex(of: heading) else { continue }
+            m[f] = i
+        }
+        return m
+    }
+
+    func setReimportColumn(_ f: MemberField, _ column: Int?) {
+        reimportMapping[f] = column
+        refreshReimportPreview()
+    }
+
+    func refreshReimportPreview() {
+        guard let t = reimportTable else { reimportPreview = nil; return }
+        let mapping = reimportMapping, system = workspace?.meta.system ?? ""
+        reimportPreview = nil
+        guard MemberTable.canName(mapping) else { return }
+        previewTask?.cancel()
+        previewTask = Task {
+            let read = await Task.detached(priority: .userInitiated) { t.read(mapping: mapping, system: system, now: Date()) }.value
+            guard !Task.isCancelled else { return }
+            reimportPreview = read
+        }
+    }
+
+    func cancelReimport() {
+        previewTask?.cancel()
+        reimportTable = nil
+        reimportPreview = nil
+        reimportMapping = [:]
+    }
+
+    /// Stores the newer list and its ledger entry together. The previous lists are kept.
+    func confirmReimport() {
+        guard let t = reimportTable, let store, let rec = record, let ws = workspace else { return }
+        let now = Date()
+        do {
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            let mr = t.read(mapping: reimportMapping, system: ws.meta.system ?? "", now: now)
+            let data = try enc.encode(mr)
+            let (r, recs) = try store.addRead(data, source: "members",
+                                              events: [.membersImported(file: t.fileName, members: mr.members.count, rows: mr.rows, sha256: Store.sha256(data))],
+                                              actor: actor, at: now, workspace: rec)
+            try adopt(mr, storedAt: r.at, records: recs)
+            cancelReimport()
+            say("Imported \(Format.plural(mr.members.count, "member", "members")) from \(t.fileName).")
+        } catch {
+            problem = Problem(title: "That list wasn’t imported", message: "Nothing was changed. \(error)")
+        }
+    }
+}

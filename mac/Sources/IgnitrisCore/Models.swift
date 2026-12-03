@@ -9,6 +9,8 @@ public struct Snapshot: Codable, Sendable {
     public var people: [Person]
     public var actions: [Action]
     public var sources: [Source]
+    /// For a real gym: the answers given at setup, exactly as given. The sample has none.
+    public var setup: GymSetup?
 
     public static func decode(_ data: Data) throws -> Snapshot {
         try JSONDecoder().decode(Snapshot.self, from: data)
@@ -28,10 +30,17 @@ public struct Meta: Codable, Sendable {
     public var approvalOver: Double
     /// Ignitris's fee: this share of the low end of the proven gain.
     public var feeShare: Double
+    /// Who says yes to offers over the approval limit. Set by a gym's own setup.
+    public var approver: String?
+    /// The system that holds the member records, and its Mindbody Site ID if there is one.
+    public var system: String?
+    public var siteID: String?
+    /// Monthly offer limit per program, in dollars. Set by a gym's own setup; a missing program has no limit.
+    public var budgets: [String: Double]?
 
     enum CodingKeys: String, CodingKey {
-        case workspace, clubs, dues, members, director, analyst
-        case asOf = "as_of", joiningFee = "joining_fee", approvalOver = "approval_over", feeShare = "fee_share"
+        case workspace, clubs, dues, members, director, analyst, approver, system, budgets
+        case asOf = "as_of", joiningFee = "joining_fee", approvalOver = "approval_over", feeShare = "fee_share", siteID = "site_id"
     }
 }
 

@@ -8,6 +8,7 @@ import IgnitrisStore
 //  2. Wording of numbers and dates.
 //  3. Workspace rules: approvals, declines, overrides, stages.
 //  4. Storage: the ledger chains, refuses edits, detects tampering, survives reopening; backups work.
+//  5. Setup: member files are read correctly, answers are checked, and a gym's workspace is stored whole.
 
 var failures = 0, passes = 0
 @MainActor func check(_ ok: Bool, _ what: @autoclosure () -> String, file: String = #fileID, line: Int = #line) {
@@ -245,6 +246,188 @@ storageChecks: do {
     } catch {
         check(false, "storage: \(error)")
     }
+}
+
+// MARK: 5. Setup
+
+// Reading files: quotes, commas and line breaks inside quotes, doubled quotes, BOM, CRLF, other delimiters.
+let tricky = "\u{FEFF}Name,Note\r\n\"Pike, Jordan\",\"Said \"\"hi\"\"\nthen left\"\r\n\r\nAna Ruiz,ok\r\n"
+let parsed = CSV.parse(tricky)
+check(parsed.count == 3, "CSV rows: \(parsed.count)")
+check(parsed[safe: 1] == ["Pike, Jordan", "Said \"hi\"\nthen left"], "quoted fields: \(String(describing: parsed[safe: 1]))")
+check(parsed[safe: 0]?.first == "Name", "byte-order mark removed")
+check(CSV.parse("a;b;c\n1;2;3").first?.count == 3, "semicolon files")
+check(CSV.parse("a\tb\n1\t2").last == ["1", "2"], "tab files")
+check(CSV.text(from: Data([0x4E, 0xE9])) == "N\u{E9}", "Windows text (é) is read")
+
+// Dates as gym systems write them.
+check(DateText.day("12/3/2026") == "2026-12-03", "month first")
+check(DateText.day("25/12/2026", dayFirst: true) == "2026-12-25", "day first")
+check(DateText.day("2026-12-03 14:05:00") == "2026-12-03", "ISO with a time")
+check(DateText.day("12/3/26 9:15 AM") == "2026-12-03", "two-digit year with a time")
+check(DateText.day("Dec 3, 2026") == "2026-12-03" && DateText.day("3 December 2026") == "2026-12-03", "month names")
+check(DateText.day("2/30/2026") == nil && DateText.day("13/13/2026") == nil && DateText.day("soon") == nil, "impossible dates are refused")
+check(DateText.day("2/29/2028") == "2028-02-29" && DateText.day("2/29/2027") == nil, "leap years")
+
+// A Mindbody-style export with a report title above the headings.
+let export = """
+Client List,,,,,,,,
+Client ID,First Name,Last Name,Email,Mobile Phone,Home Location,Membership Name,Membership Start Date,Last Visit Date,Status
+1001,Ana,Ruiz,ana@example.com,555-0101,Riverside,Unlimited,1/15/2025,11/30/2026,Active
+1002,Ben,Cole,,555-0102,Riverside,Unlimited,3/2/2025,10/1/2026,Active
+1003,Cara,Diaz,cara@example.com,,Eastgate,Off-peak,6/9/2024,8/20/2026,Terminated
+1004,,,nobody@example.com,,Eastgate,,,,Active
+1005,Dev,Shah,dev@example.com,,Downtown,Unlimited,2026-02-01,not a date,Suspended
+"""
+do {
+    let t = try MemberTable(fileName: "clients.csv", data: Data(export.utf8))
+    check(t.headerLine == 2 && t.rows.count == 5, "found the heading under the title: line \(t.headerLine), \(t.rows.count) rows")
+    let m = t.guessMapping()
+    check(m[.firstName] == 1 && m[.lastName] == 2 && m[.email] == 3 && m[.phone] == 4, "names and contacts matched: \(m)")
+    check(m[.club] == 5 && m[.plan] == 6 && m[.joined] == 7 && m[.lastVisit] == 8 && m[.status] == 9, "location, plan, dates and status matched: \(m)")
+    check(m[.fullName] == nil, "no full-name column is invented")
+    let asOf = local("2026-12-03T09:00:00")
+    let r = t.read(mapping: m, system: "Mindbody", now: asOf, calendar: cal)
+    check(r.members.count == 4 && r.skippedNoName == 1, "four members, one row without a name: \(r.members.count), \(r.skippedNoName)")
+    check(r.members.first?.name == "Ana Ruiz" && r.members.first?.id == 3, "first and last name joined, row number kept")
+    check(r.unreadableDates == 1, "one unreadable date counted: \(r.unreadableDates)")
+    check(r.count(.active) == 2 && r.count(.ended) == 1 && r.count(.frozen) == 1, "statuses: \(r.members.map(\.status))")
+    check(r.quietCount(asOf: asOf, calendar: cal) == 1, "one active member quiet for 14+ days (Ben): \(r.quietCount(asOf: asOf, calendar: cal))")
+    check(r.unknownClubs(["Riverside", "eastgate"]).map(\.club) == ["Downtown"], "locations not in the setup are found, ignoring case")
+    check(r.columns["email"] == "Email" && r.columns["status"] == "Status", "the read records which column each field came from")
+    let noStatus = try MemberTable(fileName: "m.csv", data: Data("Name,Club\nAna Ruiz,Riverside\n".utf8))
+    check(noStatus.read(mapping: noStatus.guessMapping(), system: "", now: asOf, calendar: cal).members.first?.status == .active,
+          "a list with no status or end dates is a list of current members")
+} catch {
+    check(false, "reading the export: \(error)")
+}
+for (bad, why) in [(Data(), "empty"), (Data("just one column\nAna\n".utf8), "one column"), (Data("Name,Email\n".utf8), "headings only")] {
+    check((try? MemberTable(fileName: "x.csv", data: bad)) == nil, "a file that is \(why) is refused")
+}
+
+// Answers: checked step by step, offers priced from the gym's own dues and fee.
+var gym = GymSetup.blank(owner: "Jordan Pike")
+check(gym.problems(.gym).count == 5 && gym.firstUnfinished == .gym, "a blank setup has five things to answer on step 1: \(gym.problems(.gym))")
+gym.business = "Riverside Strength"; gym.locations = ["Riverside", "Eastgate"]; gym.members = 2400; gym.dues = 40; gym.joiningFee = 50
+check(gym.problems(.gym).isEmpty, "step 1 done: \(gym.problems(.gym))")
+do {
+    var typo = gym
+    typo.members = 6_405_949; typo.dues = 390; typo.joiningFee = 49
+    check(typo.problems(.gym).count == 1 && typo.problems(.gym)[0].contains("extra digit"), "a member count with extra digits is caught: \(typo.problems(.gym))")
+    typo.members = 50_000
+    check(typo.problems(.gym).isEmpty, "50,000 members across two locations is allowed")
+    typo.dues = 39_000; typo.joiningFee = 49_000
+    check(typo.problems(.gym).count == 2, "dues and a fee far above any gym's are caught: \(typo.problems(.gym))")
+}
+check(gym.offers("intro").map(\.cost) == [0, 50, 90, 130] && gym.offers("saves").map(\.cost) == [0, 20, 40, 60], "offers priced from dues and fee")
+check(gym.newMemberValue == 530 && gym.value("saves") == 240, "values: \(gym.newMemberValue), \(gym.value("saves"))")
+gym.system = .mindbody; gym.siteID = "12a"
+check(gym.problems(.members).count == 1, "a Site ID must be a number")
+gym.siteID = " 123 456 "
+check(gym.problems(.members).isEmpty && gym.siteNumber == "123456", "spaces typed into a Site ID are ignored")
+gym.siteID = "123456"; gym.importFile = "clients.csv"; gym.mapping = ["email": 3]
+check(gym.problems(.members).count == 1, "a member file needs a name column")
+gym.mapping = ["firstName": 1, "lastName": 2]
+check(gym.problems(.members).isEmpty, "step 2 done")
+check(gym.problems(.offers) == ["Tick both rules to go on."], "rules must be confirmed: \(gym.problems(.offers))")
+gym.textsConsent = true; gym.easyCancel = true
+gym.programs[1].off = ["half1", "half2", "half3"]
+check(gym.problems(.offers).count == 1, "a program needs an offer to choose")
+gym.programs[1].off = ["half3"]; gym.programs[0].budget = 9000
+check(gym.problems(.review).isEmpty && gym.firstUnfinished == nil, "ready to start: \(gym.problems(.review))")
+check(gym.allowedOffers(gym.programs[1]).map(\.id) == ["none", "half1", "half2"], "turned-off offers are left out")
+var noFee = gym; noFee.joiningFee = 0
+check(noFee.todayOffer(noFee.programs[0]).id == "none" && noFee.offers("intro").map(\.label) == ["No offer", "First month free", "Two months free"],
+      "with no joining fee, fee offers disappear and today's offer falls back")
+
+// The workspace a setup makes.
+let gymSnap = gym.snapshot(now: local("2026-12-03T09:30:00"), calendar: cal)
+check(gymSnap.meta.workspace == "Riverside Strength" && gymSnap.meta.clubs == ["Riverside", "Eastgate"] && gymSnap.meta.asOf == "2026-12-03T09:30:00", "meta from the answers")
+check(gymSnap.programs.map(\.id) == ["intro", "saves"] && gymSnap.programs.allSatisfy { $0.status == "draft" && $0.controlShare == 0.2 }, "programs that are on, as drafts")
+check(gymSnap.programs[0].rungs[gymSnap.programs[0].current].label == "Joining fee waived", "today's offer is the comparison")
+check(gymSnap.people.isEmpty && gymSnap.setup?.business == "Riverside Strength", "no people yet; the answers are kept")
+let gymWS = Workspace(snapshot: gymSnap, clock: WallClock(dayShift: 0, calendar: cal))
+if let intro = gymWS.programs["intro"], let saves = gymWS.programs["saves"] {
+    check(gymWS.settings(intro).budget == 9000 && gymWS.settings(saves).budget == 0 && gymWS.settings(intro).approval == 100, "limits from the answers")
+}
+check(Workspace(snapshot: snapshot, clock: base).settings(snapshot.programs[0]).budget == Policy.defaultBudget(for: snapshot.programs[0].id), "the sample keeps its budgets")
+
+// Stored whole: the workspace, its member list and both ledger entries land together, and survive reopening.
+setupStorage: do {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ignitris-setup-checks-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    do {
+        let url = dir.appendingPathComponent("Ignitris.sqlite")
+        var store: Store? = try Store(url: url)
+        let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
+        let snapData = try enc.encode(gymSnap)
+        let mr = try MemberTable(fileName: "clients.csv", data: Data(export.utf8)).read(mapping: gym.fieldMapping, system: "Mindbody", now: local("2026-12-03T09:30:00"), calendar: cal)
+        let readData = try enc.encode(mr)
+        let t0 = local("2026-12-03T09:30:00")
+        let w = try store!.createWorkspace(name: "Riverside Strength", vertical: "fitness", kind: "live", snapshot: snapData, dayShift: 0, now: t0,
+                                           read: ("members", readData),
+                                           events: [.setupCompleted(business: "Riverside Strength", summary: gym.summary),
+                                                    .membersImported(file: "clients.csv", members: mr.members.count, rows: mr.rows, sha256: Store.sha256(readData))],
+                                           actor: "Jordan Pike")
+        let storedLocations = try store!.snapshot(for: w).setup?.locations.count
+        check(!w.isSample && storedLocations == 2, "a gym's workspace round trip")
+        let recs = try store!.records(for: w)
+        check(recs.count == 2 && recs.first?.event.kind == "workspace.setup", "setup recorded in the ledger")
+        var gw = Workspace(snapshot: try store!.snapshot(for: w), clock: WallClock(dayShift: 0, calendar: cal))
+        gw.replay(recs)
+        check(gw.state.log.count == 2 && gw.state.log[1].what.contains("Imported 4 members") && gw.state.log[1].what.contains("1 row was skipped"),
+              "the log says what happened: \(gw.state.log.map(\.what))")
+        check(gym.summary.contains("Riverside Strength") && gym.summary.contains("intro offers and cancel saves") && gym.summary.contains("$100"), "setup summary: \(gym.summary)")
+        if let (r, d) = try store!.latestRead(for: w, source: "members") {
+            let back = try JSONDecoder().decode(MemberRead.self, from: d)
+            check(r.sha256 == Store.sha256(readData) && back.members.count == 4, "the member list round trip")
+        } else { check(false, "the member list was stored") }
+        var refused = 0
+        for sql in ["UPDATE reads SET source = 'x'", "DELETE FROM reads"] {
+            do { try store!.unsafeExecuteForChecks(sql) } catch { refused += 1 }
+        }
+        check(refused == 2, "the database refuses to change or delete a read")
+
+        // A newer list is added beside the first, with its own ledger entry, in one transaction.
+        let (r2, recs2) = try store!.addRead(Data("{}".utf8), source: "members", events: [.membersImported(file: "new.csv", members: 0, rows: 0, sha256: Store.sha256(Data("{}".utf8)))],
+                                            actor: "Jordan Pike", at: t0.addingTimeInterval(60), workspace: w)
+        let allReads = try store!.reads(for: w), latestID = try store!.latestRead(for: w, source: "members")?.0.id
+        check(recs2.count == 1 && allReads.count == 2 && latestID == r2.id, "a newer read becomes the latest; the old one is kept")
+        check(try store!.verify(w).isIntact, "the ledger verifies after a read")
+
+        // A sample beside it; switching back and forth is remembered.
+        let sample = try store!.createWorkspace(name: "Larkhill Fitness", vertical: "fitness", kind: "sample", snapshot: sampleData, dayShift: 0)
+        check(try store!.activeWorkspace()?.id == sample.id, "a new workspace is active")
+        try store!.activate(w)
+        store = nil
+        let reopened = try Store(url: url)
+        check(try reopened.activeWorkspace()?.id == w.id, "the chosen workspace is still active after reopening")
+
+        // A failed setup leaves nothing behind: a bad snapshot is refused before anything is written.
+        let before = try reopened.workspaces().count
+        do {
+            _ = try reopened.createWorkspace(name: "Broken", vertical: "fitness", kind: "live", snapshot: Data("not json".utf8), dayShift: 0,
+                                             read: ("members", readData), events: [.setupCompleted(business: "Broken", summary: "")], actor: "x")
+            check(false, "a broken snapshot is refused")
+        } catch {
+            check(try reopened.workspaces().count == before && reopened.activeWorkspace()?.id == w.id, "nothing is written when setup fails")
+        }
+
+        // A version 1 file (before reads existed) is brought up to date when it is opened.
+        try reopened.unsafeExecuteForChecks("DROP TABLE reads; PRAGMA user_version = 1;")
+        let migrated = try Store(url: url)
+        check((try? migrated.reads(for: w)) != nil, "an older file gains the reads table")
+    } catch {
+        check(false, "setup storage: \(error)")
+    }
+}
+
+// Answers survive being saved and loaded as a draft.
+do {
+    let back = try JSONDecoder().decode(GymSetup.self, from: try JSONEncoder().encode(gym))
+    check(back == gym, "setup answers round trip")
+} catch {
+    check(false, "setup answers round trip: \(error)")
 }
 
 print(failures == 0 ? "ALL \(passes) CHECKS PASS" : "\(failures) FAILED, \(passes) passed")
