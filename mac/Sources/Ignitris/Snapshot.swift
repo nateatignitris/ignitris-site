@@ -104,7 +104,8 @@ enum ScreenShots {
                 FileHandle.standardError.write(Data("Unknown scene \(scene). Scenes: \(all.joined(separator: ", "))\n".utf8))
                 continue
             }
-            model.toast = nil
+            // A word to show at the foot of the screen, for checking how it looks.
+            model.toast = ProcessInfo.processInfo.environment["IGNITRIS_SNAPSHOT_TOAST"]
             let out = folder.appendingPathComponent("\(scene).png")
             if await draw(view, model: model, size: size, wait: wait, to: out) { print(out.path) }
             else { FileHandle.standardError.write(Data("Couldn’t draw \(scene)\n".utf8)) }

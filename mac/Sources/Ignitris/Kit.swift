@@ -680,3 +680,51 @@ struct SectionRail: View {
         .allowsHitTesting(true)
     }
 }
+
+// MARK: Check ring
+
+/// The two strokes of a tick, drawn from its short arm to its long one so it can be traced in.
+struct TickShape: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + r.width * 0.28, y: r.minY + r.height * 0.53))
+        p.addLine(to: CGPoint(x: r.minX + r.width * 0.44, y: r.minY + r.height * 0.68))
+        p.addLine(to: CGPoint(x: r.minX + r.width * 0.73, y: r.minY + r.height * 0.34))
+        return p
+    }
+}
+
+/// A small ring that says where a step stands: done traces a tick, next holds a lit dot, later is an empty outline.
+/// The words beside it always say the same thing, so it is never the only sign.
+struct CheckRing: View {
+    enum Mark { case done, next, later }
+    let mark: Mark
+    var size: CGFloat = 18
+    /// How long to wait before the tick is traced, so a list of them ticks off in order.
+    var delay: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drawn = false
+
+    var body: some View {
+        ZStack {
+            Circle().fill(mark == .done ? Theme.positive.opacity(drawn ? 0.16 : 0) : .clear)
+            Circle().strokeBorder(mark == .done ? Theme.positive.opacity(0.9) : .white.opacity(mark == .next ? 0.75 : 0.24),
+                                  lineWidth: max(1.2, size * 0.07))
+            switch mark {
+            case .done:
+                TickShape().trim(from: 0, to: drawn ? 1 : 0)
+                    .stroke(Theme.positive, style: StrokeStyle(lineWidth: max(1.6, size * 0.1), lineCap: .round, lineJoin: .round))
+            case .next:
+                Circle().fill(.white).frame(width: size * 0.3, height: size * 0.3)
+            case .later:
+                EmptyView()
+            }
+        }
+        .frame(width: size, height: size)
+        .onAppear {
+            if reduceMotion || AppModel.isSnapshot { drawn = true }
+            else { withAnimation(.easeOut(duration: 0.38).delay(0.2 + delay)) { drawn = true } }
+        }
+        .accessibilityHidden(true)
+    }
+}

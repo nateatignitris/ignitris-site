@@ -79,6 +79,8 @@ the clearest pane, the work surface a darker pane set into it, and cards are lig
 - Motion that earns its place: large numbers roll up like a counter (`Numeral`), a ticked ruler shows where a
   figure sits in its likely range (`RangeRule`), and a long page gets a small map of its sections down the right
   edge that grows near the pointer and jumps on click (`SectionRail`; a section names itself with `.railMark`).
+  `CheckRing` traces a tick for a finished step and in the toast, whose foot line runs down while it is up; on
+  Welcome the lit step’s bar fills until the next step lights.
   All of it is still under Reduce Motion and in snapshots.
 - **One vocabulary.** "Today's offer" and "comparison group"; "proven" and "not proven yet"; "likely between X and
   Y"; "locations"; "audit trail". Times always come from `Format.clock`, `Format.when` and `Format.sendTime`.

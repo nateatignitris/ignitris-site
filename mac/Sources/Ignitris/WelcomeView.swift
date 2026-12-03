@@ -15,6 +15,9 @@ struct WelcomeView: View {
     /// Set when the person points at a step, so it stays lit while they read.
     @State private var held = false
 
+    /// How long each step stays lit before the next one takes over.
+    static let dwell: Double = 3.6
+
     static let steps: [(title: String, text: String)] = [
         ("Spot", "Who is on a free pass, who has stopped coming in, and who has asked to cancel."),
         ("Offer", "The best offer for each person, never past your limits. Bigger ones wait for your yes."),
@@ -68,11 +71,13 @@ struct WelcomeView: View {
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onAppear { withAnimation(.easeOut(duration: 0.6).delay(0.3)) { shown = true } }
-        .task {
-            guard !reduceMotion, !AppModel.isSnapshot else { return }
+        // Starts afresh whenever the person stops pointing at a step, so the lit bar and the clock agree.
+        .task(id: held) {
+            guard !held, !reduceMotion, !AppModel.isSnapshot else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3.2))
-                if !held { withAnimation(.easeInOut(duration: 0.5)) { step = (step + 1) % 3 } }
+                try? await Task.sleep(for: .seconds(Self.dwell))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.5)) { step = (step + 1) % 3 }
             }
         }
     }
@@ -158,7 +163,7 @@ struct WelcomeView: View {
             stack.frame(width: plan.stackWidth).offset(x: plan.left, y: plan.top)
             ForEach(0..<3, id: \.self) { i in
                 let c = stack.corner(i, in: size)
-                StepNote(index: i, title: Self.steps[i].title, text: Self.steps[i].text, on: i == step)
+                StepNote(index: i, title: Self.steps[i].title, text: Self.steps[i].text, on: i == step, held: held)
                     .frame(width: plan.noteWidth, alignment: .leading)
                     .offset(x: plan.left + c.x + 6, y: plan.top + c.y - 7)
                     .onHover { inside in
@@ -213,16 +218,37 @@ private struct StepNote: View {
     let title: String
     let text: String
     let on: Bool
+    /// The person is pointing at a step, so nothing is counting down.
+    var held = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// How much of the lit bar is filled. It fills while the step is lit, and the next step lights when it is full.
+    @State private var fill: CGFloat = 1
+
+    private func run() {
+        guard on, !held, !reduceMotion, !AppModel.isSnapshot else {
+            withAnimation(.easeOut(duration: 0.2)) { fill = 1 }
+            return
+        }
+        var still = Transaction(); still.disablesAnimations = true
+        withTransaction(still) { fill = 0 }
+        withAnimation(.linear(duration: WelcomeView.dwell)) { fill = 1 }
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             Callout(length: 34).opacity(on ? 1 : 0.5).padding(.top, 4)
             HStack(alignment: .top, spacing: 14) {
-                ZStack {
+                ZStack(alignment: .top) {
                     RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.16))
-                    if on { SheenBar(width: 3) }
+                    if on {
+                        SheenBar(width: 3)
+                            .mask(alignment: .top) { Rectangle().scaleEffect(x: 1, y: fill, anchor: .top) }
+                    }
                 }
                 .frame(width: 3)
+                .onAppear(perform: run)
+                .onChange(of: on) { run() }
+                .onChange(of: held) { run() }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Text("0\(index + 1)").eyebrow(Theme.muted)

@@ -517,23 +517,57 @@ struct WorkspaceFooter: View {
     }
 }
 
+/// A short word that something happened: a tick traces itself in, and a hairline along the foot runs down while the
+/// word is up, so it is plain when it will go.
 struct ToastView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String?
     var body: some View {
         ZStack {
             if let text {
-                HStack(spacing: 10) {
-                    StatusDot(color: Theme.positive, size: 7)
-                    Text(text.keepAmountsTogether).textStyle(.body).foregroundStyle(Theme.text)
-                }
-                .padding(.horizontal, 18).padding(.vertical, 12)
-                .glass(radius: 22, tint: Theme.raised.opacity(0.6))
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                .accessibilityAddTraits(.updatesFrequently)
+                ToastPill(text: text).id(text)
+                    .transition(reduceMotion ? .opacity
+                                : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.94, anchor: .bottom)),
+                                              removal: .opacity.combined(with: .scale(scale: 0.97))))
             }
         }
         .padding(.bottom, 22)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: text)
+        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: text)
+    }
+}
+
+private struct ToastPill: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.textScale) private var scale
+    let text: String
+    /// How long a word stays up. The same as in `AppModel.say`.
+    static let stay: Double = 4
+    @State private var left: CGFloat = 1
+
+    var body: some View {
+        HStack(spacing: 11) {
+            CheckRing(mark: .done, size: 20 * min(scale, 1.2), delay: 0.05)
+            Text(text.keepAmountsTogether).textStyle(.body).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.leading, 14).padding(.trailing, 20).padding(.vertical, 12)
+        .frame(maxWidth: 620)
+        .fixedSize(horizontal: true, vertical: false)
+        .overlay(alignment: .bottom) {
+            if !reduceMotion && !AppModel.isSnapshot {
+                Capsule().fill(.white.opacity(0.34)).frame(height: 1.5)
+                    .scaleEffect(x: left, y: 1, anchor: .leading)
+                    .padding(.horizontal, 24).padding(.bottom, 3)
+                    .accessibilityHidden(true)
+            }
+        }
+        .glass(radius: 24, tint: Theme.raised.opacity(0.6))
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
+        .onAppear {
+            guard !reduceMotion, !AppModel.isSnapshot else { return }
+            withAnimation(.linear(duration: Self.stay)) { left = 0 }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
     }
 }

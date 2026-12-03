@@ -203,7 +203,8 @@ struct FilterBar: View {
             // two is used depends only on the width, never on what is typed.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
-                    search.frame(minWidth: 250 * min(scale, 1.3), maxWidth: 320 * min(scale, 1.3))
+                    // The search takes the room before the gap does, so its prompt is never cut short.
+                    search.frame(minWidth: 250 * min(scale, 1.3), maxWidth: 330 * scale).layoutPriority(1)
                     Spacer(minLength: 6)
                     clear
                     counted
@@ -287,10 +288,10 @@ struct FilterBar: View {
 private enum PeopleStatus {
     struct Kind { let key: String; let label: String; let tone: Color }
     static let all = [
-        Kind(key: "waiting", label: "Not decided yet", tone: Theme.butter),
-        Kind(key: "open", label: "In progress", tone: Theme.sky),
-        Kind(key: "won", label: "Succeeded", tone: Theme.lime),
-        Kind(key: "lost", label: "Didn’t", tone: Theme.tangerine),
+        Kind(key: "waiting", label: "No offer yet", tone: Theme.butter),
+        Kind(key: "open", label: "Offer out", tone: Theme.sky),
+        Kind(key: "won", label: "Joined or stayed", tone: Theme.lime),
+        Kind(key: "lost", label: "Left or didn’t join", tone: Theme.tangerine),
     ]
     static func label(_ key: String) -> String? { all.first { $0.key == key }?.label }
 }
@@ -532,7 +533,7 @@ private struct Scope: View {
     private func draw(_ ctx: inout GraphicsContext, _ f: ScopeFrame) {
         let r = f.plot
         let small = Font.system(size: 11.5 * scale)
-        let caps = Font.system(size: 10 * scale, weight: .semibold).width(.expanded)
+        let caps = Font.system(size: 11 * scale, weight: .semibold).width(.expanded)
 
         // Above the line, where an offer helps, the ground is a shade lighter.
         var helps = Path()
@@ -846,6 +847,8 @@ struct PersonDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Card(padding: 16) { ChanceBlock(ws: ws, person: p, everyone: everyone, listed: listed) }
+                    // Why comes straight after the chance, so the reason is on screen with the number it explains.
+                    Card(padding: 16) { Reasons(person: p) }
                     if let prog {
                         Card(padding: 16) {
                             OfferBlock(ws: ws, person: p, prog: prog, changing: $changing)
@@ -853,14 +856,15 @@ struct PersonDetail: View {
                             Ladder(ws: ws, person: p, prog: prog)
                         }
                     }
-                    Card(padding: 16) { Reasons(person: p) }
                     Card(padding: 16) { PriceSense(sens: p.sens) }
                     Card(padding: 16) { Timeline(ws: ws, person: p) }
                 }
-                .padding(.bottom, 8)
+                .padding(.bottom, 30)
             }
             .scrollContentBackground(.hidden)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            // The file is longer than the window: it fades out at the foot so the cut reads as more below.
+            .footFade(30)
         }
         .sheet(isPresented: $changing) {
             if let prog { ChangeOfferSheet(ws: ws, person: p, prog: prog) }
@@ -868,7 +872,7 @@ struct PersonDetail: View {
     }
 }
 
-/// The top of the file: the one lit card on the screen.
+/// The top of the file.
 private struct PersonHeader: View {
     let ws: Workspace
     let person: Person
@@ -1035,7 +1039,7 @@ struct Ladder: View {
         let s = ws.settings(prog)
         let given = ws.given(person)
         VStack(alignment: .leading, spacing: 8) {
-            Text("Chance under each offer").eyebrow()
+            Text("Each offer, by cost").eyebrow()
             VStack(spacing: 6) {
                 OfferSteps(steps: prog.rungs.map { OfferSteps.Step(label: $0.label, cost: $0.cost) }, lit: given,
                            off: Set(prog.rungs.indices.filter { $0 > s.maxRung && $0 != given }),

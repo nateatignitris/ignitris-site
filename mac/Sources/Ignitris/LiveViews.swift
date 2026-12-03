@@ -344,7 +344,11 @@ private struct LaunchRow: View {
                 .frame(width: 3)
                 .padding(.vertical, compact ? 12 : 15)
                 VStack(alignment: .leading, spacing: compact ? 4 : 6) {
-                    let number = Text(String(format: "%02d", step.id)).eyebrow(Theme.muted)
+                    // Done steps tick themselves off in order, one after the next.
+                    let number = HStack(spacing: 8) {
+                        CheckRing(mark: step.state == .done ? .done : next ? .next : .later, size: 17, delay: Double(step.id - 1) * 0.16)
+                        Text(String(format: "%02d", step.id)).eyebrow(Theme.muted)
+                    }
                     let chip = Chip(text: step.state == .done ? "Done" : next ? "Next" : "Later",
                                     color: step.state == .done ? Theme.positive : next ? Theme.text : Theme.neutral, hollow: later)
                     let title = Text(step.title).textStyle(.title).foregroundStyle(later ? Theme.text.opacity(0.78) : Theme.text)
@@ -1010,10 +1014,14 @@ private struct LiveDataPath: View {
              IsoSlab(center: c[1], side: s * 0.8, height: s * 0.09, look: hasFile ? .solid : .wire, glyph: .symbol("doc.text.fill"), vents: false),
              IsoSlab(center: c[2], side: s * 1.12, height: s * 0.26, look: .lit, glyph: .eyes)]
         }
-        if slopes(size) {
-            // Down the slope of the drawing, 1.75 slabs apart. Each plate stands over its own slab.
-            let d: CGFloat = 1.75
-            s = max(30, min(112, (size.width - 40 - widths[0] / 2) / (Iso.cx * (2 * d + 1.6)), (size.height - plate - 30) / (d + 1.36)))
+        // Down the slope of the drawing, 1.75 slabs apart. Each plate stands over its own slab.
+        let d: CGFloat = 1.75
+        let sloping = max(30, min(112, (size.width - 40 - widths[0] / 2) / (Iso.cx * (2 * d + 1.6)), (size.height - plate - 30) / (d + 1.36)))
+        // In a short room with large text the slabs come too close for their plates, which would stand on one
+        // another. Then the row is used, where every plate has its own place.
+        let apart = zip(widths, widths.dropFirst()).allSatisfy { d * sloping * Iso.cx >= ($0 + $1) / 2 + 6 } || d * sloping * Iso.cy >= plate + 4
+        if slopes(size) && apart {
+            s = sloping
             let step = CGPoint(x: d * s * Iso.cx, y: d * s * Iso.cy)
             let mid = CGPoint(x: size.width / 2, y: size.height / 2 + (0.2 * s + plate) / 2)
             centers = [CGPoint(x: mid.x - step.x, y: mid.y - step.y), mid, CGPoint(x: mid.x + step.x, y: mid.y + step.y)]
