@@ -61,8 +61,9 @@ private struct ProgramDetail: View {
                         StepsCard(ws: ws, prog: prog)
                     }
                 }
+                .railMark("Result")
             } else {
-                ResultCard(ws: ws, prog: prog, e: e, index: index("result", e))
+                ResultCard(ws: ws, prog: prog, e: e, index: index("result", e)).railMark("Result")
                 Bento(stackBelow: room >= 640 ? 0 : .infinity) {
                     StageCard(ws: ws, prog: prog, stepsBack: unsaved)
                     StepsCard(ws: ws, prog: prog)
@@ -70,10 +71,12 @@ private struct ProgramDetail: View {
             }
             ResultTiles(ws: ws, prog: prog, e: e, columns: roomy ? 4 : 2)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tilesHeight = $0 }
+                .railMark("Numbers")
             Bento(weights: [2.3, 1], stackBelow: roomy ? 0 : .infinity) {
                 OffersCard(ws: ws, prog: prog, index: index("offers", e))
                 NetValueCard(prog: prog, e: e)
             }
+            .railMark("Offers")
         } else if roomy {
             // A draft has nothing measured yet: its offers are the picture.
             Bento(weights: [1.6, 1], limits: [1: 340...440], minHeight: hero(tiles: false)) {
@@ -83,16 +86,17 @@ private struct ProgramDetail: View {
                     ReachCard(ws: ws, prog: prog)
                 }
             }
+            .railMark("Offers")
         } else {
-            OffersCard(ws: ws, prog: prog, index: index("offers", e))
+            OffersCard(ws: ws, prog: prog, index: index("offers", e)).railMark("Offers")
             Bento(stackBelow: room >= 640 ? 0 : .infinity) {
                 StageCard(ws: ws, prog: prog, stepsBack: unsaved)
                 ReachCard(ws: ws, prog: prog)
             }
         }
-        SettingsCard(ws: ws, prog: prog, e: e, index: index("settings", e)) { unsaved = $0 }
-        if e != nil { TrustSection(ws: ws, prog: prog, index: index("trust", e)) }
-        HistoryCard(ws: ws, prog: prog, index: index("history", e))
+        SettingsCard(ws: ws, prog: prog, e: e, index: index("settings", e)) { unsaved = $0 }.railMark("Settings")
+        if e != nil { TrustSection(ws: ws, prog: prog, index: index("trust", e)).railMark("Checks") }
+        HistoryCard(ws: ws, prog: prog, index: index("history", e)).railMark("History")
     }
 
     /// The height left for the first row once the header above it and the tiles below it have theirs, so the tiles

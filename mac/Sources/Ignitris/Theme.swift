@@ -570,13 +570,25 @@ struct Page<Content: View>: View {
     var maxWidth: CGFloat = 1240
     @ViewBuilder var content: Content
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) { content }
-                .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 44)
-                .frame(maxWidth: maxWidth, alignment: .leading)
-                .frame(maxWidth: .infinity)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) { content }
+                    .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 44)
+                    .frame(maxWidth: maxWidth, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: RailKey.self, value: RailReading(content: g.frame(in: .named("page"))))
+                    })
+            }
+            .scrollContentBackground(.hidden)
+            .coordinateSpace(name: "page")
+            // A long page gets a rail of its sections down the right edge (see SectionRail in Kit.swift).
+            .overlayPreferenceValue(RailKey.self) { reading in
+                SectionRail(reading: reading) { title in
+                    proxy.scrollTo(RailReading.anchor(title), anchor: .top)
+                }
+            }
         }
-        .scrollContentBackground(.hidden)
     }
 }
 

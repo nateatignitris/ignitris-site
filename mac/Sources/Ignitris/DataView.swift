@@ -44,14 +44,14 @@ struct DataView: View {
                 if sources.isEmpty {
                     Card { Text("No systems are connected yet.").textStyle(.body).foregroundStyle(Theme.muted) }
                 } else {
-                    FlowBoard(ws: ws, sources: sources, chosen: id, width: width, pick: pick)
+                    FlowBoard(ws: ws, sources: sources, chosen: id, width: width, pick: pick).railMark("Systems")
                     SystemTabs(sources: sources, chosen: id, pick: pick)
                 }
                 if let s = chosen {
-                    SourceDetail(ws: ws, source: s, words: words, width: width)
-                    if !s.mapping.isEmpty { MatchCard(source: s, words: words, width: width) }
+                    SourceDetail(ws: ws, source: s, words: words, width: width).railMark("Readouts")
+                    if !s.mapping.isEmpty { MatchCard(source: s, words: words, width: width).railMark("Matching") }
                 }
-                TrustCard(ws: ws)
+                TrustCard(ws: ws).railMark("Safeguards")
             }
         }
     }

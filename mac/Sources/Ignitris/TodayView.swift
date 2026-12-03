@@ -22,6 +22,7 @@ struct TodayView: View {
                 if narrow {
                     if let intro = ws.programs["intro"], let e = ws.estimate(intro) {
                         Watch(ws: ws, prog: intro, e: e, narrow: true).frame(height: hero + 64 * scale)
+                            .railMark(model.vertical.sites.upperFirst)
                     }
                     NeedsYou(ws: ws, open: true)
                 } else {
@@ -32,12 +33,13 @@ struct TodayView: View {
                         NeedsYou(ws: ws).frame(width: 340 * min(scale, 1.2))
                     }
                     .frame(height: hero)
+                    .railMark(model.vertical.sites.upperFirst)
                 }
                 if let intro = ws.programs["intro"], let e = ws.estimate(intro) {
-                    Headline(ws: ws, prog: intro, e: e, columns: narrow ? 2 : 4)
-                    ProofCard(ws: ws, prog: intro, e: e)
+                    Headline(ws: ws, prog: intro, e: e, columns: narrow ? 2 : 4).railMark("Numbers")
+                    ProofCard(ws: ws, prog: intro, e: e).railMark("Proof")
                 }
-                ProgramList(ws: ws, stacked: narrow)
+                ProgramList(ws: ws, stacked: narrow).railMark("Programs")
             }
         }
     }
@@ -125,6 +127,8 @@ private struct Watch: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Extra value from \(prog.name.lowercased())").eyebrow()
                     Numeral(Format.usdSigned(e.total), style: .hero, tone: Theme.text)
+                    RangeRule(low: e.lo * e.nt, value: e.total, high: e.hi * e.nt)
+                        .padding(.top, 2).padding(.bottom, 5)
                     Text("Whole group · likely between \(Format.usdSigned(e.lo * e.nt)) and \(Format.usdSigned(e.hi * e.nt))".keepAmountsTogether)
                         .textStyle(.label).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)

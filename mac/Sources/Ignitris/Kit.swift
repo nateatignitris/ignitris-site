@@ -15,6 +15,9 @@ struct Numeral: View {
     /// Never shrink and never cut: the number takes the room it needs and what is beside it gives way.
     var rigid = false
     @Environment(\.textScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// False until the number has rolled up to its value the first time it is seen.
+    @State private var rolled = false
 
     init(_ value: String, style: TextStyle = .metric, tone: Color = Theme.text, rigid: Bool = false) {
         self.value = value
@@ -23,19 +26,36 @@ struct Numeral: View {
         self.rigid = rigid
     }
 
+    /// Large numbers roll up from zero when they first appear and roll to a new value when it changes, like a
+    /// counter. Small ones, Reduce Motion and still renders just show the number.
+    private var rolls: Bool { style.size >= 28 && !reduceMotion && !AppModel.isSnapshot }
+
+    private var shown: String {
+        guard rolls, !rolled else { return value }
+        return String(value.map { $0.isNumber ? "0" : $0 })
+    }
+
     var body: some View {
-        if rigid {
-            Text(attributed).monospacedDigit().lineLimit(1).fixedSize().layoutPriority(1).accessibilityLabel(value)
-        } else {
-            Text(attributed)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .accessibilityLabel(value)
+        Group {
+            if rigid {
+                Text(attributed(shown)).monospacedDigit().lineLimit(1).fixedSize().layoutPriority(1)
+            } else {
+                Text(attributed(shown))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+        }
+        .contentTransition(rolls ? .numericText() : .identity)
+        .animation(rolls ? .smooth(duration: 0.5) : nil, value: value)
+        .accessibilityLabel(value)
+        .onAppear {
+            guard rolls, !rolled else { return }
+            withAnimation(.smooth(duration: 0.9).delay(0.12)) { rolled = true }
         }
     }
 
-    private var attributed: AttributedString {
+    private func attributed(_ value: String) -> AttributedString {
         let size = style.size * scale
         let main = Font.system(size: size, weight: style.weight)
         let small = Font.system(size: size * 0.58, weight: style.weight == .light ? .regular : style.weight)
@@ -481,5 +501,182 @@ extension View {
                 LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: height)
             }
         }
+    }
+}
+
+
+/// A ticked rule that shows where a figure sits inside its likely range: bright ticks run up to the figure, a taller
+/// mark stands on it, and the rest of the range stays dim. The bright ticks sweep in when the rule first appears.
+struct RangeRule: View {
+    let low: Double
+    let value: Double
+    let high: Double
+    var tone: Color = Theme.text
+    var ticks = 49
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var swept = false
+
+    private var fraction: CGFloat {
+        guard high > low else { return 0.5 }
+        return CGFloat(min(max((value - low) / (high - low), 0), 1))
+    }
+
+    var body: some View {
+        let still = reduceMotion || AppModel.isSnapshot
+        GeometryReader { geo in
+            let w = geo.size.width
+            let at = (w - 1) * fraction
+            ZStack(alignment: .leading) {
+                TickRow(count: ticks).fill(tone.opacity(0.24))
+                TickRow(count: ticks).fill(tone.opacity(0.9))
+                    .mask(alignment: .leading) { Rectangle().frame(width: (swept || still) ? at + 1 : 0) }
+                RoundedRectangle(cornerRadius: 1).fill(tone)
+                    .frame(width: 2, height: geo.size.height)
+                    .offset(x: (swept || still) ? at - 0.5 : -0.5)
+            }
+        }
+        .frame(height: 14)
+        .onAppear {
+            guard !still, !swept else { return }
+            withAnimation(.smooth(duration: 0.9).delay(0.12)) { swept = true }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Evenly spaced hairline ticks, every sixth one a little taller.
+    private struct TickRow: Shape {
+        let count: Int
+        func path(in r: CGRect) -> Path {
+            var p = Path()
+            guard count > 1 else { return p }
+            for i in 0..<count {
+                let x = (r.width - 1) * CGFloat(i) / CGFloat(count - 1)
+                let h = i % 6 == 0 ? r.height * 0.72 : r.height * 0.46
+                p.addRect(CGRect(x: x.rounded(), y: r.maxY - h, width: 1, height: h))
+            }
+            return p
+        }
+    }
+}
+
+
+// MARK: Section rail
+
+/// What a page tells its rail: where the page's content sits in the scrolling window, and where each named section
+/// starts. Sections name themselves with `.railMark("Proof")`.
+struct RailReading: Equatable {
+    struct Mark: Equatable {
+        let title: String
+        let y: CGFloat
+    }
+    var content: CGRect = .zero
+    var marks: [Mark] = []
+
+    static func anchor(_ title: String) -> String { "rail:" + title }
+}
+
+struct RailKey: PreferenceKey {
+    static let defaultValue = RailReading()
+    static func reduce(value: inout RailReading, nextValue: () -> RailReading) {
+        let next = nextValue()
+        if next.content != .zero { value.content = next.content }
+        value.marks += next.marks
+    }
+}
+
+extension View {
+    /// Names a section of a `Page`. On a page long enough to scroll, the section gets a dash on the rail at the
+    /// right edge, and clicking the dash brings the section to the top.
+    func railMark(_ title: String) -> some View {
+        id(RailReading.anchor(title))
+            .background(GeometryReader { g in
+                Color.clear.preference(key: RailKey.self,
+                                       value: RailReading(marks: [.init(title: title, y: g.frame(in: .named("page")).minY)]))
+            })
+    }
+}
+
+/// A small map of a long page, down its right edge: one dash for each section and fine ticks for the page between
+/// them. The part on screen is bright. Dashes lengthen as the pointer comes near, the nearest one shows its name,
+/// and a click goes there. It stays out of the way on a page that fits the window.
+struct SectionRail: View {
+    let reading: RailReading
+    let jump: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.textScale) private var scale
+    @State private var pointer: CGFloat?
+
+    var body: some View {
+        GeometryReader { geo in
+            let viewport = geo.size.height
+            let total = reading.content.height
+            let marks = reading.marks.sorted { $0.y < $1.y }
+            if marks.count >= 3, total > viewport + 160 {
+                let height = min(max(viewport * 0.34, 120), 220)
+                let offset = -reading.content.minY
+                // Each section's place on the rail, and the stretch of the rail that is on screen now.
+                let places = marks.map { ($0.title, ($0.y - reading.content.minY) / total * height) }
+                let seen = (offset / total * height)...((offset + viewport) / total * height)
+                let near = pointer.flatMap { y in places.min { abs($0.1 - y) < abs($1.1 - y) } }.flatMap { p in
+                    abs(p.1 - (pointer ?? 0)) < 16 ? p : nil
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    if let near {
+                        Text(near.0).eyebrow(Theme.text).fixedSize()
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(Theme.ink.opacity(0.92), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.white.opacity(0.28)))
+                            .offset(y: near.1 - 12 * scale)
+                            .transition(.opacity)
+                            .allowsHitTesting(false)
+                    }
+                    Canvas { ctx, size in
+                        func reach(_ y: CGFloat) -> CGFloat {
+                            guard let pointer else { return 0 }
+                            return max(0, 1 - abs(y - pointer) / 34)
+                        }
+                        // Fine ticks for the body of the page.
+                        var y: CGFloat = 0
+                        while y <= height {
+                            let w = 4 + 5 * reach(y)
+                            let on = seen.contains(y)
+                            ctx.fill(Path(CGRect(x: size.width - w, y: y.rounded(), width: w, height: 1)),
+                                     with: .color(.white.opacity(on ? 0.42 : 0.16)))
+                            y += 6
+                        }
+                        // A longer dash where each section starts.
+                        for (title, at) in places {
+                            let on = seen.contains(at) || title == near?.0
+                            let w = 10 + 10 * reach(at)
+                            ctx.fill(Path(roundedRect: CGRect(x: size.width - w, y: at.rounded() - 0.5, width: w, height: 2), cornerRadius: 1),
+                                     with: .color(.white.opacity(on ? 0.95 : 0.4)))
+                        }
+                    }
+                    .frame(width: 22, height: height + 2)
+                    .contentShape(Rectangle().inset(by: -6))
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let p): pointer = p.y
+                        case .ended: pointer = nil
+                        }
+                    }
+                    .gesture(SpatialTapGesture().onEnded { tap in
+                        guard let hit = places.min(by: { abs($0.1 - tap.location.y) < abs($1.1 - tap.location.y) }) else { return }
+                        if reduceMotion { jump(hit.0) } else { withAnimation(.smooth(duration: 0.45)) { jump(hit.0) } }
+                    })
+                    .help("Sections of this page. Click a dash to go there.")
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Sections of this page")
+                    .accessibilityHint("Use the actions to go to a section.")
+                    .accessibilityActions {
+                        ForEach(marks, id: \.title) { m in Button("Go to \(m.title)") { jump(m.title) } }
+                    }
+                }
+                .animation(reduceMotion || AppModel.isSnapshot ? nil : .easeOut(duration: 0.14), value: pointer)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .padding(.trailing, 5)
+            }
+        }
+        .allowsHitTesting(true)
     }
 }
