@@ -1,2 +1,5 @@
 # Not part of the site: tooling that builds demo/sample_data.json
 /scripts
+
+# Not part of the site: the native Mac app
+/mac
