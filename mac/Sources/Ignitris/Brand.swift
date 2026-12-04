@@ -41,6 +41,17 @@ struct EyesMark: View {
     }
 }
 
+/// The mark's shape, measured from the logo file: a flat blue disc with two tall oval eyes, all as fractions of
+/// the disc's width. Every drawing of the character uses these, so the opening, sign in and the top bar match.
+enum MarkShape {
+    static let blue = Color(hex: 0x007BFF)
+    static let eyeWidth: CGFloat = 0.335
+    static let eyeHeight: CGFloat = 0.586
+    /// From one eye's centre to the other's is twice this.
+    static let eyeCentre: CGFloat = 0.23
+    static var eyeGap: CGFloat { eyeCentre * 2 - eyeWidth }
+}
+
 /// The drawing itself. It fills whatever square it is given, so it can grow and shrink smoothly in flight.
 private struct EyesFace: View {
     var gaze: CGSize
@@ -52,16 +63,15 @@ private struct EyesFace: View {
             let size = min(geo.size.width, geo.size.height)
             ZStack {
                 if glow > 0 {
-                    Circle().fill(Theme.brand).blur(radius: size * 0.28).opacity(glow * 0.6)
+                    Circle().fill(MarkShape.blue).blur(radius: size * 0.28).opacity(glow * 0.5)
                 }
-                Circle().fill(LinearGradient(colors: [Color(hex: 0x3593FF), Color(hex: 0x1877F7), Color(hex: 0x0E63E6)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                Circle().fill(RadialGradient(colors: [.white.opacity(0.22), .white.opacity(0)], center: UnitPoint(x: 0.32, y: 0.2),
-                                             startRadius: 0, endRadius: size * 0.6))
-                Circle().strokeBorder(.white.opacity(0.18), lineWidth: max(0.5, size * 0.01))
-                HStack(spacing: size * 0.065) { eye(size); eye(size) }
-                    .scaleEffect(x: 1 - abs(gaze.width) * 0.1, y: 1)
-                    .offset(x: gaze.width * size * 0.1, y: gaze.height * size * 0.075 - size * 0.015)
+                Circle().fill(MarkShape.blue)
+                // The eyes nearly fill the disc, so they only move a little, and a thin blue rim always stays.
+                HStack(spacing: size * MarkShape.eyeGap) { eye(size); eye(size) }
+                    .scaleEffect(x: 1 - abs(gaze.width) * 0.06, y: 1)
+                    .offset(x: gaze.width * size * 0.06, y: gaze.height * size * 0.045)
+                    .frame(width: size, height: size)
+                    .mask(Circle().padding(size * 0.035))
             }
             .frame(width: size, height: size)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
@@ -70,9 +80,8 @@ private struct EyesFace: View {
 
     private func eye(_ size: CGFloat) -> some View {
         Ellipse().fill(.white)
-            .frame(width: size * 0.195, height: size * 0.335)
-            .scaleEffect(x: 1, y: max(0.07, 1 - blink), anchor: .center)
-            .shadow(color: Color(hex: 0x00205F).opacity(0.3), radius: size * 0.02, y: size * 0.012)
+            .frame(width: size * MarkShape.eyeWidth, height: size * MarkShape.eyeHeight)
+            .scaleEffect(x: 1, y: max(0.06, 1 - blink), anchor: .center)
     }
 }
 

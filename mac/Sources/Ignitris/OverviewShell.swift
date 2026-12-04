@@ -87,13 +87,11 @@ struct ClearEyesMark: View {
     var size: CGFloat
     var body: some View {
         ZStack {
-            Circle().fill(LinearGradient(colors: [Color(hex: 0x3593FF), Color(hex: 0x1877F7), Color(hex: 0x0E63E6)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-            HStack(spacing: size * 0.065) {
-                Ellipse().frame(width: size * 0.195, height: size * 0.335)
-                Ellipse().frame(width: size * 0.195, height: size * 0.335)
+            Circle().fill(MarkShape.blue)
+            HStack(spacing: size * MarkShape.eyeGap) {
+                Ellipse().frame(width: size * MarkShape.eyeWidth, height: size * MarkShape.eyeHeight)
+                Ellipse().frame(width: size * MarkShape.eyeWidth, height: size * MarkShape.eyeHeight)
             }
-            .offset(y: -size * 0.015)
             .blendMode(.destinationOut)
         }
         .compositingGroup()
