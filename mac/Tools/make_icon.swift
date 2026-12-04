@@ -1,4 +1,4 @@
-// Draws the Ignitris app icon (the flat blue mark with its large white eyes) at every size macOS needs and writes an
+// Draws the Ignitris app icon (the flat blue mark with its large clear eyes) at every size macOS needs and writes an
 // .iconset folder. build.sh turns it into Resources/AppIcon.icns with iconutil.
 // Usage: swift mac/tools/make_icon.swift <output.iconset>
 import AppKit
@@ -22,29 +22,27 @@ func render(_ px: Int) -> Data {
     ctx.interpolationQuality = .high
     ctx.setShouldAntialias(true)
 
-    // The icon is the mark itself: the flat blue disc with its two large white eyes, no tile behind it. It sits on
-    // the macOS icon grid (824 of 1024, centred) with the system's soft drop shadow. (Core Graphics has y going up.)
+    // The icon is the mark itself: the flat blue disc with its two large eyes cut clean through, so whatever is
+    // behind the icon shows in them. No tile, no white. It sits on the macOS icon grid (824 of 1024, centred).
+    // (Core Graphics has y going up.)
     let d = s * 824 / 1024
     let disc = CGRect(x: (s - d) / 2, y: (s - d) / 2, width: d, height: d)
 
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.012), blur: s * 0.03, color: CGColor(gray: 0, alpha: 0.3))
-    ctx.addEllipse(in: disc); ctx.setFillColor(rgb(0x007BFF)); ctx.fillPath()
-    ctx.restoreGState()
-
-    // The approved artwork (Resources/Brand/ignitris-mark.png) over a white disc, so its clear eyes are white. If the
-    // picture can't be read, the same shape is drawn: a blue disc with two large white eyes.
+    // The approved artwork (Resources/Brand/ignitris-mark.png) already has clear eyes. If the picture can't be read,
+    // the same shape is drawn: a blue disc with two large eyes punched out.
     if let art = markArt {
-        ctx.addEllipse(in: disc.insetBy(dx: d * 0.06, dy: d * 0.06))
-        ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fillPath()
         ctx.draw(art, in: disc)
     } else {
+        ctx.addEllipse(in: disc)
+        ctx.setFillColor(rgb(0x007BFF)); ctx.fillPath()
         let c = CGPoint(x: disc.midX, y: disc.midY)
         let ew = d * 0.335, eh = d * 0.586, centre = d * 0.23
+        ctx.setBlendMode(.clear)
         for dx in [-centre, centre] {
             ctx.addEllipse(in: CGRect(x: c.x + dx - ew / 2, y: c.y - eh / 2, width: ew, height: eh))
         }
-        ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fillPath()
+        ctx.fillPath()
+        ctx.setBlendMode(.normal)
     }
 
     let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
