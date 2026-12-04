@@ -69,6 +69,14 @@ public enum Format {
 
     /// "Dec 2"
     public static func day(_ d: Date) -> String { df("MMMd").string(from: d) }
+    /// "Dec 2", for a chart's axis and the impact range.
+    public static func dayMonth(_ d: Date) -> String { day(d) }
+    /// "Tue, Dec 1"
+    public static func weekdayDay(_ d: Date) -> String { df("EEEMMMd").string(from: d) }
+    /// "Tuesday, Dec 1"
+    public static func weekdayLong(_ d: Date) -> String { df("EEEEMMMd").string(from: d) }
+    /// "Tue"
+    public static func weekdayShort(_ d: Date) -> String { df("EEE").string(from: d) }
     /// "Dec 2, 2027"
     public static func dayYear(_ d: Date) -> String { df("yMMMd").string(from: d) }
     /// "Dec 2" this year, "Dec 2, 2027" otherwise.

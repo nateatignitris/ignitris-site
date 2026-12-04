@@ -6,12 +6,12 @@ import IgnitrisCore
 import IgnitrisStore
 
 enum Screen: String, CaseIterable, Identifiable, Hashable {
-    case today, programs, people, approvals, data, report
+    case overview, programs, people, approvals, data, report
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .today: "Today"
+        case .overview: "Overview"
         case .programs: "Programs"
         case .people: "People"
         case .approvals: "Approvals"
@@ -22,12 +22,12 @@ enum Screen: String, CaseIterable, Identifiable, Hashable {
 
     var icon: String {
         switch self {
-        case .today: "sun.horizon"
-        case .programs: "chart.line.uptrend.xyaxis"
+        case .overview: "square.grid.2x2"
+        case .programs: "square.3.layers.3d"
         case .people: "person.2"
-        case .approvals: "checkmark.seal"
-        case .data: "externaldrive.connected.to.line.below"
-        case .report: "doc.text"
+        case .approvals: "checkmark.rectangle"
+        case .data: "cylinder"
+        case .report: "chart.bar.doc.horizontal"
         }
     }
 
@@ -58,7 +58,7 @@ final class AppModel {
     enum Phase { case loading, welcome, ready, failed(String) }
 
     var phase: Phase = .loading
-    var screen: Screen = .today
+    var screen: Screen = .overview
     var programID = "intro"
     var personID: Person.ID?
     var approvalsFilter: ActionStatus = .approval

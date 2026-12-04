@@ -7,15 +7,15 @@ import IgnitrisStore
 // Development only (never in the release build): draws each screen of Ignitris into a PNG without anyone
 // clicking through the app, so a change to the look can be checked screen by screen.
 //
-//   swift build && .build/debug/Ignitris --snapshot <folder> [--only today,people] [--width 1360] [--height 880]
+//   swift build && .build/debug/Ignitris --snapshot <folder> [--only overview,people] [--width 1360] [--height 880]
 //                                                  [--program <id>] [--text 0…3]
 //
-// It uses its own throwaway data folder, never real data. Scenes: intro, welcome, signin, today, programs, people,
+// It uses its own throwaway data folder, never real data. Scenes: intro, welcome, signin, overview, programs, people,
 // person, approvals, data, report, setup1…setup4, start, members-empty, members, yoursetup, settings, failure.
 
 @MainActor
 enum ScreenShots {
-    static let all = ["intro", "welcome", "signin", "today", "programs", "people", "person", "approvals", "data", "report",
+    static let all = ["intro", "welcome", "signin", "overview", "programs", "people", "person", "approvals", "data", "report",
                       "setup1", "setup2", "setup3", "setup4", "start", "members-empty", "members", "yoursetup", "settings", "failure"]
 
     static func argument(_ name: String) -> String? {
@@ -52,10 +52,10 @@ enum ScreenShots {
                 sample(model)
                 model.signedIn = false
                 view = AnyView(SignInView())
-            case "today", "programs", "people", "approvals", "data", "report", "person":
+            case "overview", "today", "programs", "people", "approvals", "data", "report", "person":
                 sample(model)
                 model.personID = nil
-                model.screen = Screen(rawValue: scene == "person" ? "people" : scene) ?? .today
+                model.screen = Screen(rawValue: scene == "person" ? "people" : scene) ?? .overview
                 if let p = argument("--program") { model.programID = p }
                 if scene == "person" { model.personID = model.workspace?.snapshot.people.first?.id }
                 view = AnyView(MainHost())

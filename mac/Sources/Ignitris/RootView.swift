@@ -441,78 +441,15 @@ struct MainView: View {
     let ws: Workspace
 
     var body: some View {
-        ConsoleShell(workspace: ws.meta.workspace,
-                     summary: Format.plural(ws.meta.clubs.count, "location", "locations"),
-                     items: Screen.allCases.enumerated().map { i, s in
-                         NavItem(id: s.rawValue, title: s.title, icon: s.icon,
-                                 count: s == .approvals ? ws.pendingApprovals : 0, shortcut: "⌘\(i + 1)")
-                     },
-                     selected: model.screen.rawValue,
-                     select: { if let s = Screen(rawValue: $0) { model.go(s) } },
-                     linksTitle: "Programs",
-                     links: ws.snapshot.programs.map { prog in
-                         let stage = ws.stage(prog)
-                         let gain = ws.estimate(prog)?.diff ?? ws.simulate(prog).gain
-                         return SideLink(id: prog.id, title: prog.name, tone: Theme.stageColor(stage), reading: Format.usdSigned(gain, 2),
-                                         on: model.screen == .programs && model.programID == prog.id) { model.go(.programs, program: prog.id) }
-                     }) {
-            WorkspaceFooter(ws: ws)
-        } detail: {
+        OverviewShell(ws: ws) {
             switch model.screen {
-            case .today: TodayView(ws: ws)
+            case .overview: OverviewView(ws: ws)
             case .programs: ProgramsView(ws: ws)
             case .people: PeopleView(ws: ws)
             case .approvals: ApprovalsView(ws: ws)
             case .data: DataView(ws: ws)
             case .report: ReportView(ws: ws)
             }
-        }
-    }
-}
-
-struct WorkspaceFooter: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.sidebarTight) private var tight
-    let ws: Workspace
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if model.isSample {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 7) {
-                        EyebrowTick(height: 10)
-                        Text("Sample data").eyebrow(Theme.text)
-                    }
-                    if !tight {
-                        Text("People and businesses here are fictional.").textStyle(.small).foregroundStyle(Theme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Group {
-                        if let live = model.newestLive {
-                            ViewThatFits(in: .horizontal) {
-                                Button("Back to \(live.name)") { model.switchTo(live) }
-                                Button("Back to Your Gym") { model.switchTo(live) }
-                            }
-                            .buttonStyle(.secondaryAction)
-                        } else {
-                            Button(model.draftExists ? "Continue Setting Up" : "Set Up Your Gym") { model.startSetup() }
-                                .buttonStyle(.secondaryAction)
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-                .padding(tight ? 10 : 13)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help("People and businesses in the sample gym are fictional.")
-                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.2), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
-            }
-            HStack(spacing: 7) {
-                Image(systemName: "clock").font(.system(size: 10.5)).foregroundStyle(Theme.muted)
-                Text("Data as of \(Format.when(ws.asOf, now: .now))").textStyle(.small).foregroundStyle(Theme.muted)
-            }
-            .padding(.horizontal, 4)
         }
     }
 }

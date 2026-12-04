@@ -50,8 +50,10 @@ the debugger, Instruments and asset catalogs, and it is required for App Store b
    Sample Gym First".
 4. **Gym setup.** Four short steps, saved as you go: the gym, where member records live (and the member list if
    it's to hand), offers and limits, then check and start.
-5. **The workspace.** Getting started, Members and Your setup for a real gym; Today, Programs, People, Approvals,
-   Data and Report for the sample.
+5. **The workspace.** Getting started, Members and Your setup for a real gym; Overview, Programs, People,
+   Approvals, Data and Report for the sample. A gym with results opens on the Overview: a slim rail of icons, a
+   top bar with the gym and your photo, what intro offers have earned over a range you choose, the day's offer
+   decisions on any day you pick, and the programs.
 
 A member list can also be opened by dropping a CSV on the Ignitris icon in the Dock, or with Open With in
 Finder. If Ignitris is locked, the file waits until someone signs in.
@@ -99,7 +101,7 @@ The printed report stays black on white, with a flat-colour logo, so it prints c
 A debug build can draw each screen into a PNG without anyone clicking through the app:
 
     swift build --product Ignitris
-    .build/debug/Ignitris --snapshot /tmp/ignitris-shots [--only today,people] [--width 1080 --height 700] [--text 0...3]
+    .build/debug/Ignitris --snapshot /tmp/ignitris-shots [--only overview,people] [--width 1080 --height 700] [--text 0...3]
 
 It uses its own throwaway data, never real data, and is left out of release builds (`Snapshot.swift`).
 
