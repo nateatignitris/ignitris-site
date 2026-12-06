@@ -155,10 +155,11 @@ struct SettingsView: View {
                 Row(label: "Sample gym") {
                     Button { confirmReset = true } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "arrow.counterclockwise").font(.system(size: 11 * scale, weight: .semibold))
+                            Image(systemName: "arrow.counterclockwise").font(.system(size: 11 * scale, weight: .medium))
                             Text("Start Over…")
                         }
                     }
+                    .buttonIcon(.leading)
                 }
             }
             Row(label: "Your own gym") {
@@ -205,7 +206,7 @@ struct SettingsView: View {
         } label: {
             HStack(spacing: 8) {
                 Text(title).textStyle(.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
             .padding(.leading, 13).padding(.trailing, 11).padding(.vertical, 6)
             .background(.white.opacity(0.075), in: Capsule())
@@ -427,7 +428,7 @@ private struct TypeSpecimen: View {
                     for (i, s) in TextSize.allCases.enumerated() {
                         let on = s == selection, near = s == hover
                         let x = xs[i]
-                        let text = ctx.resolve(Text("Aa").font(.system(size: base * s.scale, weight: on ? .medium : .regular))
+                        let text = ctx.resolve(Text("Aa").font(.ig(base * s.scale, on ? .medium : .regular))
                             .foregroundColor(on ? Theme.text : near ? Theme.text.opacity(0.85) : Theme.muted.opacity(0.7)))
                         let box = text.measure(in: size)
                         ctx.draw(text, at: CGPoint(x: x - box.width / 2, y: baseline - text.firstBaseline(in: size)), anchor: .topLeading)
@@ -436,7 +437,7 @@ private struct TypeSpecimen: View {
                         tick.move(to: CGPoint(x: x + 0.5, y: baseline + 1)); tick.addLine(to: CGPoint(x: x + 0.5, y: baseline + 6))
                         ctx.stroke(tick, with: .color(.white.opacity(on ? 0.7 : 0.3)), lineWidth: 1)
                         let mark = ctx.resolve(Text(Format.pct(Double(s.scale), 0))
-                            .font(.system(size: TextStyle.small.size * min(scale, 1.2), design: .monospaced))
+                            .font(.ig(TextStyle.small.size * min(scale, 1.2), mono: true))
                             .foregroundColor(on || near ? Theme.text : Theme.muted))
                         ctx.draw(mark, at: CGPoint(x: x, y: baseline + 10), anchor: .top)
                     }

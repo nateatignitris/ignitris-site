@@ -304,7 +304,7 @@ private struct StageScroll<Content: View>: View {
                         Button { withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("foot", anchor: .bottom) } } label: {
                             HStack(spacing: 7) {
                                 Text("More Below")
-                                Image(systemName: "arrow.down").font(.system(size: 9.5 * scale, weight: .bold))
+                                Image(systemName: "arrow.down").font(.system(size: 9.5 * scale, weight: .medium))
                             }
                         }
                         .buttonStyle(MorePillStyle())
@@ -326,7 +326,7 @@ private struct MorePillStyle: ButtonStyle {
     @Environment(\.textScale) private var scale
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12 * scale, weight: .semibold))
+            .font(.ig(12 * scale, .medium))
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 13).padding(.vertical, 5.5)
             .background(Capsule().fill(.white.opacity(0.06)))
@@ -439,7 +439,7 @@ struct SetupTopBar: View {
                             if done {
                                 Image(systemName: "checkmark").font(.system(size: disc * 0.43, weight: .bold)).foregroundStyle(Theme.positive)
                             } else {
-                                Text("\(s.rawValue + 1)").font(.system(size: disc * 0.54, weight: .bold)).monospacedDigit()
+                                Text("\(s.rawValue + 1)").font(.ig(disc * 0.54, .medium)).monospacedDigit()
                                     .foregroundStyle(current ? Theme.ink : Theme.muted)
                             }
                         }
@@ -566,11 +566,12 @@ struct SetupBottomBar: View {
         Button { goOn(s) } label: {
             HStack(spacing: 8) {
                 Text(s.step == .review ? "Start Ignitris" : "Continue")
-                Image(systemName: "arrow.right").font(.system(size: 11 * scale, weight: .bold))
+                Image(systemName: "arrow.right").font(.system(size: 11 * scale, weight: .medium))
             }
             .frame(minWidth: 104)
         }
         .buttonStyle(.primaryAction)
+        .buttonIcon(.trailing)
         .keyboardShortcut(.defaultAction)
         .fixedSize()
     }
@@ -777,7 +778,7 @@ struct StepperField: View {
 
     private func step(_ icon: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11 * scale, weight: .bold))
+            Image(systemName: icon).font(.system(size: 11 * scale, weight: .medium))
                 .foregroundStyle(enabled ? Theme.text : Theme.muted.opacity(0.6))
                 .frame(width: 30 * scale, height: 11 + 17 * scale)
                 .background(.white.opacity(enabled ? 0.09 : 0.04), in: Capsule())
@@ -860,7 +861,7 @@ struct LocationsEditor: View {
                     Text(name).textStyle(.body).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button { locations.removeAll { $0 == name } } label: {
-                        Image(systemName: "xmark").font(.system(size: 10 * scale, weight: .bold)).foregroundStyle(Theme.muted)
+                        Image(systemName: "xmark").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Theme.muted)
                             .frame(width: 24 * scale, height: 24 * scale).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -999,7 +1000,7 @@ private struct ChoiceMenu<Value: Hashable>: View {
                 Text(current).textStyle(.body).foregroundStyle(empty ? Theme.muted : Theme.text)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9.5 * scale, weight: .bold)).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9.5 * scale, weight: .regular)).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
             .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -3582,7 +3583,7 @@ private struct ShareReading: View {
                 key(ring: false, "\(100 - kept) get the offer Ignitris chooses")
             }
             if !tight {
-                Text("The people are chosen at random. Comparing the two groups shows exactly what Ignitris added.")
+                Text("People are assigned at random. Comparing the groups estimates the value Ignitris added.")
                     .textStyle(.small).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
         }

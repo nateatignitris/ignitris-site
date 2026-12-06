@@ -43,6 +43,48 @@ struct EyesMark: View {
 
 /// The mark's shape, measured from the logo file: a flat blue disc with two tall oval eyes, all as fractions of
 /// the disc's width. Every drawing of the character uses these, so the opening, sign in and the top bar match.
+/// The approved artwork of the mark (Resources/Brand/ignitris-mark.png): a blue disc with the eyes left clear.
+/// Wherever the mark is still it is this picture over a white circle; the drawing is only for frames that move.
+enum MarkArt {
+    nonisolated(unsafe) static let image: NSImage? = {
+        if let u = Bundle.main.url(forResource: "ignitris-mark", withExtension: "png", subdirectory: "Brand"),
+           let i = NSImage(contentsOf: u) { return i }
+        #if DEBUG
+        // A development build runs from .build, beside the sources.
+        let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return NSImage(contentsOf: mac.appendingPathComponent("Resources/Brand/ignitris-mark.png"))
+        #else
+        return nil
+        #endif
+    }()
+}
+
+/// The approved artwork at `size`: the picture over a white circle, so its clear eyes read white on any ground.
+/// Falls back to the drawing if the picture is missing.
+struct MarkArtwork: View {
+    let size: CGFloat
+    var body: some View {
+        Group {
+            if let art = MarkArt.image {
+                ZStack {
+                    Circle().fill(.white).padding(size * 0.06)
+                    Image(nsImage: art).resizable().interpolation(.high).antialiased(true)
+                }
+            } else {
+                ZStack {
+                    Circle().fill(MarkShape.blue)
+                    HStack(spacing: size * MarkShape.eyeGap) {
+                        Ellipse().fill(.white).frame(width: size * MarkShape.eyeWidth, height: size * MarkShape.eyeHeight)
+                        Ellipse().fill(.white).frame(width: size * MarkShape.eyeWidth, height: size * MarkShape.eyeHeight)
+                    }
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
 enum MarkShape {
     static let blue = Color(hex: 0x007BFF)
     static let eyeWidth: CGFloat = 0.335
@@ -65,13 +107,18 @@ private struct EyesFace: View {
                 if glow > 0 {
                     Circle().fill(MarkShape.blue).blur(radius: size * 0.28).opacity(glow * 0.5)
                 }
-                Circle().fill(MarkShape.blue)
-                // The eyes nearly fill the disc, so they only move a little, and a thin blue rim always stays.
-                HStack(spacing: size * MarkShape.eyeGap) { eye(size); eye(size) }
-                    .scaleEffect(x: 1 - abs(gaze.width) * 0.06, y: 1)
-                    .offset(x: gaze.width * size * 0.06, y: gaze.height * size * 0.045)
-                    .frame(width: size, height: size)
-                    .mask(Circle().padding(size * 0.035))
+                if gaze == .zero && blink == 0 && MarkArt.image != nil {
+                    // At rest: the approved artwork itself, so the blue and the eyes are exact.
+                    MarkArtwork(size: size)
+                } else {
+                    Circle().fill(MarkShape.blue)
+                    // The eyes nearly fill the disc, so they only move a little, and a thin blue rim always stays.
+                    HStack(spacing: size * MarkShape.eyeGap) { eye(size); eye(size) }
+                        .scaleEffect(x: 1 - abs(gaze.width) * 0.06, y: 1)
+                        .offset(x: gaze.width * size * 0.06, y: gaze.height * size * 0.045)
+                        .frame(width: size, height: size)
+                        .mask(Circle().padding(size * 0.035))
+                }
             }
             .frame(width: size, height: size)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
@@ -264,48 +311,17 @@ private struct Scope: View {
     }
 }
 
-/// The scope from the opening, at rest: a hairline ring with tick marks round the eyes and one short bright arc
-/// that goes slowly round. It stays with the character on the way in (sign in, welcome, a problem with the data),
-/// so those screens read as one piece with the opening. Plain white: the only colour is the character.
+/// A faint ring round the character on the way in (sign in, welcome, a problem with the data), so those screens
+/// read as one piece with the opening.
 struct ScopeRing: View {
     /// The size of the eyes it goes round.
     var size: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var turning = false
-
     var body: some View {
-        let d = size * 1.5
-        ZStack {
-            Circle().stroke(.white.opacity(0.13), lineWidth: 1)
-            Canvas { ctx, box in
-                let c = CGPoint(x: box.width / 2, y: box.height / 2)
-                let r = min(box.width, box.height) / 2
-                var small = Path(), long = Path()
-                for k in 0..<48 {
-                    let a = CGFloat(k) * .pi / 24
-                    if k % 12 == 0 {
-                        long.move(to: CGPoint(x: c.x + cos(a) * (r + 3), y: c.y + sin(a) * (r + 3)))
-                        long.addLine(to: CGPoint(x: c.x + cos(a) * (r + 11), y: c.y + sin(a) * (r + 11)))
-                    } else if k % 2 == 0 {
-                        small.move(to: CGPoint(x: c.x + cos(a) * (r + 3), y: c.y + sin(a) * (r + 3)))
-                        small.addLine(to: CGPoint(x: c.x + cos(a) * (r + 6), y: c.y + sin(a) * (r + 6)))
-                    }
-                }
-                ctx.stroke(small, with: .color(.white.opacity(0.2)), lineWidth: 1)
-                ctx.stroke(long, with: .color(.white.opacity(0.5)), lineWidth: 1)
-            }
-            .padding(-12)
-            Circle().trim(from: 0, to: 0.1)
-                .stroke(.white.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                .rotationEffect(.degrees(turning ? 300 : -60))
-        }
-        .frame(width: d, height: d)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .onAppear {
-            guard !reduceMotion, !AppModel.isSnapshot else { return }
-            withAnimation(.linear(duration: 40).repeatForever(autoreverses: false)) { turning = true }
-        }
+        // A single faint hairline round the mark. The approved look has no ticks or moving arcs.
+        Circle().stroke(.white.opacity(0.09), lineWidth: 1)
+            .frame(width: size * 1.5, height: size * 1.5)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -364,12 +380,13 @@ struct SignInView: View {
                         workspaceCard
                         Button { model.signIn() } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: method.icon).font(.system(size: 15, weight: .semibold))
+                                Image(systemName: method.icon).font(.system(size: 15, weight: .medium))
                                 Text(method.label)
                             }
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.primaryAction).controlSize(.extraLarge)
+                        .buttonIcon(.leading)
                         .keyboardShortcut(.defaultAction)
                         .disabled(model.signingIn)
                         if let m = model.signInMessage {
@@ -388,16 +405,16 @@ struct SignInView: View {
                     // The pane: lighter than the glass behind it, with an edge that catches the light.
                     // Frosted, so the light behind the window softens as it passes through the pane.
                     ZStack {
-                        RoundedRectangle(cornerRadius: 38, style: .continuous).fill(.ultraThinMaterial)
-                        RoundedRectangle(cornerRadius: 38, style: .continuous).fill(.white.opacity(0.06))
-                        RoundedRectangle(cornerRadius: 38, style: .continuous)
+                        RoundedRectangle(cornerRadius: 30, style: .continuous).fill(.ultraThinMaterial)
+                        RoundedRectangle(cornerRadius: 30, style: .continuous).fill(.white.opacity(0.06))
+                        RoundedRectangle(cornerRadius: 30, style: .continuous)
                             .fill(LinearGradient(colors: [.white.opacity(0.11), .white.opacity(0)], startPoint: .top, endPoint: .center))
                     }
                     .shadow(color: .black.opacity(0.45), radius: 44, y: 22)
                     .opacity(shown ? 1 : 0)
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 38, style: .continuous)
+                    RoundedRectangle(cornerRadius: 30, style: .continuous)
                         .strokeBorder(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.1), .white.opacity(0.06)],
                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1)
                         .opacity(shown ? 1 : 0)
@@ -433,8 +450,9 @@ struct SignInView: View {
             Spacer(minLength: 8)
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
-        .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.1)))
+        // 8, as the Sign In button below it: the card is 30 with 22 of padding, so what sits in it is 30 − 22 = 8.
+        .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.1)))
     }
 
     private var summary: String {

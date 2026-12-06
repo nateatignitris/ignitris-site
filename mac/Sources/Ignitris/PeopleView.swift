@@ -313,7 +313,7 @@ private struct MenuChip<Content: View>: View {
                 if on { Circle().fill(Theme.text).frame(width: 5, height: 5) }
                 if icon != nil { Text(title).textStyle(.label).foregroundStyle(Theme.muted) }
                 Text(value).textStyle(.label).foregroundStyle(on || icon != nil ? Theme.text : Theme.text.opacity(0.82)).lineLimit(1)
-                Image(systemName: icon ?? "chevron.down").font(.system(size: icon == nil ? 8 : 9.5, weight: .bold))
+                Image(systemName: icon ?? "chevron.down").font(.system(size: icon == nil ? 10 : 10.5, weight: .regular)).accessibilityHidden(true)
                     .foregroundStyle(icon == nil ? Theme.muted : Theme.text)
             }
             .padding(.horizontal, 12).padding(.vertical, 7.5)
@@ -532,8 +532,8 @@ private struct Scope: View {
 
     private func draw(_ ctx: inout GraphicsContext, _ f: ScopeFrame) {
         let r = f.plot
-        let small = Font.system(size: 11.5 * scale)
-        let caps = Font.system(size: 11 * scale, weight: .semibold).width(.expanded)
+        let small = Font.ig(11.5 * scale)
+        let caps = Font.ig(11 * scale, .medium)
 
         // Above the line, where an offer helps, the ground is a shade lighter.
         var helps = Path()
@@ -582,7 +582,7 @@ private struct Scope: View {
         line.move(to: CGPoint(x: r.minX, y: r.maxY)); line.addLine(to: CGPoint(x: r.maxX, y: r.minY))
         ctx.stroke(line, with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
         // The name sits as far along the line as it can without running past the end of the plot.
-        let name = ctx.resolve(Text("NO DIFFERENCE").font(caps).tracking(0.7).foregroundColor(Theme.muted))
+        let name = ctx.resolve(Text("No difference").font(caps).foregroundColor(Theme.muted))
         let nameWidth = name.measure(in: CGSize(width: 1000, height: 100)).width
         let length = (r.width * r.width + r.height * r.height).squareRoot()
         if nameWidth + 24 < length {
@@ -636,7 +636,7 @@ private struct Scope: View {
             } else {
                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3.4, y: p.y - 3.4, width: 6.8, height: 6.8)), with: .color(.white))
             }
-            let bold = Font.system(size: 11.5 * scale, weight: .semibold)
+            let bold = Font.ig(11.5 * scale, .medium)
             func tag(_ value: Double, at: CGPoint, anchor: UnitPoint) {
                 let text = ctx.resolve(Text(Format.pct(value / 100, 0)).font(bold).foregroundColor(Theme.ink))
                 let s = text.measure(in: CGSize(width: 200, height: 40))
@@ -696,9 +696,9 @@ private struct AxisName: View {
     let up: Bool
     var body: some View {
         HStack(spacing: 6) {
-            if up { Image(systemName: "arrow.up").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted) }
+            if up { Image(systemName: "arrow.up").font(.system(size: 9.5, weight: .regular)).foregroundStyle(Theme.muted) }
             Text(text).eyebrow(Theme.muted).lineLimit(1)
-            if !up { Image(systemName: "arrow.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted) }
+            if !up { Image(systemName: "arrow.right").font(.system(size: 9.5, weight: .regular)).foregroundStyle(Theme.muted) }
         }
         .accessibilityHidden(true)
     }

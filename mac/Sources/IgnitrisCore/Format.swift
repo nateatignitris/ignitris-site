@@ -75,6 +75,8 @@ public enum Format {
     public static func weekdayDay(_ d: Date) -> String { df("EEEMMMd").string(from: d) }
     /// "Tuesday, Dec 1"
     public static func weekdayLong(_ d: Date) -> String { df("EEEEMMMd").string(from: d) }
+    /// "Tue, Dec 1, 2026"
+    public static func weekdayDayYear(_ d: Date) -> String { df("EEEMMMdyyyy").string(from: d) }
     /// "Tue"
     public static func weekdayShort(_ d: Date) -> String { df("EEE").string(from: d) }
     /// "Dec 2, 2027"

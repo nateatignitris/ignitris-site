@@ -4,10 +4,21 @@ import IgnitrisCore
 // The pieces the screens are built from, beyond plain cards: big light numbers, colour tiles, chips, gauges, small
 // charts and feed notes. See Theme.swift for the rules they follow.
 
+// MARK: First sight
+
+/// What has already been shown once since Ignitris opened. Screens are built afresh each time they are opened, so
+/// without this every visit would replay an entrance (a number counting up from zero, a rule sweeping in). With it,
+/// an entrance plays the first time a value is seen and later visits show the value straight away.
+@MainActor enum FirstSight {
+    private static var seen: Set<String> = []
+    static func hasSeen(_ key: String) -> Bool { seen.contains(key) }
+    static func mark(_ key: String) { seen.insert(key) }
+}
+
 // MARK: Numbers
 
-/// A number set large and light, with its sign, currency mark, cents and units dimmed so the digits lead:
-/// "+$92,282", "23.2%", "$39.92".
+/// A number set large in regular weight and one even tone, so "+$92,282" reads as one number. Only words that sit
+/// beside an amount ("to", "pts") step back.
 struct Numeral: View {
     let value: String
     var style: TextStyle = .metric
@@ -16,18 +27,20 @@ struct Numeral: View {
     var rigid = false
     @Environment(\.textScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// False until the number has rolled up to its value the first time it is seen.
-    @State private var rolled = false
+    /// False until the number has rolled up to its value. True from the start for a value already seen since
+    /// Ignitris opened, so coming back to a screen shows its numbers at once.
+    @State private var rolled: Bool
 
     init(_ value: String, style: TextStyle = .metric, tone: Color = Theme.text, rigid: Bool = false) {
         self.value = value
+        self._rolled = State(initialValue: FirstSight.hasSeen("numeral:" + value))
         self.style = style
         self.tone = tone
         self.rigid = rigid
     }
 
-    /// Large numbers roll up from zero when they first appear and roll to a new value when it changes, like a
-    /// counter. Small ones, Reduce Motion and still renders just show the number.
+    /// Large numbers roll up from zero the first time they are seen after Ignitris opens, and roll to a new value
+    /// when it changes, like a counter. Small ones, Reduce Motion and still renders just show the number.
     private var rolls: Bool { style.size >= 28 && !reduceMotion && !AppModel.isSnapshot }
 
     private var shown: String {
@@ -50,16 +63,18 @@ struct Numeral: View {
         .animation(rolls ? .smooth(duration: 0.5) : nil, value: value)
         .accessibilityLabel(value)
         .onAppear {
+            FirstSight.mark("numeral:" + value)
             guard rolls, !rolled else { return }
             withAnimation(.smooth(duration: 0.9).delay(0.12)) { rolled = true }
         }
+        .onChange(of: value) { _, new in FirstSight.mark("numeral:" + new) }
     }
 
     private func attributed(_ value: String) -> AttributedString {
         let size = style.size * scale
-        let main = Font.system(size: size, weight: style.weight)
-        let small = Font.system(size: size * 0.58, weight: style.weight == .light ? .regular : style.weight)
-        let dim = tone.opacity(0.5)
+        let main = Font.ig(size, style.weight)
+        let small = Font.ig(size * 0.58, .regular)
+        let dim = tone.opacity(0.55)
         let chars = Array(value)
         let isAmount = chars.contains { "$%".contains($0) }
         var out = AttributedString()
@@ -68,19 +83,12 @@ struct Numeral: View {
             var run = AttributedString(String(ch))
             run.font = main
             run.kern = style.tracking
-            if ch.isNumber {
-                run.foregroundColor = afterPoint ? dim : tone
-            } else if ch == "," {
+            if ch.isNumber || ch == "," || ch == "." || ch == "%" || ch == "$" || ch == "+" || ch == "\u{2212}" || ch == "-" {
                 run.foregroundColor = tone
-            } else if ch == ".", i + 1 < chars.count, chars[i + 1].isNumber, i > 0, chars[i - 1].isNumber {
-                afterPoint = true
-                run.foregroundColor = dim
+                _ = afterPoint; _ = i
             } else {
                 afterPoint = false
-                if ch == "%" {
-                    run.font = small
-                    run.foregroundColor = dim
-                } else if ch.isLetter {
+                if ch.isLetter {
                     // Words beside an amount ("to", "pts") step back; a value that is a word ("Proven") does not.
                     run.foregroundColor = isAmount ? dim : tone
                     if isAmount { run.font = small }
@@ -96,7 +104,8 @@ struct Numeral: View {
 
 // MARK: Colour tiles
 
-/// One of the numbers that matter most, on a solid colour tile in black ink.
+/// One of the numbers that matter most, in a charcoal tile: a plain label, the number, and a line on what it means.
+/// `tone` is shown only as a small dot beside the label.
 struct StatTile<Extra: View>: View {
     let label: String
     let value: String
@@ -108,39 +117,27 @@ struct StatTile<Extra: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 8) {
-                Text(label).textStyle(.eyebrow).textCase(.uppercase).foregroundStyle(Theme.ink.opacity(0.78))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                StatusDot(color: tone, size: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                Text(label).textStyle(.label).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                if let icon {
-                    Image(systemName: icon).font(.system(size: 11.5, weight: .bold)).foregroundStyle(Theme.ink.opacity(0.8))
-                        .frame(width: 26, height: 26)
-                        .background(Theme.ink.opacity(0.1), in: Circle())
-                }
             }
             // Two lines are always kept for the caption, so the numbers of a row of tiles sit on one line.
             .frame(minHeight: 30 * scale, alignment: .top)
-            Numeral(value, style: .tile, tone: Theme.ink)
-                .padding(.top, 10)
+            Numeral(value, style: .tile, tone: Theme.text)
+                .padding(.top, 8)
             if let detail {
-                Text(detail.keepAmountsTogether).font(.system(size: 11.5 * scale, weight: .medium)).foregroundStyle(Theme.ink.opacity(0.74))
+                Text(detail.keepAmountsTogether).textStyle(.small).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 3)
+                    .padding(.top, 4)
             }
             extra
             Spacer(minLength: 0)
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background {
-            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(tone)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0)], startPoint: .topLeading, endPoint: .center))
-                }
-                .shadow(color: tone.opacity(0.16), radius: 18, y: 8)
-        }
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 0.75))
+        .panel(radius: 13)
         .accessibilityElement(children: .combine)
     }
 }
@@ -157,8 +154,8 @@ struct InkBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.ink.opacity(0.14))
-                Capsule().fill(Theme.ink.opacity(0.85)).frame(width: max(4, geo.size.width * min(max(share, 0), 1)))
+                Capsule().fill(.white.opacity(0.09))
+                Capsule().fill(Color(hex: 0xC9CED7)).frame(width: max(4, geo.size.width * min(max(share, 0), 1)))
             }
         }
         .frame(height: 4)
@@ -216,40 +213,32 @@ struct StatChip: View {
             Text(label).textStyle(.label).foregroundStyle(Theme.muted)
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.line))
+        .background(Color(hex: 0x1C1D21), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(hex: 0x37393E)))
         .fixedSize()
         .accessibilityElement(children: .combine)
     }
 }
 
 /// The upright bar that marks whatever is lit.
+/// Was a lit bar before the one caption that matters. The approved look has plain captions, so it is left out of
+/// the layout altogether and the caption sits where the others do.
 struct SheenBar: View {
     var width: CGFloat = 3
     var height: CGFloat? = nil
-    var body: some View {
-        RoundedRectangle(cornerRadius: width / 2, style: .continuous)
-            .fill(Theme.sheen(.top, .bottom))
-            .frame(width: width, height: height)
-            .accessibilityHidden(true)
-    }
+    var body: some View { EmptyView() }
 }
 
-/// The small upright mark before a caption. Plain: the sheen is kept for whatever is lit.
+/// Was a small upright mark before a caption. The approved look has plain captions, so it draws nothing.
 struct EyebrowTick: View {
     var height: CGFloat = 11
-    var body: some View {
-        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-            .fill(Theme.text.opacity(0.62))
-            .frame(width: 3, height: height)
-            .accessibilityHidden(true)
-    }
+    var body: some View { EmptyView() }
 }
 
 /// The small arrow in the corner of a card that opens something.
 struct CornerArrow: View {
     var body: some View {
-        Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+        Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .regular)).foregroundStyle(Theme.muted)
             .frame(width: 24, height: 24)
             .background(.white.opacity(0.05), in: Circle())
             .overlay(Circle().strokeBorder(Theme.line))
@@ -263,10 +252,10 @@ struct IconDisc: View {
     var tone: Color = Theme.muted
     var size: CGFloat = 32
     var body: some View {
-        Image(systemName: icon).font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(tone)
+        Image(systemName: icon).font(.system(size: size * 0.42, weight: .regular)).foregroundStyle(Color(hex: 0xCCD1DC))
             .frame(width: size, height: size)
-            .background(tone.opacity(0.13), in: Circle())
-            .overlay(Circle().strokeBorder(tone.opacity(0.28)))
+            .background(Color(hex: 0x25282D), in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous).strokeBorder(Color(hex: 0x42464D)))
             .accessibilityHidden(true)
     }
 }
@@ -387,7 +376,7 @@ struct FeedLine: View {
                 Text(text).textStyle(.label).foregroundStyle(Theme.text).lineLimit(2)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .regular)).foregroundStyle(Theme.muted)
             }
             .padding(.horizontal, 13).padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
@@ -514,7 +503,18 @@ struct RangeRule: View {
     var tone: Color = Theme.text
     var ticks = 49
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var swept = false
+    @State private var swept: Bool
+
+    init(low: Double, value: Double, high: Double, tone: Color = Theme.text, ticks: Int = 49) {
+        self.low = low
+        self.value = value
+        self.high = high
+        self.tone = tone
+        self.ticks = ticks
+        self._swept = State(initialValue: FirstSight.hasSeen(Self.key(low, value, high)))
+    }
+
+    private static func key(_ low: Double, _ value: Double, _ high: Double) -> String { "range:\(low)|\(value)|\(high)" }
 
     private var fraction: CGFloat {
         guard high > low else { return 0.5 }
@@ -537,6 +537,7 @@ struct RangeRule: View {
         }
         .frame(height: 14)
         .onAppear {
+            FirstSight.mark(Self.key(low, value, high))
             guard !still, !swept else { return }
             withAnimation(.smooth(duration: 0.9).delay(0.12)) { swept = true }
         }
@@ -702,8 +703,19 @@ struct CheckRing: View {
     var size: CGFloat = 18
     /// How long to wait before the tick is traced, so a list of them ticks off in order.
     var delay: Double = 0
+    /// Names this ring for FirstSight: once its tick has been traced, later visits show it already drawn. Without a
+    /// key (a toast, say) the tick is traced every time, as it confirms something that just happened.
+    var seenKey: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drawn = false
+    @State private var drawn: Bool
+
+    init(mark: Mark, size: CGFloat = 18, delay: Double = 0, seenKey: String? = nil) {
+        self.mark = mark
+        self.size = size
+        self.delay = delay
+        self.seenKey = seenKey
+        self._drawn = State(initialValue: seenKey.map { FirstSight.hasSeen("check:" + $0) } ?? false)
+    }
 
     var body: some View {
         ZStack {
@@ -722,6 +734,8 @@ struct CheckRing: View {
         }
         .frame(width: size, height: size)
         .onAppear {
+            if mark == .done, let seenKey { FirstSight.mark("check:" + seenKey) }
+            if drawn { return }
             if reduceMotion || AppModel.isSnapshot { drawn = true }
             else { withAnimation(.easeOut(duration: 0.38).delay(0.2 + delay)) { drawn = true } }
         }

@@ -46,7 +46,7 @@ struct WelcomeView: View {
                 // A rule above each note, so each one sits at the top of its own cell.
                 let rules = (0..<3).map { i in plan.top + stack.corner(i, in: size).y - 36 }
                 ZStack(alignment: .topLeading) {
-                    Frame(split: split, rules: rules).opacity(shown ? 1 : 0)
+                    Frame(split: split, rules: rules).opacity(shown ? 0.4 : 0)
                     HStack(spacing: 0) {
                         ViewThatFits(in: .vertical) {
                             intro(compact: false)
@@ -105,11 +105,12 @@ struct WelcomeView: View {
                     Button { model.startSetup() } label: {
                         HStack(spacing: 10) {
                             Text(model.draftExists ? (model.draftName.map { "Continue Setting Up \($0)" } ?? "Continue Setting Up Your Gym") : "Set Up Your Gym")
-                            Image(systemName: "arrow.right").font(.system(size: 12 * scale, weight: .bold))
+                            Image(systemName: "arrow.right").font(.system(size: 12 * scale, weight: .medium))
                         }
                         .frame(minWidth: 250, maxWidth: .infinity)
                     }
                     .buttonStyle(.primaryAction).controlSize(compact ? .large : .extraLarge)
+                    .buttonIcon(.trailing)
                     .keyboardShortcut(.defaultAction)
                     Button { model.openSample() } label: { Text("Look Around a Sample Gym First").frame(minWidth: 250, maxWidth: .infinity) }
                         .buttonStyle(.secondaryAction).controlSize(compact ? .large : .extraLarge)
@@ -252,7 +253,7 @@ private struct StepNote: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Text("0\(index + 1)").eyebrow(Theme.muted)
-                        Text(title).font(.system(size: 15 * scale, weight: .semibold).width(.expanded)).textCase(.uppercase)
+                        Text(title).font(.ig(15 * scale, .medium))
                             .foregroundStyle(on ? Theme.text : Theme.text.opacity(0.74))
                     }
                     Text(text).textStyle(.label).foregroundStyle(on ? Theme.text.opacity(0.92) : Theme.muted)

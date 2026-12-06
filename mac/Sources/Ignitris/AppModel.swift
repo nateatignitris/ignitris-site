@@ -132,6 +132,7 @@ final class AppModel {
 
     /// Who changes are recorded as.
     let actor: String = {
+        if AppModel.isSnapshot { return "Jordan Pike" }
         let n = NSFullUserName().trimmingCharacters(in: .whitespaces)
         return n.isEmpty ? "You" : n
     }()

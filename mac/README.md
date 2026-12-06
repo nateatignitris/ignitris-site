@@ -60,41 +60,13 @@ Finder. If Ignitris is locked, the file waits until someone signs in.
 
 ## How it looks
 
-Graphite glass. The window is dark glass all the way through, with the desktop glowing behind it: the sidebar is
-the clearest pane, the work surface a darker pane set into it, and cards are lighter panes on top (`Theme.pane`,
-`.panel()`). Light comes from above. The rules:
+The sample workspace and the gym setup workspace share a graphite window, top bar and icon rail. The active destination and decisions waiting for approval use blue. Stage and status colors have text labels.
 
-- **Neutral graphite, never navy.** Blue belongs to the character (the eyes) and to nothing else.
-- **One thing is lit.** The sheen (`Theme.sheen`, `SheenBar`, `IsoLook.lit`) is on one slab per screen, the thing
-  Ignitris chose, and on the bar beside its caption. Anything a person merely selected gets a plain white hairline
-  (`.litEdge`).
-- **Numbers lead.** The figures that matter are set large and light, with the sign, currency and cents dimmed
-  (`Numeral`). At most four per screen sit on solid colour tiles in black ink (`StatTile`), and the numbers of a
-  row of tiles share one line. Chips are neutral glass with only a coloured dot.
-- **Pictures are drawn from the data.** Locations, offers and the three steps are opaque isometric slabs in
-  hairlines (`Iso.swift`: `ClubField`, `OfferSteps`, `IsoStack`); results are charts, gauges and plots. Name plates
-  never lie on a slab: they stand off it on a leader with a small square (`SlabPlate`, `Iso.leader`). No stock art.
-- **Small labels are wide capitals**, never under 11pt. Text that carries information is never the faint grey.
-- **One white button per screen** for the thing to do next. Every button is in Title Case.
-- **Every size.** Each screen holds from 1080 x 700 to a large window and at all four text sizes: rows wrap
-  (`ChipFlow`), notes fold to one line (`FeedLine`), nothing is cut with an ellipsis.
-- Motion that earns its place: large numbers roll up like a counter (`Numeral`), a ticked ruler shows where a
-  figure sits in its likely range (`RangeRule`), and a long page gets a small map of its sections down the right
-  edge that grows near the pointer and jumps on click (`SectionRail`; a section names itself with `.railMark`).
-  `CheckRing` traces a tick for a finished step and in the toast, whose foot line runs down while it is up; on
-  Welcome the lit step’s bar fills until the next step lights.
-  All of it is still under Reduce Motion and in snapshots.
-- **One vocabulary.** "Today's offer" and "comparison group"; "proven" and "not proven yet"; "likely between X and
-  Y"; "locations"; "audit trail". Times always come from `Format.clock`, `Format.when` and `Format.sendTime`.
+The app bundles Geist and Geist Mono. Numeric figures lead each results panel, with lighter text for supporting amounts and dates. Compact windows scroll and the larger text settings can stack the Overview panels. The printed report uses two US Letter pages with a white background.
 
-The opening, sign in, welcome and the data-problem screen share the scope around the eyes (`ScopeRing`), so the way
-in reads as one piece. Lists share one component (`ConsoleList.swift`).
+The original blue mark with its large white eyes is in `Resources/Brand/ignitris-mark.png`. The static identity, printed mark and Dock icon use that artwork. The opening character uses the same proportions when its eyes move.
 
-The rules live in `Sources/Ignitris/Theme.swift`, the pieces in `Kit.swift` and `Iso.swift`, and the character
-in `Brand.swift`. The app icon is drawn by `Tools/make_icon.swift`; delete `Resources/AppIcon.icns` and
-`./build.sh` draws it again.
-
-The printed report stays black on white, with a flat-colour logo, so it prints cleanly.
+The shared styles live in `Sources/Ignitris/Theme.swift`, `Kit.swift` and `OverviewShell.swift`. Charts and offer diagrams use the underlying workspace records. Inspect `OverviewView.swift`, `ProofChart.swift` and `Iso.swift` for their drawing code.
 
 ### Seeing every screen
 

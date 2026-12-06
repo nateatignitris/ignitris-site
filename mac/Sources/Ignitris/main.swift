@@ -117,6 +117,9 @@ struct IgnitrisCommands: Commands {
     }
 }
 
+// Register the bundled fonts before any GUI, PDF export or debug snapshot creates text.
+Typeface.register()
+
 // `Ignitris --export-report <file.pdf>` writes the report and quits without opening a window, for scripts and
 // checks. Under the sandbox the file has to be inside the app's container (its tmp folder works).
 if let i = CommandLine.arguments.firstIndex(of: "--export-report") {

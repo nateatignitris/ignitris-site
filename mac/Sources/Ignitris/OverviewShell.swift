@@ -49,7 +49,7 @@ private struct OvFont: ViewModifier {
     let mono: Bool
     func body(content: Content) -> some View {
         content
-            .font(.system(size: size * scale, weight: weight, design: mono ? .monospaced : .default))
+            .font(.ig(size * scale, weight, mono: mono))
             .tracking(tracking * scale)
             .monospacedDigit()
     }
@@ -82,37 +82,47 @@ extension View {
     }
 }
 
-/// The logo as it is drawn: a blue disc with the eyes cut out, so whatever is behind shows through them.
-struct ClearEyesMark: View {
-    var size: CGFloat
-    var body: some View {
-        ZStack {
-            Circle().fill(MarkShape.blue)
-            HStack(spacing: size * MarkShape.eyeGap) {
-                Ellipse().frame(width: size * MarkShape.eyeWidth, height: size * MarkShape.eyeHeight)
-                Ellipse().frame(width: size * MarkShape.eyeWidth, height: size * MarkShape.eyeHeight)
-            }
-            .blendMode(.destinationOut)
-        }
-        .compositingGroup()
-        .frame(width: size, height: size)
-        .accessibilityLabel("Ignitris")
-    }
-}
-
-/// The frame. `detail` is the open screen.
+/// The frame for the sample gym and for results: the rail of screens and the top bar.
 struct OverviewShell<Detail: View>: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
     @ViewBuilder var detail: Detail
 
     var body: some View {
+        AppFrame(workspace: ws.meta.workspace,
+                 items: Screen.allCases.map {
+                     NavItem(id: $0.rawValue, title: $0.title, icon: $0.icon,
+                             count: $0 == .approvals ? ws.pendingApprovals : 0, shortcut: "⌘\($0.key.character)")
+                 },
+                 selected: model.screen.rawValue,
+                 select: { if let s = Screen(rawValue: $0) { model.go(s) } }) {
+            EmptyView()
+        } detail: {
+            detail
+        }
+    }
+}
+
+/// The one frame every workspace screen sits in, for the sample gym, results and a gym that has just set up: a
+/// narrow rail of screens on the left, and across the top the mark, the name, the open gym and the person.
+/// `status` is a short reading in the top bar, such as how far along a new gym is.
+struct AppFrame<Status: View, Detail: View>: View {
+    @Environment(AppModel.self) private var model
+    let workspace: String
+    let items: [NavItem]
+    let selected: String
+    let select: (String) -> Void
+    @ViewBuilder var status: Status
+    @ViewBuilder var detail: Detail
+
+    var body: some View {
         HStack(spacing: 0) {
-            SideRail(ws: ws)
+            SideRail(items: items, selected: selected, select: select)
             VStack(spacing: 0) {
-                TopBar(ws: ws)
+                TopBar(workspace: workspace) { status }
                 detail
-                    // A screen's wrapped text must never set the window's minimum size (see ConsoleShell).
+                    // minWidth/minHeight 0: a screen's wrapped text must never set the window's minimum size. If it
+                    // does, the minimum changes with the width, the window re-lays out, and macOS 26 draws it blank.
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                     .overlay(alignment: .bottom) { ToastView(text: model.toast) }
             }
@@ -127,21 +137,23 @@ struct OverviewShell<Detail: View>: View {
 // MARK: The rail
 
 private struct SideRail: View {
-    @Environment(AppModel.self) private var model
-    let ws: Workspace
+    @Environment(\.textScale) private var scale
+    let items: [NavItem]
+    let selected: String
+    let select: (String) -> Void
 
     var body: some View {
         VStack(spacing: 9) {
             // The window's close, minimise and zoom buttons sit in this strip, level with the top bar.
             Color.clear.frame(height: 66 + 18)
-            ForEach(Screen.allCases) { s in
-                Button { model.go(s) } label: {
-                    RailIcon(symbol: s.icon, on: model.screen == s, count: s == .approvals ? ws.pendingApprovals : 0)
+            ForEach(items) { item in
+                Button { select(item.id) } label: {
+                    RailIcon(symbol: item.icon, on: item.id == selected, count: item.count)
                 }
                 .buttonStyle(.plain)
-                .help("\(s.title)  ⌘\(s.key.character)")
-                .accessibilityLabel(s.title)
-                .accessibilityAddTraits(model.screen == s ? .isSelected : [])
+                .help(item.shortcut.map { "\(item.title)  \($0)" } ?? item.title)
+                .accessibilityLabel(item.count > 0 ? "\(item.title), \(item.count) waiting" : item.title)
+                .accessibilityAddTraits(item.id == selected ? .isSelected : [])
             }
             Spacer(minLength: 12)
             SettingsLink { RailIcon(symbol: "slider.horizontal.3", on: false) }
@@ -150,7 +162,7 @@ private struct SideRail: View {
                 .accessibilityLabel("Settings")
                 .padding(.bottom, 18)
         }
-        .frame(width: 76)
+        .frame(width: 76 + (min(scale, 1.4) - 1) * 30)
         .frame(maxHeight: .infinity)
         .background(Ov.rail.ignoresSafeArea())
         .overlay(alignment: .trailing) { Rectangle().fill(Ov.hair).frame(width: 1).ignoresSafeArea() }
@@ -158,28 +170,31 @@ private struct SideRail: View {
 }
 
 private struct RailIcon: View {
+    @Environment(\.textScale) private var scale
     let symbol: String
     let on: Bool
     var count = 0
     @State private var hover = false
 
     var body: some View {
+        let s = min(scale, 1.4)
         Image(systemName: symbol)
-            .font(.system(size: 17, weight: .light))
+            .font(.system(size: 17 * s, weight: .light))
             .foregroundStyle(on ? Ov.text : hover ? Color(hex: 0xE3E5E9) : Color(hex: 0x969AA1))
-            .frame(width: 47, height: 43)
+            .frame(width: 47 * s, height: 43 * s)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Ov.tile : hover ? Color(hex: 0x1B1D21) : .clear))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(on ? Ov.tileEdge : .clear))
             .overlay(alignment: .topTrailing) {
                 if count > 0 {
-                    Text("\(count)").font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
-                        .padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17)
-                        .background(Ov.blue, in: Capsule())
+                    // Waiting for a yes: the one place besides the mark that is blue.
+                    Text("\(count)").font(.ig(10 * s, .medium)).monospacedDigit().foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 5).frame(minWidth: 17 * s, minHeight: 17 * s)
+                        .background(Theme.waiting, in: Capsule())
                         .overlay(Capsule().strokeBorder(Ov.rail, lineWidth: 2))
                         .offset(x: 7, y: -6)
                 }
             }
-            // Where you are: a short blue bar at the rail's edge.
+            // Where you are: a short bar at the rail's edge.
             .overlay(alignment: .leading) {
                 if on { Capsule().fill(Ov.accent).frame(width: 3, height: 22).offset(x: -14.5) }
             }
@@ -191,14 +206,24 @@ private struct RailIcon: View {
 
 // MARK: The top bar
 
-private struct TopBar: View {
-    let ws: Workspace
+private struct TopBar<Status: View>: View {
+    let workspace: String
+    @ViewBuilder var status: Status
+
     var body: some View {
-        HStack(spacing: 10) {
-            ClearEyesMark(size: 28)
-            GymMenu(ws: ws)
+        HStack(spacing: 0) {
+            HStack(spacing: 11) {
+                EyesMark(size: 28, glow: 0)
+                Text("Ignitris").font(Typeface.font(21, weight: 560)).tracking(-0.5).foregroundStyle(Ov.text)
+                    .fixedSize()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Ignitris")
+            Rectangle().fill(Ov.hair).frame(width: 1, height: 26).padding(.leading, 22).padding(.trailing, 12)
+            GymMenu(workspace: workspace)
             Spacer(minLength: 12)
-            AccountMenu()
+            status
+            AccountMenu().padding(.leading, 10)
         }
         .padding(.leading, 26).padding(.trailing, 32)
         .frame(height: 66)
@@ -210,7 +235,7 @@ private struct TopBar: View {
 /// The open gym. Click it to switch gym or set one up.
 private struct GymMenu: View {
     @Environment(AppModel.self) private var model
-    let ws: Workspace
+    let workspace: String
     @State private var hover = false
 
     private var choices: [WorkspaceRecord] {
@@ -231,8 +256,10 @@ private struct GymMenu: View {
         } label: {
             HStack(spacing: 11) {
                 Image(systemName: "building.2").font(.system(size: 15, weight: .light)).foregroundStyle(Ov.text2)
-                Text(ws.meta.workspace).ov(15, .regular).foregroundStyle(Ov.soft).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium)).foregroundStyle(Ov.text3)
+                    .accessibilityHidden(true)
+                Text(workspace).ov(15, .regular).foregroundStyle(Ov.soft).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .regular)).foregroundStyle(Ov.text3)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 12).frame(height: 40)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hover ? Ov.control : .clear))
@@ -244,6 +271,7 @@ private struct GymMenu: View {
         .fixedSize()
         .onHover { hover = $0 }
         .help("Switch gym")
+        .accessibilityLabel("Gym, \(workspace)")
     }
 }
 

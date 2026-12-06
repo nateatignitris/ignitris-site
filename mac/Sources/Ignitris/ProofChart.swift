@@ -317,9 +317,9 @@ private struct Readout: View {
     var body: some View {
         Canvas { ctx, _ in
             let size = TextStyle.small.size * scale
-            let flagText = ctx.resolve(Text(value).font(.system(size: size, weight: .bold)).monospacedDigit().foregroundColor(Theme.ink))
-            let highText = ctx.resolve(Text(high).font(.system(size: size, weight: .medium)).monospacedDigit().foregroundColor(Theme.text.opacity(0.86)))
-            let lowText = ctx.resolve(Text(low).font(.system(size: size, weight: .medium)).monospacedDigit().foregroundColor(Theme.text.opacity(0.86)))
+            let flagText = ctx.resolve(Text(value).font(.ig(size, .medium)).monospacedDigit().foregroundColor(Theme.ink))
+            let highText = ctx.resolve(Text(high).font(.ig(size, .medium)).monospacedDigit().foregroundColor(Theme.text.opacity(0.86)))
+            let lowText = ctx.resolve(Text(low).font(.ig(size, .medium)).monospacedDigit().foregroundColor(Theme.text.opacity(0.86)))
             let wide = CGSize(width: 400, height: 100)
             let fs = flagText.measure(in: wide), hs = highText.measure(in: wide), ls = lowText.measure(in: wide)
 
@@ -347,7 +347,7 @@ private struct Readout: View {
             ctx.draw(lowText, at: CGPoint(x: fx + 1, y: ly), anchor: .leading)
 
             // Its name, above, where there is room for it.
-            let name = ctx.resolve(Text("LIKELY RANGE").font(.system(size: TextStyle.eyebrow.size * scale, weight: .semibold).width(.expanded))
+            let name = ctx.resolve(Text("Likely range").font(.ig(TextStyle.eyebrow.size * scale, .medium))
                 .kerning(TextStyle.eyebrow.tracking).foregroundColor(Theme.muted))
             let ns = name.measure(in: wide)
             let ny = hy - hs.height / 2 - 5

@@ -487,7 +487,7 @@ private struct DecidedChip: View {
         let k = min(scale, 1.2)
         HStack(spacing: 10) {
             RingGauge(share: share, size: 38 * k, line: 3.5, tone: decided == total ? Theme.positive : nil) {
-                Text("\(decided)").font(.system(size: 13 * k, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.text)
+                Text("\(decided)").font(.ig(13 * k, .medium)).monospacedDigit().foregroundStyle(Theme.text)
             }
             .animation(reduceMotion || AppModel.isSnapshot ? nil : .easeOut(duration: 0.45), value: share)
             VStack(alignment: .leading, spacing: 1) {
@@ -1090,7 +1090,7 @@ private struct OfferBench: View {
                 br.move(to: CGPoint(x: x0, y: y + 5)); br.addLine(to: CGPoint(x: x0, y: y))
                 br.addLine(to: CGPoint(x: x1, y: y)); br.addLine(to: CGPoint(x: x1, y: y + 5))
                 ctx.stroke(br, with: .color(Theme.butter.opacity(0.85)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                let words = ctx.resolve(Text(limitLabel).font(.system(size: 11 * scale, weight: .semibold).width(.expanded)).foregroundColor(Theme.butter))
+                let words = ctx.resolve(Text(limitLabel).font(.ig(11 * scale, .medium)).foregroundColor(Theme.butter))
                 let tw = words.measure(in: size).width
                 let x = min(max((x0 + x1) / 2, tw / 2 + 2), size.width - tw / 2 - 2)
                 ctx.draw(words, at: CGPoint(x: x, y: y - 3), anchor: .bottom)
@@ -1402,11 +1402,15 @@ private struct CloseButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark").textStyle(.small).fontWeight(.semibold).foregroundStyle(Theme.muted)
+            Image(systemName: "xmark").textStyle(.small).fontWeight(.medium).foregroundStyle(Theme.muted)
                 .frame(width: 24, height: 24)
                 .background(.white.opacity(0.06), in: Circle())
                 .overlay(Circle().strokeBorder(Theme.line))
-                .contentShape(Circle())
+                // Drawn at 24, clicked at 40: the click area reaches 8 points past the circle on every side
+                // without moving anything around it.
+                .padding(8)
+                .contentShape(Rectangle())
+                .padding(-8)
         }
         .buttonStyle(.plain)
         .keyboardShortcut(.cancelAction)

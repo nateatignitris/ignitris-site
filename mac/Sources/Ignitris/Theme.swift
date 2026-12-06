@@ -2,67 +2,66 @@ import SwiftUI
 import AppKit
 import IgnitrisCore
 
-// The look of Ignitris: graphite glass.
-//  • Neutral graphite, never navy. The ground is near-black with a fine grain and a hairline drawing grid, like a
-//    schematic. Colour comes from the content, not from the background.
-//  • The window is dark glass all the way through: the sidebar is the clearest pane, the work surface a darker
-//    one set into it, and each card a lighter pane on top. Light comes from above and from the one lit slab.
-//  • Cards have a hairline edge that catches that light, and are laid out as a bento.
-//  • Numbers are the heroes: large and light, with the unit and the cents dimmed.
-//  • The few numbers that matter most sit on solid colour tiles (butter, tangerine, lilac, lime, sky) in black ink.
-//  • One thing at a time is "lit": one slab in a drawing (and the bar beside its caption) carries the iridescent
-//    sheen (sky, peach, butter, pink). Whatever is merely chosen gets a plain white hairline.
-//  • Blue belongs to the Ignitris eyes alone. The one thing to do next is a white pill.
-//  • Small labels are wide capitals, never under 11 pt.
+// The look of Ignitris: graphite soft glass, as in the approved Overview.
+//  • A charcoal ground, lit softly from the top left. Panels are one charcoal pane each, with a hairline edge that
+//    catches the light from above. No drawing grid, no grain, no decoration that carries no information.
+//  • One typeface, Geist, in regular and medium weights; Geist Mono for readouts and axis labels.
+//  • Small labels are plain sentence case in a muted grey, never wide capitals, and never under 11 pt.
+//  • Numbers lead: large, regular weight, one even tone, so "+$92,282" reads as one number.
+//  • Colour is rare and quiet: a stage or a status is a small muted dot beside plain words. Blue belongs to the
+//    Ignitris mark and to the one thing waiting for a person (the approvals), nothing else.
+//  • The one thing to do next is an off-white button; every other button is a charcoal control with a hairline.
 //  • Compact, never small: body text is 14 pt and grows with View › Bigger Text.
 
 enum Theme {
     // The ground and surfaces, darkest to lightest.
-    static let pageHex: UInt32 = 0x09090A
+    static let pageHex: UInt32 = 0x111214
     static let page = Color(hex: pageHex)
-    static let well = Color(hex: 0x0D0E0F)
-    static let card = Color(hex: 0x151617)
+    static let well = Color(hex: 0x0F1013)
+    static let card = Color(hex: 0x1A1B1F)
     /// A card as a pane of glass: what is under it shows through a little.
-    static let pane = Color(hex: 0x1C1D20, opacity: 0.74)
-    static let cardTop = Color(hex: 0x1A1B1D)
-    static let raised = Color(hex: 0x1F2022)
-    static let lift = Color(hex: 0x2B2C2F)
+    static let pane = Color(hex: 0x1C1D21, opacity: 0.96)
+    static let cardTop = Color(hex: 0x1D1E22)
+    static let raised = Color(hex: 0x222429)
+    static let lift = Color(hex: 0x2A2C31)
     /// The tint laid over frosted glass so it stays dark and calm.
     static let glass = Color(hex: 0x101112, opacity: 0.62)
 
     // Lines
-    static let line = Color.white.opacity(0.075)
-    static let lineStrong = Color.white.opacity(0.14)
+    static let line = Color.white.opacity(0.08)
+    static let lineStrong = Color.white.opacity(0.15)
 
     // Text
-    static let text = Color(hex: 0xF4F4F5)
-    static let muted = Color(hex: 0xA3A4AA)
+    static let text = Color(hex: 0xF3F3F4)
+    static let muted = Color(hex: 0xA4A7AE)
     /// For marks that only decorate. Anything a person needs to read uses `muted` or brighter.
-    static let faint = Color(hex: 0x85868D)
-    /// Ink on a colour tile.
-    static let ink = Color(hex: 0x0B0C0E)
+    static let faint = Color(hex: 0x868A92)
+    /// Ink on the off-white button.
+    static let ink = Color(hex: 0x151A21)
 
-    // The brand: the blue of the Ignitris eyes.
-    static let brand = Color(hex: 0x1F7BFF)
-    /// The system itself: selection, focus, live data. Neutral: blue belongs to the eyes alone.
+    // The brand: the blue of the Ignitris mark.
+    static let brand = Color(hex: 0x007BFF)
+    /// What is waiting for a person (the approvals): the one other place blue is used.
+    static let waiting = Color(hex: 0x65AAFF)
+    /// The system itself: selection, focus, live data. Neutral.
     static let signal = Color(hex: 0xE9E9EC)
 
     // Meaning
-    static let positive = Color(hex: 0x6EE7A8)
-    static let caution = Color(hex: 0xF6C453)
-    static let negative = Color(hex: 0xFF7D6E)
-    static let neutral = Color(hex: 0x8E8F96)
-    static let violet = Color(hex: 0xB99CF0)
+    static let positive = Color(hex: 0x9FD4BB)
+    static let caution = Color(hex: 0xE2C489)
+    static let negative = Color(hex: 0xEC9A8A)
+    static let neutral = Color(hex: 0xA7ACB8)
+    static let violet = Color(hex: 0xB9AED6)
 
-    // The colour tiles.
-    static let butter = Color(hex: 0xFEDE67)
-    static let tangerine = Color(hex: 0xF29A62)
-    static let lilac = Color(hex: 0xBB98EA)
-    static let lime = Color(hex: 0xADE66A)
-    static let sky = Color(hex: 0x9BD9F4)
+    // Quiet tones for dots and thin bars (never fills behind text): the same muted family as the stage dots.
+    static let butter = Color(hex: 0xD2BC92)
+    static let tangerine = Color(hex: 0xD9A28C)
+    static let lilac = Color(hex: 0xB9AED6)
+    static let lime = Color(hex: 0xA6CFBD)
+    static let sky = Color(hex: 0x9FBCE0)
 
-    /// The sheen of whatever is lit: sky, peach, butter, pink, and back to sky.
-    static let sheenColors = [Color(hex: 0x8FD8F6), Color(hex: 0xF0B79A), Color(hex: 0xEDE3AE), Color(hex: 0xE6C3D0), Color(hex: 0x9DD8F1)]
+    /// Whatever is lit gets a soft white edge, not a colour.
+    static let sheenColors = [Color(hex: 0xF1F3F6), Color(hex: 0xC9CED7), Color(hex: 0xEEF0F4)]
     static func sheen(_ start: UnitPoint = .leading, _ end: UnitPoint = .trailing) -> LinearGradient {
         LinearGradient(colors: sheenColors, startPoint: start, endPoint: end)
     }
@@ -116,8 +115,8 @@ enum TextStyle {
 
     var size: CGFloat {
         switch self {
-        case .display: 44
-        case .pageTitle: 30
+        case .display: 40
+        case .pageTitle: 32
         case .title: 17
         case .heading: 14.5
         case .body, .bodyStrong: 14
@@ -125,34 +124,29 @@ enum TextStyle {
         case .small: 11.5
         case .metric: 28
         case .bigMetric: 44
-        case .hero: 64
-        case .tile: 40
-        case .eyebrow: 11
-        case .data: 12.5
+        case .hero: 63
+        case .tile: 36
+        case .eyebrow: 12.5
+        case .data: 12
         }
     }
     var weight: Font.Weight {
         switch self {
-        case .title, .heading, .bodyStrong, .eyebrow, .tile: .semibold
-        case .pageTitle: .medium
-        case .bigMetric, .hero: .light
+        case .pageTitle, .title, .heading, .bodyStrong: .medium
         default: .regular
         }
     }
     var mono: Bool { self == .data }
-    /// Small labels are set wide, like the captions on a drawing.
-    var wide: Bool { self == .eyebrow }
     var tracking: CGFloat {
         switch self {
-        case .display: -1.5
-        case .pageTitle: -0.8
+        case .display: -1.2
+        case .pageTitle: -0.9
         case .title: -0.2
-        case .eyebrow: 0.55
-        case .metric: -0.8
-        case .bigMetric: -1.7
-        case .hero: -2.8
+        case .metric: -0.9
+        case .bigMetric: -1.8
+        case .hero: -3.2
         case .tile: -1.3
-        default: 0
+        default: -0.1
         }
     }
 }
@@ -162,8 +156,7 @@ private struct Styled: ViewModifier {
     let style: TextStyle
     func body(content: Content) -> some View {
         content
-            .font(.system(size: style.size * scale, weight: style.weight, design: style.mono ? .monospaced : .default)
-                .width(style.wide ? .expanded : .standard))
+            .font(.ig(style.size * scale, style.weight, mono: style.mono))
             .monospacedDigit()
             .tracking(style.tracking)
     }
@@ -172,48 +165,43 @@ private struct Styled: ViewModifier {
 extension View {
     func textStyle(_ s: TextStyle) -> some View { modifier(Styled(style: s)) }
 
-    /// A small label in wide capitals, like the captions on a drawing.
+    /// A small label: plain sentence case in a muted grey.
     func eyebrow(_ color: Color = Theme.muted) -> some View {
-        textStyle(.eyebrow).textCase(.uppercase).foregroundStyle(color)
+        textStyle(.eyebrow).foregroundStyle(color)
     }
 
-    /// A card: a lighter pane of glass on the work surface, with a hairline edge that catches the light from above
-    /// and a soft shadow below.
-    func panel(radius: CGFloat = 20, fill: Color? = nil) -> some View {
+    /// A card: one charcoal pane on the ground, with a hairline edge that catches the light from above.
+    func panel(radius: CGFloat = 15, fill: Color? = nil) -> some View {
         background {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(fill ?? Theme.pane)
-                .overlay {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(LinearGradient(colors: [.white.opacity(0.055), .white.opacity(0)], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.55)))
-                }
-                .shadow(color: .black.opacity(0.4), radius: 18, y: 9)
+                .fill(fill.map { AnyShapeStyle($0) } ?? AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x222326), Color(hex: 0x1B1C20), Color(hex: 0x191A1D)],
+                                                                                    startPoint: .topLeading, endPoint: .bottomTrailing)))
         }
         .overlay {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [.white.opacity(0.2), .white.opacity(0.075), .white.opacity(0.045)],
+                .strokeBorder(LinearGradient(colors: [Color(hex: 0x505258), Color(hex: 0x33353A), Color(hex: 0x34373E)],
                                              startPoint: .top, endPoint: .bottom), lineWidth: 1)
         }
     }
 
     /// A sunk area inside a card: darker than the card, with a hairline edge.
-    func well(radius: CGFloat = 14) -> some View {
-        background(Theme.well, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.line))
+    func well(radius: CGFloat = 11) -> some View {
+        background(Color(hex: 0x0A0C10, opacity: 0.34), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.07)))
     }
 
     /// Frosted glass for things that float over other things: chips on a picture, notes in a feed, the toast.
     func glass(radius: CGFloat = 16, tint: Color = .white.opacity(0.06)) -> some View {
         background {
             ZStack {
-                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(hex: 0x1F2024, opacity: 0.94))
                 RoundedRectangle(cornerRadius: radius, style: .continuous).fill(tint)
             }
             .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
         }
         .overlay {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                .strokeBorder(LinearGradient(colors: [Color(hex: 0x505258), Color(hex: 0x33353A)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
         }
     }
 }
@@ -290,11 +278,10 @@ struct WindowGlass: View {
                 ZStack {
                     RadialGradient(colors: [.white.opacity(0.1), .white.opacity(0.03), .clear],
                                    center: UnitPoint(x: 0.08, y: -0.05), startRadius: 0, endRadius: r * 0.7)
-                    RadialGradient(colors: [Color(hex: 0xF0B79A).opacity(0.07), .clear],
+                    RadialGradient(colors: [Color(hex: 0x6E7C92).opacity(0.05), .clear],
                                    center: UnitPoint(x: 0.92, y: 1.02), startRadius: 0, endRadius: r * 0.6)
                 }
             }
-            Grain(amount: 0.045)
         }
         .accessibilityHidden(true)
     }
@@ -333,18 +320,17 @@ struct ConsoleGround: View {
             ZStack {
                 switch kind {
                 case .matte:
-                    // Not quite opaque: the glass of the window, and whatever light is in it, shows through.
-                    LinearGradient(colors: [Color(hex: 0x0D0D0E, opacity: 0.7), Color(hex: 0x09090A, opacity: 0.78), Color(hex: 0x070708, opacity: 0.86)],
-                                   startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [Color(hex: 0x18191C), Color(hex: 0x111214), Color(hex: 0x101114)],
+                                   startPoint: UnitPoint(x: 0.15, y: 0), endPoint: UnitPoint(x: 0.85, y: 1))
                 case .glass:
-                    WindowGlass(tint: 0.62)
+                    WindowGlass(tint: 0.8)
                 }
                 if glow {
-                    RadialGradient(colors: [.white.opacity(0.055), .white.opacity(0.012), .clear],
-                                   center: UnitPoint(x: 0.5, y: -0.12), startRadius: 0, endRadius: max(w, h) * 0.8)
+                    RadialGradient(colors: [.white.opacity(0.04), .white.opacity(0.01), .clear],
+                                   center: UnitPoint(x: 0.3, y: -0.1), startRadius: 0, endRadius: max(w, h) * 0.8)
                 }
-                if grid > 0 { DrawingGrid(pitch: grid) }
-                if kind == .matte { Grain() }
+                // `grid` is kept for the callers' sake; the approved look has no drawing grid.
+                let _ = grid
             }
             .frame(width: w, height: h)
             .clipped()
@@ -414,11 +400,8 @@ struct PageHeader<Trailing: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let eyebrow {
-                HStack(spacing: 9) {
-                    EyebrowTick()
-                    Text(eyebrow).eyebrow(Theme.muted)
-                }
-                .padding(.bottom, 2)
+                Text(eyebrow).eyebrow(Theme.muted)
+                    .padding(.bottom, 2)
             }
             HStack(alignment: .firstTextBaseline, spacing: 24) {
                 Text(title).textStyle(.pageTitle).foregroundStyle(Theme.text)
@@ -453,7 +436,23 @@ struct SectionTitle: View {
 extension String {
     /// Joins a sign to the amount after it so a line never breaks between "+" and "$154,048".
     var keepAmountsTogether: String {
-        replacingOccurrences(of: "+$", with: "+\u{2060}$").replacingOccurrences(of: "\u{2212}$", with: "\u{2212}\u{2060}$")
+        let signs = replacingOccurrences(of: "+$", with: "+\u{2060}$").replacingOccurrences(of: "\u{2212}$", with: "\u{2212}\u{2060}$")
+        // A range of amounts is never split: "+$3.20 and +$16.14" stays on one line.
+        let range = signs.replacingOccurrences(of: #"(\d) and ([+\u2212]?\u2060?\$)"#, with: "$1\u{00A0}and\u{00A0}$2",
+                                               options: .regularExpression)
+        return range.noLoneLastWord
+    }
+
+    /// The last line of a caption never holds one word alone: its last few short words (up to 18 characters) travel
+    /// together, so "of the likely gain" ends the caption rather than "gain".
+    var noLoneLastWord: String {
+        var words = components(separatedBy: " ")
+        guard words.count > 2 else { return self }
+        var tail = words.removeLast()
+        while words.count > 1, let last = words.last, last.count + 1 + tail.count <= 18 {
+            tail = words.removeLast() + "\u{00A0}" + tail
+        }
+        return (words + [tail]).joined(separator: " ")
     }
 }
 
@@ -491,7 +490,7 @@ struct StatusDot: View {
             if hollow {
                 Circle().strokeBorder(color, lineWidth: 1.2)
             } else {
-                Circle().fill(color).shadow(color: color.opacity(0.85), radius: 4)
+                Circle().fill(color)
             }
         }
         .frame(width: size, height: size)
@@ -509,8 +508,8 @@ struct Chip: View {
             Text(text).textStyle(.small).foregroundStyle(Theme.text.opacity(0.92))
         }
         .padding(.horizontal, 9).padding(.vertical, 3.5)
-        .background(.white.opacity(0.07), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+        .background(Color(hex: 0x1C1D21), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color(hex: 0x37393E)))
         .fixedSize()
     }
 }
@@ -555,11 +554,10 @@ extension View {
     /// A table set in a graphite card, inset from the page edges.
     func consoleTable() -> some View {
         self.scrollContentBackground(.hidden)
-            .background(Theme.pane)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [.white.opacity(0.15), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
-            .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
+            .background(Color(hex: 0x1C1D21))
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [Color(hex: 0x505258), Color(hex: 0x33353A)], startPoint: .top, endPoint: .bottom)))
             .padding(.horizontal, 32).padding(.bottom, 24)
     }
 }
@@ -594,8 +592,23 @@ struct Page<Content: View>: View {
 
 // MARK: Buttons
 
-/// Ignitris's buttons are pills. `.primaryAction` is the one thing to do next: white, lit. `.secondaryAction` is
-/// every other button: quiet glass. `.quietAction` is a link-like button inside text and rows: underlined, never blue.
+/// Ignitris's buttons. `.primaryAction` is the one thing to do next: off-white with dark ink. `.secondaryAction` is
+/// every other button: a charcoal control with a hairline edge. `.quietAction` is a link-like button inside text and
+/// rows: underlined, never blue.
+/// Which side of a button's label carries a symbol, so that side can be padded 2 points less: a symbol is lighter
+/// than a word, and equal padding makes the label look pushed away from it. Set with `.buttonIcon(.trailing)`.
+enum ButtonIconSide { case none, leading, trailing }
+private struct ButtonIconSideKey: EnvironmentKey { static let defaultValue = ButtonIconSide.none }
+extension EnvironmentValues {
+    var buttonIconSide: ButtonIconSide {
+        get { self[ButtonIconSideKey.self] }
+        set { self[ButtonIconSideKey.self] = newValue }
+    }
+}
+extension View {
+    func buttonIcon(_ side: ButtonIconSide) -> some View { environment(\.buttonIconSide, side) }
+}
+
 struct ConsoleButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary, quiet }
     let kind: Kind
@@ -610,32 +623,33 @@ private struct ConsoleButton: View {
     @Environment(\.controlSize) private var size
     @Environment(\.isEnabled) private var enabled
     @Environment(\.textScale) private var scale
+    @Environment(\.buttonIconSide) private var iconSide
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hover = false
 
     var body: some View {
         let pressed = configuration.isPressed
         let (h, v, f): (CGFloat, CGFloat, CGFloat) = switch size {
-        case .extraLarge: (24, 12, 15)
-        case .large: (17, 8.5, 13.5)
-        case .small, .mini: (10, 4, 11.5)
-        default: (13, 6, 13)
+        case .extraLarge: (20, 12, 15)
+        case .large: (15, 9, 14)
+        case .small, .mini: (10, 4.5, 12)
+        default: (12.5, 6.5, 13.5)
         }
+        let shape = RoundedRectangle(cornerRadius: size == .small || size == .mini ? 7 : 8, style: .continuous)
         configuration.label
-            .font(.system(size: f * scale, weight: kind == .quiet ? .medium : .semibold))
+            .font(.ig(f * scale, .medium))
             .lineLimit(1)
-            .padding(.horizontal, kind == .quiet ? 2 : h).padding(.vertical, kind == .quiet ? 1 : v)
+            .padding(.leading, kind == .quiet ? 2 : h - (iconSide == .leading ? 2 : 0))
+            .padding(.trailing, kind == .quiet ? 2 : h - (iconSide == .trailing ? 2 : 0))
+            .padding(.vertical, kind == .quiet ? 1 : v)
             .foregroundStyle(foreground)
             .underline(kind == .quiet, color: .white.opacity(hover ? 0.8 : 0.34))
             .background {
                 switch kind {
                 case .primary:
-                    Capsule()
-                        .fill(LinearGradient(colors: [.white, Color(hex: 0xE4E4E7)], startPoint: .top, endPoint: .bottom))
-                        .brightness(pressed ? -0.1 : 0)
-                        .shadow(color: .white.opacity(enabled ? (hover ? 0.32 : 0.14) : 0), radius: hover ? 16 : 10)
-                        .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+                    shape.fill(Color(hex: hover ? 0xF4F7FB : 0xEAF0F8)).brightness(pressed ? -0.08 : 0)
                 case .secondary:
-                    Capsule().fill(.white.opacity(pressed ? 0.17 : hover ? 0.12 : 0.075))
+                    shape.fill(Color(hex: pressed ? 0x2A2C31 : hover ? 0x222429 : 0x1C1D21))
                 case .quiet:
                     EmptyView()
                 }
@@ -643,17 +657,19 @@ private struct ConsoleButton: View {
             .overlay {
                 switch kind {
                 case .primary:
-                    Capsule().strokeBorder(.white.opacity(0.7), lineWidth: 1)
-                        .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
+                    shape.strokeBorder(Color(hex: 0xF4F8FF), lineWidth: 1)
                 case .secondary:
-                    Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(hover ? 0.24 : 0.16), .white.opacity(0.06)],
-                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                    shape.strokeBorder(Color(hex: hover ? 0x474A51 : 0x37393E), lineWidth: 1)
                 case .quiet:
                     EmptyView()
                 }
             }
-            .opacity(enabled ? 1 : 0.38)
-            .contentShape(Capsule())
+            .opacity(enabled ? 1 : 0.4)
+            .contentShape(shape)
+            // Held down, a button gives a little, to 96%, and springs back on release. Not for links in text, and
+            // not with Reduce Motion, where the change of shade alone says it was pressed.
+            .scaleEffect(pressed && kind != .quiet && !reduceMotion ? 0.96 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: pressed)
             .onHover { hover = $0 && enabled }
             .animation(.easeOut(duration: 0.14), value: hover)
     }
@@ -661,7 +677,7 @@ private struct ConsoleButton: View {
     private var foreground: Color {
         switch kind {
         case .primary: Theme.ink
-        case .secondary: Theme.text
+        case .secondary: Color(hex: 0xD7D9DD)
         case .quiet: hover ? .white : Theme.text
         }
     }
@@ -687,21 +703,21 @@ extension View {
             .padding(.horizontal, 12).padding(.vertical, 9)
             .background {
                 Button { focus.wrappedValue = true } label: {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.well)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x16171A))
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
                 .accessibilityHidden(true)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(warning ? Theme.caution.opacity(0.75) : focused ? Color.white.opacity(0.62) : Theme.lineStrong, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(warning ? Theme.caution.opacity(0.75) : focused ? Color.white.opacity(0.55) : Color(hex: 0x37393E), lineWidth: 1)
                     .allowsHitTesting(false)
             }
             .overlay {
                 if focused {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.white.opacity(0.1), lineWidth: 3)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 3)
                         .padding(-2)
                         .allowsHitTesting(false)
                 }
@@ -744,26 +760,24 @@ struct Segments<Value: Hashable>: View {
                 Button { selection = value } label: {
                     Text(label).textStyle(on ? .bodyStrong : .body)
                         .foregroundStyle(on ? Theme.text : Theme.muted)
-                        .padding(.horizontal, 16).padding(.vertical, 7.5)
+                        .padding(.horizontal, 14).padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
                         .background {
                             if on {
-                                Capsule().fill(Theme.lift)
-                                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.2), .white.opacity(0.05)],
-                                                                                   startPoint: .top, endPoint: .bottom)))
-                                    .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x2A2C31))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color(hex: 0x474A51)))
                                     .matchedGeometryEffect(id: "pill", in: pill)
                             }
                         }
-                        .contentShape(Capsule())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(4)
-        .background(.white.opacity(0.055), in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.line))
+        .padding(3)
+        .background(Color(hex: 0x1C1D21), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color(hex: 0x37393E)))
         .animation(reduceMotion || AppModel.isSnapshot ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: selection)
         .fixedSize()
     }
@@ -779,10 +793,10 @@ struct Tick: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(isOn ? AnyShapeStyle(LinearGradient(colors: [.white, Color(hex: 0xE4E4E7)], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Theme.well))
+                        .fill(isOn ? AnyShapeStyle(Color(hex: 0xEAF0F8)) : AnyShapeStyle(Theme.well))
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .strokeBorder(isOn ? .white.opacity(0.25) : Theme.lineStrong, lineWidth: 1)
-                    if isOn { Image(systemName: "checkmark").font(.system(size: 9.5, weight: .heavy)).foregroundStyle(Theme.ink) }
+                    if isOn { Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.ink) }
                 }
                 .frame(width: 17, height: 17)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3.5 }
@@ -806,9 +820,9 @@ struct BrandMark: View {
     @Environment(\.textScale) private var scale
     var body: some View {
         HStack(spacing: 9) {
-            EyesMark(size: size, glow: 0.35)
+            EyesMark(size: size, glow: 0)
             if showName {
-                Text("Ignitris").font(.system(size: size * 0.66 * min(scale, 1.25), weight: .semibold)).tracking(-0.2).foregroundStyle(Theme.text)
+                Text("Ignitris").font(Typeface.font(size * 0.78 * min(scale, 1.25), weight: 550)).tracking(-0.4).foregroundStyle(Theme.text)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -829,14 +843,14 @@ struct Initials: View {
         let d = size * min(scale, 1.25)
         let shape = RoundedRectangle(cornerRadius: round ? d / 2 : d * 0.3, style: .continuous)
         Text(letters.isEmpty ? "I" : letters)
-            .font(.system(size: max(10, d * 0.38), weight: .semibold))
-            .tracking(0.3)
+            .font(.ig(max(10, d * 0.38), .medium))
+            .tracking(0.2)
             .foregroundStyle(Theme.text)
             .frame(width: d, height: d)
             .background {
-                shape.fill(LinearGradient(colors: [.white.opacity(0.2), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom))
+                shape.fill(Color(hex: 0x25272D))
             }
-            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.1)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            .overlay(shape.strokeBorder(Color(hex: 0x40434A), lineWidth: 1))
             .accessibilityHidden(true)
     }
 }

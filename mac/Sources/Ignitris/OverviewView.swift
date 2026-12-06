@@ -6,6 +6,8 @@ struct OverviewView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
     let ws: Workspace
+    /// The day of decisions shown. Nil is the day the data stands at.
+    @State private var day: Date?
 
     var body: some View {
         GeometryReader { geo in
@@ -14,40 +16,66 @@ struct OverviewView: View {
             let flowWidth = max(470 * min(scale, 1.2), (min(geo.size.width, 1480) - 76) * 0.385)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Overview").ov(42, .regular, tracking: -1.1).foregroundStyle(Ov.text)
-                    HStack(spacing: 9) {
-                        PinGlyph().frame(width: 16 * scale, height: 16 * scale).foregroundStyle(Ov.text3)
-                        Text(Format.plural(ws.meta.clubs.count, model.vertical.site, model.vertical.sites))
-                        Circle().fill(Ov.text3).frame(width: 3.4, height: 3.4).padding(.horizontal, 4)
-                        Text("\(Format.int(Double(ws.meta.members))) \(model.vertical.customers)")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 16) {
+                            heading
+                            Spacer(minLength: 16)
+                            DayControl(ws: ws, day: $day).padding(.top, 8)
+                        }
+                        VStack(alignment: .leading, spacing: 18) {
+                            heading
+                            DayControl(ws: ws, day: $day)
+                        }
                     }
-                    .ov(14).foregroundStyle(Ov.text2)
-                    .padding(.top, 14)
 
                     Group {
                         if wide {
                             HStack(alignment: .top, spacing: 16) {
                                 ImpactPanel(ws: ws).frame(maxWidth: .infinity, maxHeight: .infinity)
-                                FlowPanel(ws: ws).frame(width: flowWidth).frame(maxHeight: .infinity)
+                                FlowPanel(ws: ws, day: $day).frame(width: flowWidth).frame(maxHeight: .infinity)
                             }
                             .fixedSize(horizontal: false, vertical: true)
                         } else {
                             VStack(spacing: 16) {
                                 ImpactPanel(ws: ws)
-                                FlowPanel(ws: ws)
+                                FlowPanel(ws: ws, day: $day)
                             }
                         }
                     }
-                    .padding(.top, 24)
+                    .padding(.top, 26)
 
-                    ProgramsTable(ws: ws).padding(.top, 27)
+                    ProgramsTable(ws: ws).padding(.top, 25)
+
+                    HStack(spacing: 8) {
+                        if model.isSample {
+                            Circle().fill(Ov.text3).frame(width: 5, height: 5)
+                            Text("Sample workspace").ov(13).foregroundStyle(Ov.text3)
+                        }
+                        Spacer(minLength: 12)
+                        Text("Data as of \(Format.clock(ws.asOf))").ov(12.5, mono: true).foregroundStyle(Ov.text3)
+                    }
+                    .padding(.top, 20)
                 }
-                .padding(.leading, 36).padding(.trailing, 38).padding(.top, 39).padding(.bottom, 40)
+                .padding(.leading, 36).padding(.trailing, 38).padding(.top, 25).padding(.bottom, 24)
                 .frame(maxWidth: 1420, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
             .scrollContentBackground(.hidden)
             .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Overview").ov(42, .regular, tracking: -1.1).foregroundStyle(Ov.text)
+            HStack(spacing: 9) {
+                PinGlyph().frame(width: 16 * scale, height: 16 * scale).foregroundStyle(Ov.text3)
+                Text(Format.plural(ws.meta.clubs.count, model.vertical.site, model.vertical.sites))
+                Circle().fill(Ov.text3).frame(width: 3.4, height: 3.4).padding(.horizontal, 4)
+                Text("\(Format.int(Double(ws.meta.members))) \(model.vertical.customers)")
+            }
+            .ov(14.5).foregroundStyle(Ov.text2)
+            .padding(.top, 6)
         }
     }
 }
@@ -76,6 +104,7 @@ private enum ImpactRange: Equatable {
 
 private struct ImpactPanel: View {
     @Environment(\.textScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let ws: Workspace
     @State private var range: ImpactRange = .launch
     @State private var choosing = false
@@ -119,23 +148,23 @@ private struct ImpactPanel: View {
         let end = pts.last
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(prog.map { "Impact of \($0.name.lowercased())" } ?? "Impact").ov(19, .regular, tracking: -0.3).foregroundStyle(Ov.text)
+                Text(prog.map { "\(Self.singular($0.name)) impact" } ?? "Impact").ov(19, .regular, tracking: -0.3).foregroundStyle(Ov.text)
                 Spacer(minLength: 12)
                 rangeMenu(all)
             }
-            .frame(minHeight: 38)
+            .frame(minHeight: 32 * min(scale, 1.2))
 
             if let end {
-                (Text(end.mid < 0 ? "\u{2212}$" : "+$").foregroundStyle(Color(hex: 0x9DA1A9)).fontWeight(.light)
-                 + Text(Format.int(abs(end.mid))).foregroundStyle(Ov.text))
-                    .ov(60, .regular, tracking: -1)
+                Text((end.mid < 0 ? "\u{2212}$" : "+$") + Format.int(abs(end.mid)))
+                    .foregroundStyle(Ov.text)
+                    .ov(57.5, .regular, tracking: -2.3)
                     .contentTransition(.numericText(value: end.mid))
-                    .padding(.top, 20)
-                Text("Estimated gain over the existing offer rule").ov(15).foregroundStyle(Ov.text2).padding(.top, 14)
+                    .padding(.top, 12)
+                Text("Estimated gain over the existing offer rule").ov(15.5).foregroundStyle(Ov.text2).padding(.top, 1)
                 ImpactChart(points: pts, calendar: ws.clock.calendar)
-                    .frame(height: 196 * min(scale, 1.2))
-                    .padding(.top, 16)
-                Spacer(minLength: 12)
+                    .frame(height: 176 * min(scale, 1.2))
+                    .padding(.top, 18)
+                Spacer(minLength: 4)
                 HStack(spacing: 10) {
                     HatchSwatch().frame(width: 15, height: 10)
                     Text("95% range").foregroundStyle(Ov.text2)
@@ -143,7 +172,7 @@ private struct ImpactPanel: View {
                         .foregroundStyle(Ov.text).padding(.leading, 8)
                 }
                 .ov(13)
-                .frame(height: 46 * min(scale, 1.2))
+                .frame(height: 40 * min(scale, 1.2))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .top) { Rectangle().fill(Ov.rule).frame(height: 1) }
             } else {
@@ -152,14 +181,20 @@ private struct ImpactPanel: View {
                 Spacer(minLength: 20)
             }
         }
-        .padding(.top, 22).padding(.horizontal, 26)
+        .padding(.top, 20).padding(.horizontal, 26)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
             RadialGradient(colors: [Color(hex: 0x496086, opacity: 0.19), .clear], center: UnitPoint(x: 0.85, y: 0.9), startRadius: 0, endRadius: 520)
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         }
         .ovPanel([Color(hex: 0x222326), Color(hex: 0x1B1C20), Color(hex: 0x191A1D)])
-        .animation(.easeOut(duration: 0.35), value: range)
+        // A new range slides in, unless the person has asked for less motion: then it simply appears.
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: range)
+    }
+
+    /// "Intro offers" → "Intro offer", for the panel's title.
+    static func singular(_ name: String) -> String {
+        name.hasSuffix("s") ? String(name.dropLast()) : name
     }
 
     private func rangeMenu(_ all: [ImpactPoint]) -> some View {
@@ -175,22 +210,24 @@ private struct ImpactPanel: View {
                 choosing = true
             }
         } label: {
-            HStack(spacing: 9) {
-                Image(systemName: "calendar").font(.system(size: 14 * scale, weight: .light)).foregroundStyle(Ov.text2)
-                Text(range.label).ov(14).foregroundStyle(Ov.soft)
-                Image(systemName: "chevron.down").font(.system(size: 10 * scale, weight: .medium)).foregroundStyle(Ov.text3)
+            HStack(spacing: 7) {
+                Text(range.label).ov(14).foregroundStyle(menuHover ? Ov.text : Ov.text2)
+                Image(systemName: "chevron.down").font(.system(size: 9 * scale, weight: .regular)).foregroundStyle(Ov.text3)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 12).frame(height: 38 * min(scale, 1.2))
-            .ovControl(hover: menuHover)
+            .padding(.horizontal, 8).frame(height: 32 * min(scale, 1.2))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(menuHover ? 0.05 : 0)))
+            .padding(.trailing, -8)
             .contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .onHover { menuHover = $0 }
         .help("Choose the stretch of time the gain is counted over")
+        .accessibilityLabel("Gain counted over \(range.label)")
         .popover(isPresented: $choosing, arrowEdge: .bottom) {
             if let first = all.first?.date, let last = all.last?.date, first < last {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Count the gain from").font(.system(size: 13, weight: .medium))
+                    Text("Count the gain from").font(.ig(13, .medium))
                     DatePicker("", selection: $picked, in: first...(ws.clock.calendar.date(byAdding: .day, value: -1, to: last) ?? last), displayedComponents: .date)
                         .datePickerStyle(.graphical).labelsHidden()
                     HStack {
@@ -210,13 +247,13 @@ private struct HatchSwatch: View {
     var body: some View {
         Canvas { ctx, size in
             let r = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 2)
-            ctx.fill(r, with: .color(Color(hex: 0x536072)))
+            ctx.fill(r, with: .color(Color(hex: 0x575B63)))
             ctx.clip(to: r)
             var x: CGFloat = -size.height
             while x < size.width {
                 var p = Path()
                 p.move(to: CGPoint(x: x, y: size.height)); p.addLine(to: CGPoint(x: x + size.height, y: 0))
-                ctx.stroke(p, with: .color(Color(hex: 0xC3D2E7).opacity(0.5)), lineWidth: 1)
+                ctx.stroke(p, with: .color(Color(hex: 0xC9CDD4).opacity(0.55)), lineWidth: 1)
                 x += 3.5
             }
         }
@@ -310,7 +347,7 @@ private struct ImpactChart: View {
     private func draw(_ ctx: GraphicsContext, _ f: Frame) {
         let n = points.count
         guard n > 0 else { return }
-        let mono = Font.system(size: 11 * scale, design: .monospaced)
+        let mono = Font.ig(11 * scale, mono: true)
         var v = f.low
         while v <= f.high + 1e-6 {
             let y = f.y(v)
@@ -329,18 +366,18 @@ private struct ImpactChart: View {
         }
         for k in stride(from: n - 1, through: 0, by: -1) { band.addLine(to: CGPoint(x: f.x(k, n), y: f.y(points[k].lo))) }
         band.closeSubpath()
-        ctx.fill(band, with: .color(Color(hex: 0x536072).opacity(0.42)))
+        ctx.fill(band, with: .color(Color(hex: 0x5A5E66).opacity(0.36)))
         ctx.drawLayer { layer in
             layer.clip(to: band)
             let h = f.bottom - f.top + 40
             var x = f.left - h
             while x < f.right {
                 var p = Path(); p.move(to: CGPoint(x: x, y: f.bottom + 20)); p.addLine(to: CGPoint(x: x + h, y: f.top - 20))
-                layer.stroke(p, with: .color(Color(hex: 0xC3D2E7).opacity(0.24)), lineWidth: 0.7)
+                layer.stroke(p, with: .color(Color(hex: 0xC9CDD4).opacity(0.3)), lineWidth: 0.75)
                 x += 5
             }
         }
-        ctx.stroke(line, with: .color(Ov.text), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+        ctx.stroke(line, with: .color(.white), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
 
         let k = hover ?? n - 1
         let px = f.x(k, n), py = f.y(points[k].mid)
@@ -372,25 +409,122 @@ private struct FlowRow: Identifiable, Equatable {
     static func == (a: FlowRow, b: FlowRow) -> Bool { a.id == b.id && a.count == b.count }
 }
 
+private extension Workspace {
+    /// The day the data stands at.
+    var decisionToday: Date { clock.calendar.startOfDay(for: asOf) }
+    /// The first day any program made a decision.
+    var decisionFirst: Date {
+        let cal = clock.calendar
+        let starts = snapshot.programs.compactMap { $0.daily?.first.map { cal.startOfDay(for: clock.at($0.d)) } }
+        return min(starts.min() ?? decisionToday, decisionToday)
+    }
+}
+
+/// The day of decisions shown, in the page's header. It opens a week to step through and a calendar.
+private struct DayControl: View {
+    @Environment(\.textScale) private var scale
+    let ws: Workspace
+    @Binding var day: Date?
+    @State private var open = false
+    @State private var hover = false
+
+    var body: some View {
+        let shown = day ?? ws.decisionToday
+        Button { open.toggle() } label: {
+            HStack(spacing: 11) {
+                Image(systemName: "calendar").font(.system(size: 14.5 * scale, weight: .light)).foregroundStyle(Ov.text2)
+                    .accessibilityHidden(true)
+                Text(Format.weekdayDayYear(shown)).ov(14.5).foregroundStyle(Ov.soft).lineLimit(1).fixedSize()
+                Spacer(minLength: 18)
+                Image(systemName: "chevron.down").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Ov.text3)
+                    .accessibilityHidden(true)
+            }
+            .padding(.leading, 14).padding(.trailing, 15)
+            .frame(minWidth: 226 * min(scale, 1.2))
+            .frame(height: 40 * min(scale, 1.2))
+            .ovControl(hover: hover || open)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { hover = $0 }
+        .help("Choose the day of offer decisions to show")
+        .accessibilityLabel("Decisions on \(Format.weekdayLong(shown))")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            DayPopover(ws: ws, day: $day) { open = false }
+        }
+    }
+}
+
+private struct DayPopover: View {
+    let ws: Workspace
+    @Binding var day: Date?
+    let close: () -> Void
+    /// The last day of the week the strip shows.
+    @State private var anchor: Date?
+
+    private var cal: Calendar { ws.clock.calendar }
+    private var today: Date { ws.decisionToday }
+    private var first: Date { ws.decisionFirst }
+    private var shown: Date { day ?? today }
+    private var weekEnd: Date { anchor ?? min(today, cal.date(byAdding: .day, value: 3, to: shown) ?? shown) }
+
+    private func setDay(_ d: Date) {
+        let d = min(max(cal.startOfDay(for: d), first), today)
+        day = cal.isDate(d, inSameDayAs: today) ? nil : d
+        if d > weekEnd || d <= (cal.date(byAdding: .day, value: -7, to: weekEnd) ?? d) {
+            anchor = min(today, cal.date(byAdding: .day, value: 3, to: d) ?? d)
+        }
+    }
+
+    private func moveWeek(_ by: Int) {
+        let end = min(today, cal.date(byAdding: .day, value: 7 * by, to: weekEnd) ?? weekEnd)
+        let lowest = cal.date(byAdding: .day, value: 6, to: first) ?? first
+        let newEnd = max(end, min(lowest, today))
+        setDay(cal.date(byAdding: .day, value: 7 * by, to: shown) ?? shown)
+        anchor = newEnd
+    }
+
+    var body: some View {
+        let days = (0..<7).reversed().compactMap { cal.date(byAdding: .day, value: -$0, to: weekEnd) }
+        let isToday = cal.isDate(shown, inSameDayAs: today)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Show the offer decisions on").ov(13).foregroundStyle(Ov.text2)
+            HStack(spacing: 4) {
+                StripArrow(symbol: "chevron.left", label: "Earlier week", enabled: (days.first ?? first) > first) { moveWeek(-1) }
+                ForEach(days, id: \.self) { d in
+                    DayCell(date: d, calendar: cal, on: cal.isDate(d, inSameDayAs: shown), isToday: cal.isDate(d, inSameDayAs: today),
+                            enabled: d >= first && d <= today) { setDay(d) }
+                }
+                StripArrow(symbol: "chevron.right", label: "Later week", enabled: weekEnd < today) { moveWeek(1) }
+            }
+            .padding(5)
+            .frame(height: 58)
+            .ovBox()
+            DatePicker("", selection: Binding(get: { shown }, set: { setDay($0) }), in: first...today, displayedComponents: .date)
+                .datePickerStyle(.graphical).labelsHidden()
+                .frame(maxWidth: .infinity)
+            HStack {
+                Button("Back to Today") { setDay(today) }.disabled(isToday)
+                Spacer()
+                Button("Done", action: close).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 420)
+    }
+}
+
 private struct FlowPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
     let ws: Workspace
-    @State private var day: Date?
-    /// The last day of the week the strip shows.
-    @State private var anchor: Date?
+    @Binding var day: Date?
     @State private var hover: Int?
-    @State private var choosing = false
-    @State private var picked = Date()
 
     private var cal: Calendar { ws.clock.calendar }
-    private var today: Date { cal.startOfDay(for: ws.asOf) }
-    private var first: Date {
-        let starts = ws.snapshot.programs.compactMap { $0.daily?.first.map { cal.startOfDay(for: ws.clock.at($0.d)) } }
-        return min(starts.min() ?? today, today)
-    }
+    private var today: Date { ws.decisionToday }
     private var shown: Date { day ?? today }
-    private var weekEnd: Date { anchor ?? today }
 
     /// Today: where the decisions stand now. An earlier day: who Ignitris decided for in each program, and the
     /// people kept on the usual offer at random, so there is something to measure against.
@@ -418,46 +552,43 @@ private struct FlowPanel: View {
         let (list, accent) = rows(shown)
         let total = list.reduce(0) { $0 + $1.count }
         let hot = hover ?? accent
-        VStack(alignment: .leading, spacing: 12) {
+        let s = min(scale, 1.25)
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Text("Decision flow").ov(19, .regular, tracking: -0.3).foregroundStyle(Ov.text)
                 Spacer(minLength: 8)
-                Text(Format.weekdayLong(shown) + (isToday ? " · Today" : "")).ov(13.5).foregroundStyle(Ov.text2).lineLimit(1)
-                if !isToday {
-                    ChipButton(title: "Back to today") { setDay(today) }
+                if isToday {
+                    Text("Today").ov(13.5).foregroundStyle(Ov.text2)
+                } else {
+                    Text(Format.weekdayLong(shown)).ov(13.5).foregroundStyle(Ov.text2).lineLimit(1)
+                    ChipButton(title: "Back to today") { day = nil }
                 }
             }
-            .padding(.leading, 10).padding(.trailing, 4)
-            .frame(minHeight: 38)
+            .frame(minHeight: 32 * min(scale, 1.2))
 
-            week
+            HStack(alignment: .firstTextBaseline, spacing: 13) {
+                Text("\(total)").ov(55, .regular, tracking: -1.9).foregroundStyle(Ov.text)
+                    .contentTransition(.numericText(value: Double(total)))
+                Text("offer decisions").ov(16).foregroundStyle(Ov.text2).fixedSize()
+            }
+            .padding(.top, 10)
 
             HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("\(total)").ov(46, .regular, tracking: -0.9).foregroundStyle(Ov.text)
-                        .contentTransition(.numericText(value: Double(total)))
-                    Text("offer\ndecisions").ov(13.5).foregroundStyle(Ov.text2).fixedSize()
-                }
-                .padding(.leading, 18)
-                .frame(width: 112 * min(scale, 1.25), alignment: .leading)
                 FlowRibbons(counts: list.map(\.count), hot: hot)
-                    .frame(minWidth: 70)
+                    .frame(minWidth: 80)
                 VStack(spacing: 0) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, r in
                         Button { open(r, isToday: isToday) } label: {
-                            HStack(spacing: 10) {
-                                Circle().fill(i == hot ? Ov.accent : Color(hex: 0xAAAEB6)).frame(width: 7, height: 7)
+                            HStack(spacing: 11) {
+                                Circle().fill(i == hot ? Ov.accent : Color(hex: 0xAAAEB6)).frame(width: 6, height: 6)
                                 Text(r.title).ov(14.5).foregroundStyle(i == hot ? Ov.text : Ov.text2).lineLimit(1).fixedSize()
-                                Spacer(minLength: 10)
+                                Spacer(minLength: 14)
                                 Text("\(r.count)").ov(17, .regular, tracking: -0.15).foregroundStyle(i == hot ? Ov.accent : Ov.text)
                                     .contentTransition(.numericText(value: Double(r.count)))
                             }
-                            .padding(.leading, 8).padding(.trailing, 12)
+                            .padding(.leading, 9).padding(.trailing, 2)
                             .frame(maxHeight: .infinity)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(hover == i ? 0.05 : 0)))
-                            .overlay(alignment: .top) {
-                                if i > 0 { Rectangle().fill(.white.opacity(0.07)).frame(height: 1).padding(.leading, 8).padding(.trailing, 12) }
-                            }
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hover == i ? 0.05 : 0)).padding(.vertical, 3))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -465,20 +596,22 @@ private struct FlowPanel: View {
                         .help(isToday ? "Open \(r.title.lowercased()) in Approvals" : "Open Programs")
                     }
                 }
-                .frame(minWidth: 226 * min(scale, 1.3))
+                .frame(minWidth: 200 * min(scale, 1.3))
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.trailing, 6)
             }
-            .frame(minHeight: 184 * min(scale, 1.25), maxHeight: .infinity)
-            .ovBox()
+            .frame(minHeight: 150 * s, maxHeight: .infinity)
+            .background { DotField().padding(.horizontal, -8) }
+            .padding(.top, 6)
             .animation(.easeOut(duration: 0.18), value: hover)
 
+            Rectangle().fill(Ov.rule).frame(height: 1).padding(.top, 10)
+
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(isToday ? "Next send" : "Sent at").ov(12.5).foregroundStyle(Ov.text3)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(isToday ? "Next send" : "Sent at").ov(13).foregroundStyle(Ov.text3)
                     HStack(spacing: 8) {
                         Image(systemName: "clock").font(.system(size: 14 * scale, weight: .light)).foregroundStyle(Ov.text2)
-                        Text(Format.sendTime).ov(15, .regular).foregroundStyle(Ov.text)
+                        Text(Format.sendTime).ov(15.5, .regular).foregroundStyle(Ov.text)
                     }
                 }
                 Spacer(minLength: 8)
@@ -496,12 +629,11 @@ private struct FlowPanel: View {
                     .buttonStyle(OvButtonStyle(primary: false))
                 }
             }
-            .padding(.leading, 18).padding(.trailing, 11).padding(.vertical, 11)
-            .ovBox()
+            .padding(.top, 14)
         }
-        .padding(16)
+        .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
         .frame(maxHeight: .infinity, alignment: .top)
-        .ovPanel([Color(hex: 0x202226), Color(hex: 0x191C23), Color(hex: 0x18202D)])
+        .ovPanel([Color(hex: 0x202226), Color(hex: 0x1B1D22), Color(hex: 0x1A1E26)])
     }
 
     private func open(_ r: FlowRow, isToday: Bool) {
@@ -511,58 +643,27 @@ private struct FlowPanel: View {
         }
         model.go(.approvals, approvals: s)
     }
+}
 
-    private func setDay(_ d: Date) {
-        let d = min(max(cal.startOfDay(for: d), first), today)
-        hover = nil
-        // The day changes at once: rows that slide over each other read as a glitch.
-        day = d
-        if d > weekEnd || d <= (cal.date(byAdding: .day, value: -7, to: weekEnd) ?? d) {
-            anchor = min(today, cal.date(byAdding: .day, value: 3, to: d) ?? d)
-        }
-    }
-
-    private func moveWeek(_ by: Int) {
-        let end = min(today, cal.date(byAdding: .day, value: 7 * by, to: weekEnd) ?? weekEnd)
-        let lowest = cal.date(byAdding: .day, value: 6, to: first) ?? first
-        let newEnd = max(end, min(lowest, today))
-        anchor = newEnd
-        setDay(cal.date(byAdding: .day, value: 7 * by, to: shown) ?? shown)
-        anchor = newEnd
-    }
-
-    /// The days of the week shown, a week at a time, with the calendar for any other day.
-    private var week: some View {
-        let days = (0..<7).reversed().compactMap { cal.date(byAdding: .day, value: -$0, to: weekEnd) }
-        let canBack = (days.first ?? first) > first
-        let canForward = weekEnd < today
-        return HStack(spacing: 4) {
-            StripArrow(symbol: "chevron.left", label: "Earlier week", enabled: canBack) { moveWeek(-1) }
-            ForEach(days, id: \.self) { d in
-                DayCell(date: d, calendar: cal, on: cal.isDate(d, inSameDayAs: shown), isToday: cal.isDate(d, inSameDayAs: today),
-                        enabled: d >= first && d <= today) { setDay(d) }
-            }
-            StripArrow(symbol: "chevron.right", label: "Later week", enabled: canForward) { moveWeek(1) }
-            Rectangle().fill(.white.opacity(0.08)).frame(width: 1).padding(.vertical, 8)
-            StripArrow(symbol: "calendar", label: "Pick a date", enabled: true) { picked = shown; choosing = true }
-                .frame(width: 40)
-                .popover(isPresented: $choosing, arrowEdge: .bottom) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Show the decisions on").font(.system(size: 13, weight: .medium))
-                        DatePicker("", selection: $picked, in: first...today, displayedComponents: .date)
-                            .datePickerStyle(.graphical).labelsHidden()
-                        HStack {
-                            Spacer()
-                            Button("Cancel") { choosing = false }
-                            Button("Show This Day") { choosing = false; setDay(picked) }.keyboardShortcut(.defaultAction)
-                        }
-                    }
-                    .padding(16)
+/// A faint field of dots behind the flow, fading out at its edges.
+private struct DotField: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let pitch: CGFloat = 11
+            var dots = Path()
+            var y = pitch / 2
+            while y < size.height {
+                var x = pitch / 2
+                while x < size.width {
+                    dots.addEllipse(in: CGRect(x: x - 0.6, y: y - 0.6, width: 1.2, height: 1.2))
+                    x += pitch
                 }
+                y += pitch
+            }
+            ctx.fill(dots, with: .color(.white.opacity(0.075)))
         }
-        .padding(6)
-        .frame(height: 60 * min(scale, 1.25))
-        .ovBox()
+        .mask(RadialGradient(colors: [.white, .white.opacity(0)], center: .center, startRadius: 40, endRadius: 330))
+        .accessibilityHidden(true)
     }
 }
 
@@ -690,7 +791,7 @@ private struct ChipButton: View {
     }
 }
 
-/// Buttons in the new look. The primary one is the logo's blue; every other is a charcoal control.
+/// Buttons in the new look. The primary one is off-white with dark words; every other is a charcoal control.
 struct OvButtonStyle: ButtonStyle {
     var primary: Bool
     func makeBody(configuration: Configuration) -> some View { OvButton(primary: primary, configuration: configuration) }
@@ -700,6 +801,7 @@ private struct OvButton: View {
     let primary: Bool
     let configuration: ButtonStyleConfiguration
     @Environment(\.textScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hover = false
 
     var body: some View {
@@ -708,20 +810,20 @@ private struct OvButton: View {
         }
         .labelStyle(TrailingIconLabel(hover: hover))
         .ov(14.5, .medium)
-        .foregroundStyle(primary ? .white : Ov.soft)
-        .padding(.leading, 17).padding(.trailing, 14)
-        .frame(height: 42 * min(scale, 1.2))
+        .foregroundStyle(primary ? Theme.ink : Ov.soft)
+        .padding(.leading, 18).padding(.trailing, 16)
+        .frame(height: 44 * min(scale, 1.2))
         .background {
             if primary {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Color(hex: 0x3A86FD) : Ov.blue)
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center)))
-                    .shadow(color: Ov.blue.opacity(0.25), radius: 9, y: 6)
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Color(hex: 0xF4F7FB) : Color(hex: 0xEAF0F8))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(hex: 0xF4F8FF)))
             }
         }
         .modifier(QuietEdge(on: !primary, hover: hover))
-        .offset(y: configuration.isPressed ? 1 : 0)
         .contentShape(Rectangle())
+        // Held down, the button gives a little, to 96%, as every button does (see ConsoleButton).
+        .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
         .onHover { hover = $0 }
         .animation(.easeOut(duration: 0.15), value: hover)
         .fixedSize()
@@ -807,12 +909,13 @@ private struct ProgramRow: View {
         Button { model.go(.programs, program: prog.id) } label: {
             ProgramRowLayout(
                 icon: {
+                    // The same icon box as the browser workspace (demo/dashboard.css .program-glyph and .i).
                     ProgramGlyph(id: prog.id)
-                        .frame(width: 21 * min(scale, 1.2), height: 21 * min(scale, 1.2))
-                        .foregroundStyle(Color(hex: 0xCCD1DC))
-                        .frame(width: 35 * min(scale, 1.2), height: 35 * min(scale, 1.2))
-                        .background(Color(hex: 0x25282D), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(hex: 0x42464D)))
+                        .frame(width: 19 * min(scale, 1.2), height: 19 * min(scale, 1.2))
+                        .foregroundStyle(Color(hex: 0xF2F3F5))
+                        .frame(width: 34 * min(scale, 1.2), height: 34 * min(scale, 1.2))
+                        .background(Color.white.opacity(0.012), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color(hex: 0x424650)))
                 },
                 name: Text(prog.name).foregroundStyle(Ov.text),
                 audience: Text(prog.who).foregroundStyle(Ov.text2),
@@ -859,20 +962,20 @@ private struct ProgramRowLayout<Icon: View>: View {
                 .padding(.leading, 23)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            (header ? audience : audience.font(.system(size: 15 * scale)))
+            (header ? audience : audience.font(.ig(15 * scale)))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 12)
             HStack(spacing: 11) {
                 if !header { Circle().fill(stageColor).frame(width: 6.4, height: 6.4) }
-                (header ? stage : stage.font(.system(size: 14 * scale)))
+                (header ? stage : stage.font(.ig(14 * scale)))
             }
             .frame(width: 150 * s, alignment: .leading)
             if header {
                 gain.frame(width: 230 * s, alignment: .trailing).padding(.trailing, 40)
             } else {
                 gain.ov(18, .regular, tracking: -0.35).frame(width: 110 * s, alignment: .trailing)
-                unit.font(.system(size: 13 * scale)).frame(width: 120 * s, alignment: .leading).padding(.leading, 11)
+                unit.font(.ig(13 * scale)).frame(width: 120 * s, alignment: .leading).padding(.leading, 11)
             }
             Image(systemName: "chevron.right").font(.system(size: 13, weight: .regular))
                 .foregroundStyle(hover ? Ov.text : Color(hex: 0x8E9299))
@@ -904,8 +1007,8 @@ private struct PinGlyph: View {
     }
 }
 
-/// The three programs as one set of drawings. The ring is the club and the gap is its door: intro offers come in,
-/// cancel saves turn back at the door, win-backs come back from outside.
+/// The three programs as one set of drawings, on a 24-point grid, the same paths as the approved Overview:
+/// intro offers a rising line, cancel saves a pulse, win-backs an arrow that comes back round.
 struct ProgramGlyph: View {
     let id: String
 
@@ -914,36 +1017,30 @@ struct ProgramGlyph: View {
             let k = min(size.width, size.height) / 24
             func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
             var path = Path()
-            /// An arc drawn clockwise on screen from `a0` to `a1` degrees.
-            func arc(_ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat, _ a0: CGFloat, _ a1: CGFloat, start: Bool) {
-                let steps = 48
-                for i in 0...steps {
-                    let a = (a0 + (a1 - a0) * CGFloat(i) / CGFloat(steps)) * .pi / 180
-                    let q = p(cx + r * cos(a), cy + r * sin(a))
-                    if i == 0 && start { path.move(to: q) } else { path.addLine(to: q) }
-                }
+            func line(_ pts: [(CGFloat, CGFloat)]) {
+                guard let first = pts.first else { return }
+                path.move(to: p(first.0, first.1))
+                for q in pts.dropFirst() { path.addLine(to: p(q.0, q.1)) }
             }
             switch id {
             case "intro":
-                arc(14, 12, 7, 210, 510, start: true)
-                path.move(to: p(2.5, 12)); path.addLine(to: p(12.5, 12))
-                path.move(to: p(9.5, 9)); path.addLine(to: p(12.5, 12)); path.addLine(to: p(9.5, 15))
+                // M4 18l6-6 3 3 7-9  M14 6h6v6
+                line([(4, 18), (10, 12), (13, 15), (20, 6)])
+                line([(14, 6), (20, 6), (20, 12)])
             case "saves":
-                arc(10, 12, 7, 30, 330, start: true)
-                path.move(to: p(6.5, 14)); path.addLine(to: p(14.5, 14))
-                arc(14.5, 12, 2, 90, -90, start: false)
-                path.addLine(to: p(7.5, 10))
-                path.move(to: p(9.5, 8)); path.addLine(to: p(7.5, 10)); path.addLine(to: p(9.5, 12))
+                // M4 11h5l2-6 3 13 2-7h4
+                line([(4, 11), (9, 11), (11, 5), (14, 18), (16, 11), (20, 11)])
             case "winback":
-                arc(8.5, 12, 6, 41.8, 318.2, start: true)
-                path.move(to: p(6.5, 10)); path.addLine(to: p(18.5, 10))
-                arc(18.5, 12, 2, -90, 90, start: false)
-                path.addLine(to: p(8.5, 14))
-                path.move(to: p(10.5, 12)); path.addLine(to: p(8.5, 14)); path.addLine(to: p(10.5, 16))
+                // M19 7h-9a6 6 0 0 0 0 12h7  M15 3l4 4-4 4
+                line([(19, 7), (10, 7)])
+                // a6 6 0 0 0 0 12: the left half of a circle of radius 6 about (10, 13), drawn from the top down.
+                path.addArc(center: p(10, 13), radius: 6 * k, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: true)
+                path.addLine(to: p(17, 19))
+                line([(15, 3), (19, 7), (15, 11)])
             default:
                 path.addRoundedRect(in: CGRect(origin: p(4, 4), size: CGSize(width: 16 * k, height: 16 * k)), cornerSize: CGSize(width: 3 * k, height: 3 * k))
             }
-            ctx.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: 1.5 * k, lineCap: .round, lineJoin: .round))
+            ctx.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round, lineJoin: .round))
         }
         .accessibilityHidden(true)
     }

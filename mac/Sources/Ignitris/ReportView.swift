@@ -190,23 +190,25 @@ struct ReportView: View {
     private func exportButton(wide: Bool) -> some View {
         Button { Exporter.saveReportPDF(model) } label: {
             HStack(spacing: 7) {
-                Image(systemName: "arrow.down.doc").font(.system(size: 12 * scale, weight: .semibold))
+                Image(systemName: "arrow.down.doc").font(.system(size: 12 * scale, weight: .medium))
                 Text("Export PDF…")
             }
             .frame(maxWidth: wide ? .infinity : nil)
         }
         .buttonStyle(.primaryAction)
+        .buttonIcon(.leading)
         .help("Save the report as a PDF (⌘E)")
     }
 
     private func printButton(wide: Bool) -> some View {
         Button { Exporter.printReport(model) } label: {
             HStack(spacing: 7) {
-                Image(systemName: "printer").font(.system(size: 12 * scale, weight: .semibold))
+                Image(systemName: "printer").font(.system(size: 12 * scale, weight: .medium))
                 Text("Print…")
             }
             .frame(maxWidth: wide ? .infinity : nil)
         }
+        .buttonIcon(.leading)
         .help("Print the report (⌘P)")
     }
 
@@ -267,8 +269,8 @@ struct ReportView: View {
 private struct TileDetail: View {
     let text: String
     var body: some View {
-        Text(text.keepAmountsTogether).textStyle(.small).fontWeight(.medium)
-            .foregroundStyle(Theme.ink.opacity(0.74))
+        Text(text.keepAmountsTogether).textStyle(.small)
+            .foregroundStyle(Theme.muted)
             .lineLimit(2, reservesSpace: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 3)
@@ -418,9 +420,10 @@ private struct ZoomControl: View {
             guard let target else { return }
             pick = abs(target - fit) < 0.004 ? nil : target
         } label: {
-            Image(systemName: icon).font(.system(size: 11 * scale, weight: .semibold))
+            Image(systemName: icon).font(.system(size: 11 * scale, weight: .medium))
                 .foregroundStyle(target == nil ? Theme.faint.opacity(0.5) : Theme.text)
-                .frame(width: 26 * scale).frame(maxHeight: .infinity)
+                // At least 40 wide, so the step is an easy click and not a 26-point sliver.
+                .frame(width: max(40, 26 * scale)).frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -662,7 +665,7 @@ private struct GlanceStrip<Tiles: View>: View {
     }
 }
 
-/// A colour tile for a strip: the same ink on colour as the kit's `StatTile`, a third of the height.
+/// A short tile for a strip: the kit's `StatTile` at a third of the height.
 private struct CompactTile: View {
     let label: String
     let value: String
@@ -672,27 +675,22 @@ private struct CompactTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(label).textStyle(.eyebrow).textCase(.uppercase).foregroundStyle(Theme.ink.opacity(0.78))
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                StatusDot(color: tone, size: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                Text(label).textStyle(.eyebrow).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             // The tile numeral at seven tenths of its size.
-            Numeral(value, style: .tile, tone: Theme.ink)
+            Numeral(value, style: .tile, tone: Theme.text)
                 .environment(\.textScale, scale * 0.7)
                 .padding(.top, 3)
             Spacer(minLength: 2)
-            Text(detail.keepAmountsTogether).textStyle(.small).fontWeight(.medium).foregroundStyle(Theme.ink.opacity(0.74))
+            Text(detail.keepAmountsTogether).textStyle(.small).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background {
-            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(tone)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0)], startPoint: .topLeading, endPoint: .center))
-                }
-                .shadow(color: tone.opacity(0.16), radius: 14, y: 6)
-        }
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 0.75))
+        .panel(radius: 13)
         .accessibilityElement(children: .combine)
     }
 }
@@ -762,7 +760,7 @@ private struct GroupPair: View {
                 ctx.stroke(post, with: .color(.white.opacity(0.85)), lineWidth: 1)
                 if let gap, yLow - yHigh >= 18 * scale {
                     // Beside the post, in the clear air above the dashed line.
-                    let words = ctx.resolve(Text(gap).font(.system(size: 12.5 * scale, weight: .semibold)).foregroundColor(Theme.text))
+                    let words = ctx.resolve(Text(gap).font(.ig(12.5 * scale, .medium)).foregroundColor(Theme.text))
                     let room = abs(low.x - toLow * reach - xPost) - 10
                     if words.measure(in: size).width <= room + reach * 0.9 {
                         ctx.draw(words, at: CGPoint(x: xPost + toLow * 7, y: (yHigh + yLow) / 2), anchor: toLow > 0 ? .leading : .trailing)
@@ -918,7 +916,7 @@ private extension EnvironmentValues {
 private extension View {
     /// A caption on paper: small wide capitals, like the captions in the app.
     func paperCaption(_ color: Color = Ink.muted, size: CGFloat = 7) -> some View {
-        font(.system(size: size, weight: .semibold).width(.expanded)).tracking(size * 0.07).textCase(.uppercase).foregroundStyle(color)
+        font(.ig(size, .medium)).tracking(size * 0.07).foregroundStyle(color)
     }
 }
 
@@ -953,7 +951,7 @@ private struct PaperNumeral: View {
         var afterPoint = false
         for (i, ch) in chars.enumerated() {
             var run = AttributedString(String(ch))
-            run.font = .system(size: size, weight: weight)
+            run.font = .ig(size, weight)
             run.kern = -size * 0.035
             if ch.isNumber {
                 run.foregroundColor = afterPoint ? dim : tone
@@ -965,7 +963,7 @@ private struct PaperNumeral: View {
             } else {
                 afterPoint = false
                 run.foregroundColor = dim
-                if ch == "%" { run.font = .system(size: size * 0.6, weight: weight == .light ? .regular : weight) }
+                if ch == "%" { run.font = .ig(size * 0.6, weight == .light ? .regular : weight) }
             }
             out += run
         }
@@ -976,18 +974,7 @@ private struct PaperNumeral: View {
 /// The logo for paper: flat colours only, because gradients and soft light don't survive printing to PDF.
 private struct PrintedMark: View {
     let size: CGFloat
-    var body: some View {
-        ZStack {
-            Circle().fill(Color(red: 0.094, green: 0.467, blue: 0.969))
-            HStack(spacing: size * 0.065) {
-                Ellipse().fill(Color.white).frame(width: size * 0.195, height: size * 0.335)
-                Ellipse().fill(Color.white).frame(width: size * 0.195, height: size * 0.335)
-            }
-            .offset(y: -size * 0.015)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
+    var body: some View { MarkArtwork(size: size) }
 }
 
 private struct PageFrame<Content: View>: View {
@@ -1002,7 +989,7 @@ private struct PageFrame<Content: View>: View {
             HStack(alignment: .center) {
                 HStack(spacing: 6) {
                     PrintedMark(size: 13)
-                    Text("Ignitris").font(.system(size: 11, weight: .semibold))
+                    Text("Ignitris").font(.ig(11, .medium))
                 }
                 Spacer()
                 Text("\(ws.meta.workspace) · as of \(Format.dateFull(ws.asOf))").paperCaption()
@@ -1012,7 +999,7 @@ private struct PageFrame<Content: View>: View {
             Spacer(minLength: 0)
             Rectangle().fill(Ink.rule).frame(height: 0.75).padding(.bottom, 8)
             HStack {
-                Text(sample ? "Sample gym: people and businesses are fictional." : ws.meta.workspace).font(.system(size: 7.5)).foregroundStyle(Ink.muted)
+                Text(sample ? "Sample gym: people and businesses are fictional." : ws.meta.workspace).font(.ig(7.5)).foregroundStyle(Ink.muted)
                 Spacer()
                 Text("Page \(number) of \(ReportPages.count)").paperCaption()
             }
@@ -1035,7 +1022,7 @@ private struct PaperMetric: View {
             PaperNumeral(value: value, size: 21)
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(detail, id: \.self) { line in
-                    Text(line.keepAmountsTogether).font(.system(size: 7.8)).foregroundStyle(Ink.muted)
+                    Text(line.keepAmountsTogether).font(.ig(7.8)).foregroundStyle(Ink.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1055,7 +1042,7 @@ private struct ReportPageOne: View {
                 let proven = ws.clearSince(intro)
                 let series = ws.series(intro)
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Results report").paperCaption(Ink.text, size: 7.6)
+                    Text(sample ? "Sample results report" : "Results report").paperCaption(Ink.text, size: 7.6)
                     Spacer()
                     if let proven {
                         HStack(spacing: 5) {
@@ -1066,13 +1053,13 @@ private struct ReportPageOne: View {
                         Text("Not proven yet").paperCaption(Ink.muted, size: 7.6)
                     }
                 }
-                Text("\(intro.name) added").font(.system(size: 17, weight: .semibold)).padding(.top, 12)
+                Text("Estimated gain from \(intro.name.lowercased())").font(.ig(17, .medium)).padding(.top, 12)
                 HStack(alignment: .firstTextBaseline, spacing: 9) {
                     PaperNumeral(value: Format.usdSigned(e.total), size: 50)
-                    Text("over today’s offer").font(.system(size: 17, weight: .semibold))
+                    Text("over today’s offer").font(.ig(17, .medium))
                 }
                 .padding(.top, -3)
-                Text(summary(intro, e, proven).keepAmountsTogether).font(.system(size: 9.6)).lineSpacing(3.2)
+                Text(summary(intro, e, proven).keepAmountsTogether).font(.ig(9.6)).lineSpacing(3.2)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
 
                 metrics(intro, e).padding(.top, 15)
@@ -1093,8 +1080,8 @@ private struct ReportPageOne: View {
                 Text("Given per \(intro.successNoun), group by group").paperCaption(Ink.text).padding(.top, 15)
                 PaperGroups(prog: intro, e: e).padding(.top, 5)
             } else {
-                Text("Results report").paperCaption(Ink.text, size: 7.6)
-                Text("No results to report yet").font(.system(size: 17, weight: .semibold)).padding(.top, 12)
+                Text(sample ? "Sample results report" : "Results report").paperCaption(Ink.text, size: 7.6)
+                Text("No results to report yet").font(.ig(17, .medium)).padding(.top, 12)
             }
             Text("All programs").paperCaption(Ink.text).padding(.top, 15).padding(.bottom, 2)
             VStack(spacing: 0) {
@@ -1148,7 +1135,7 @@ private struct ReportPageOne: View {
     private func key<Mark: View>(@ViewBuilder _ mark: () -> Mark, text: () -> String) -> some View {
         HStack(spacing: 4) {
             mark()
-            Text(text()).font(.system(size: 7.5)).foregroundStyle(Ink.muted)
+            Text(text()).font(.ig(7.5)).foregroundStyle(Ink.muted)
         }
     }
 
@@ -1175,7 +1162,7 @@ private struct ReportPageOne: View {
                     }
                 }
             }
-            .font(.system(size: 9.2)).monospacedDigit()
+            .font(.ig(9.2)).monospacedDigit()
             .padding(.vertical, head ? 5 : 5.5)
             Rectangle().fill(head ? Ink.text.opacity(0.55) : Ink.rule).frame(height: 0.75)
         }
@@ -1242,20 +1229,20 @@ private struct PaperChart: View {
                             .overlay(Circle().strokeBorder(Ink.text, lineWidth: 1.2))
                     }
                     .annotation(position: .top, alignment: .trailing, spacing: 3) {
-                        Text(Format.usdSigned(last.estimate.diff, 2)).font(.system(size: 7.5, weight: .semibold)).foregroundStyle(Ink.text).fixedSize()
+                        Text(Format.usdSigned(last.estimate.diff, 2)).font(.ig(7.5, .medium)).foregroundStyle(Ink.text).fixedSize()
                     }
             }
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { v in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Ink.rule)
-                AxisValueLabel { if let d = v.as(Double.self) { Text(Format.usdSigned(d)).font(.system(size: 7.2)).foregroundStyle(Ink.muted) } }
+                AxisValueLabel { if let d = v.as(Double.self) { Text(Format.usdSigned(d)).font(.ig(7.2)).foregroundStyle(Ink.muted) } }
             }
         }
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 6)) { v in
                 AxisTick(length: 3, stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Ink.faint)
-                AxisValueLabel { if let d = v.as(Date.self) { Text(Format.day(d)).font(.system(size: 7.2)).foregroundStyle(Ink.muted) } }
+                AxisValueLabel { if let d = v.as(Date.self) { Text(Format.day(d)).font(.ig(7.2)).foregroundStyle(Ink.muted) } }
             }
         }
         .chartXScale(range: .plotDimension(startPadding: 2, endPadding: 10))
@@ -1354,7 +1341,7 @@ private struct PaperGroups: View {
             .frame(height: height, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             Text("With Ignitris \(Format.pct(e.ignitris.rate)) of \(prog.people) \(prog.successVerb), against \(Format.pct(e.control.rate)) on today’s offer\(gap.withinNoise ? ": too close to call" : " (\(Format.pts(gap.diff)))").")
-                .font(.system(size: 8.6)).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+                .font(.ig(8.6)).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
@@ -1400,8 +1387,8 @@ private struct PaperGroups: View {
                 Text("\(name) · \(Format.int(count)) \(prog.people)").paperCaption(strong ? Ink.text : Ink.muted)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     PaperNumeral(value: Format.usd(amount, 2), size: 19)
-                    Text("given for each \(prog.successNoun)").font(.system(size: 8.6)).foregroundStyle(Ink.muted)
-                    if let extra { Text(extra).font(.system(size: 8.6, weight: .semibold)).foregroundStyle(Ink.text) }
+                    Text("given for each \(prog.successNoun)").font(.ig(8.6)).foregroundStyle(Ink.muted)
+                    if let extra { Text(extra).font(.ig(8.6, .medium)).foregroundStyle(Ink.text) }
                 }
             }
         }
@@ -1421,8 +1408,8 @@ private struct ReportPageTwo: View {
         let e = intro.flatMap { ws.estimate($0) }
         PageFrame(ws: ws, number: 2, sample: sample) {
             Text("How it is measured").paperCaption(Ink.text, size: 7.6)
-            Text("A fair comparison, every day").font(.system(size: 17, weight: .semibold)).padding(.top, 12)
-            para("Every \(intro?.person ?? "person") is placed at random, the moment they arrive, either in the group Ignitris decides for or in a comparison group that stays on today’s offer. Because the split is random, the two groups are alike in every way except the offer, so the difference between them is what Ignitris added.")
+            Text("A fair comparison, every day").font(.ig(17, .medium)).padding(.top, 12)
+            para("Each \(intro?.person ?? "person") is assigned at random to Ignitris or to the existing offer rule. We compare the average net value per person after the outcome window closes. The difference estimates what Ignitris added.")
                 .padding(.top, 6)
             if let intro, let e {
                 PaperSplit(prog: intro, e: e).padding(.bottom, 16)
@@ -1432,7 +1419,7 @@ private struct ReportPageTwo: View {
                 VStack(alignment: .leading, spacing: 0) {
                     heading("What counts")
                     para("Each \(intro?.person ?? "person") counts as the value of a \(intro?.successNoun ?? "success") minus the cost of their offer, or as nothing if they did not become one. Only people whose deadline has passed are counted, so nothing still in play moves the result.")
-                    para("The likely range is where the true gain falls 19 times out of 20. A result is proven once the whole range is above zero.")
+                    para("The 95% interval is the estimated gain plus or minus 1.96 standard errors at this reporting date. Ignitris labels a result proven when the lower bound is above zero.")
                     if let intro, let e {
                         heading("The fee")
                         para("Ignitris charges \(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely range, and nothing while the range includes zero. For \(intro.name.lowercased()): \(Format.pct(ws.meta.feeShare, 0)) of the low end (\(Format.usdSigned(e.lo, 2)) a \(intro.person), to the nearest cent) for \(Format.int(e.nt)) \(intro.people) comes to \(Format.usd(e.fee(share: ws.meta.feeShare))).")
@@ -1485,9 +1472,9 @@ private struct ReportPageTwo: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(log, id: \.id) { entry in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(Format.dayYear(entry.at)).font(.system(size: 8.2)).monospacedDigit().foregroundStyle(Ink.muted).frame(width: 62, alignment: .leading)
+                    Text(Format.dayYear(entry.at)).font(.ig(8.2)).monospacedDigit().foregroundStyle(Ink.muted).frame(width: 62, alignment: .leading)
                     Text("\(Text(entry.what.inTodaysWords.keepAmountsTogether))  \(Text(entry.who).foregroundStyle(Ink.muted))")
-                        .font(.system(size: 8.8)).fixedSize(horizontal: false, vertical: true)
+                        .font(.ig(8.8)).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.vertical, 3.4)
@@ -1495,7 +1482,7 @@ private struct ReportPageTwo: View {
             }
             if all > log.count {
                 Text("The newest \(Format.plural(log.count, "change", "changes")) of \(Format.int(Double(all))). The rest are in the app, under each program.")
-                    .font(.system(size: 7.8)).foregroundStyle(Ink.muted).padding(.top, 4)
+                    .font(.ig(7.8)).foregroundStyle(Ink.muted).padding(.top, 4)
             }
         }
     }
@@ -1514,7 +1501,7 @@ private struct ReportPageTwo: View {
     private func seal(_ name: String, _ code: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(name).paperCaption(Ink.muted, size: 6.4).fixedSize().frame(width: 132, alignment: .leading)
-            Text(code).font(.system(size: 6.6, design: .monospaced)).foregroundStyle(Ink.muted).lineLimit(1)
+            Text(code).font(.ig(6.6, mono: true)).foregroundStyle(Ink.muted).lineLimit(1)
         }
     }
 
@@ -1534,12 +1521,12 @@ private struct ReportPageTwo: View {
                     Text(Format.usd(r.avgOffer, 2)).frame(maxWidth: .infinity, alignment: .trailing)
                     Text(Format.pct(r.rate)).frame(width: 88, alignment: .trailing)
                 }
-                .font(.system(size: 8.8)).monospacedDigit()
+                .font(.ig(8.8)).monospacedDigit()
                 .padding(.vertical, 3.6)
                 Rectangle().fill(Ink.rule).frame(height: 0.75)
             }
             if let spread = spread(rows) {
-                Text(spread.keepAmountsTogether).font(.system(size: 7.8)).foregroundStyle(Ink.muted)
+                Text(spread.keepAmountsTogether).font(.ig(7.8)).foregroundStyle(Ink.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 5)
@@ -1561,7 +1548,7 @@ private struct ReportPageTwo: View {
         Text(s).paperCaption(Ink.text).padding(.bottom, 5)
     }
     private func para(_ s: String) -> some View {
-        Text(s.keepAmountsTogether).font(.system(size: 9.4)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
+        Text(s.keepAmountsTogether).font(.ig(9.4)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
     }
 }
 
@@ -1592,7 +1579,7 @@ private struct PaperSplit: View {
                 }
             }
             .frame(height: 11)
-            Text("\(Format.int(e.nt + e.nc)) \(prog.people) counted so far, each placed at random").font(.system(size: 7.8)).foregroundStyle(Ink.muted)
+            Text("\(Format.int(e.nt + e.nc)) \(prog.people) counted so far, each placed at random").font(.ig(7.8)).foregroundStyle(Ink.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -1602,7 +1589,7 @@ private struct PaperSplit: View {
             Text(name).paperCaption(leading ? Ink.text : Ink.muted)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 PaperNumeral(value: Format.int(n), size: 19)
-                Text("\(prog.people) · \(Format.pct(share, 0))").font(.system(size: 8.6)).foregroundStyle(Ink.muted)
+                Text("\(prog.people) · \(Format.pct(share, 0))").font(.ig(8.6)).foregroundStyle(Ink.muted)
             }
         }
     }

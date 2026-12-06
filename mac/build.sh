@@ -17,6 +17,11 @@ CONFIG=release
 VERSION="$(cat VERSION)"
 BUILD_NUMBER="$(git -C "$REPO_DIR" rev-list --count HEAD 2>/dev/null || echo 1)"
 APP="build/Ignitris.app"
+# The app is put together, signed and zipped in a temporary folder, then copied into build/. A synced folder
+# (iCloud Drive's Documents, say) can tag a bundle with Finder information, which code signing refuses.
+STAGE_DIR="$(mktemp -d)"
+trap 'rm -rf "$STAGE_DIR"' EXIT
+STAGE="$STAGE_DIR/Ignitris.app"
 
 echo "▸ Checking the numbers and the ledger"
 swift build -c debug --product IgnitrisChecks >/dev/null
@@ -34,21 +39,44 @@ if [[ ! -f Resources/AppIcon.icns ]]; then
 fi
 
 echo "▸ Assembling $APP"
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/Ignitris"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-cp "$REPO_DIR/demo/sample_data.json" "$APP/Contents/Resources/sample_data.json"
-sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Resources/Info.plist > "$APP/Contents/Info.plist"
-plutil -lint "$APP/Contents/Info.plist" >/dev/null
-printf 'APPL????' > "$APP/Contents/PkgInfo"
+mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
+cp "$BIN" "$STAGE/Contents/MacOS/Ignitris"
+cp Resources/AppIcon.icns "$STAGE/Contents/Resources/AppIcon.icns"
+# Geist and Geist Mono, with their licence. Typeface.swift registers them from here for this process only.
+mkdir -p "$STAGE/Contents/Resources/Fonts"
+for f in Geist.ttf GeistMono.ttf OFL.txt; do
+    [[ -f "Resources/Fonts/$f" ]] || { echo "✗ Missing Resources/Fonts/$f"; exit 1; }
+    cp "Resources/Fonts/$f" "$STAGE/Contents/Resources/Fonts/$f"
+done
+# The approved artwork of the mark, shown wherever the mark is still.
+mkdir -p "$STAGE/Contents/Resources/Brand"
+cp Resources/Brand/ignitris-mark.png "$STAGE/Contents/Resources/Brand/ignitris-mark.png"
+cp "$REPO_DIR/demo/sample_data.json" "$STAGE/Contents/Resources/sample_data.json"
+sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Resources/Info.plist > "$STAGE/Contents/Info.plist"
+plutil -lint "$STAGE/Contents/Info.plist" >/dev/null
+printf 'APPL????' > "$STAGE/Contents/PkgInfo"
 
 echo "▸ Signing"
 if [[ -n "${IGNITRIS_SIGN_ID:-}" ]]; then
-    codesign --force --options runtime --timestamp --entitlements Resources/Ignitris.entitlements --sign "$IGNITRIS_SIGN_ID" "$APP"
+    codesign --force --options runtime --timestamp --entitlements Resources/Ignitris.entitlements --sign "$IGNITRIS_SIGN_ID" "$STAGE"
 else
-    codesign --force --options runtime --entitlements Resources/Ignitris.entitlements --sign - "$APP"
+    codesign --force --options runtime --entitlements Resources/Ignitris.entitlements --sign - "$STAGE"
 fi
-codesign --verify --strict --verbose=1 "$APP"
+codesign --verify --strict --verbose=1 "$STAGE"
+
+echo "▸ Zipping"
+ZIP="build/Ignitris-$VERSION.zip"
+ditto -c -k --norsrc --noextattr --keepParent "$STAGE" "$STAGE_DIR/Ignitris.zip"
+LISTING="$(unzip -l "$STAGE_DIR/Ignitris.zip")"
+for f in Fonts/Geist.ttf Fonts/GeistMono.ttf Fonts/OFL.txt Brand/ignitris-mark.png; do
+    [[ "$LISTING" == *"Ignitris.app/Contents/Resources/$f"* ]] || { echo "✗ $f is not in $ZIP"; exit 1; }
+done
+
+echo "▸ Copying into build/"
+mkdir -p build
+rm -rf "$APP" "$ZIP"
+ditto "$STAGE" "$APP"
+cp "$STAGE_DIR/Ignitris.zip" "$ZIP"
 
 echo "✓ $MAC_DIR/$APP"
+echo "✓ $MAC_DIR/$ZIP"

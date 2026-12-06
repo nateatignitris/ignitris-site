@@ -19,7 +19,7 @@ enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .start: "flag.checkered"
         case .members: "person.2"
-        case .setup: "slider.horizontal.3"
+        case .setup: "list.bullet.rectangle"
         }
     }
 }

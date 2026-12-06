@@ -62,16 +62,19 @@ struct DataView: View {
     }
 }
 
-/// The symbol that stands for a source, on its slab and on its tab.
-private func feedSymbol(_ source: Source) -> String {
-    switch source.id {
-    case "membership": "person.2.fill"
+/// The symbol that stands for a source, on its slab and on its tab. Outline at rest; the filled form only marks the
+/// tab that is picked (the door and the globe have no filled form, so they stay as they are).
+private func feedSymbol(_ source: Source, filled: Bool = false) -> String {
+    let base: String = switch source.id {
+    case "membership": "person.2"
     case "checkins": "door.left.hand.open"
-    case "payments": "creditcard.fill"
+    case "payments": "creditcard"
     case "web": "globe"
-    case "messaging": "envelope.fill"
-    default: "externaldrive.fill"
+    case "messaging": "envelope"
+    default: "externaldrive"
     }
+    let hasFill = ["person.2", "creditcard", "envelope", "externaldrive"].contains(base)
+    return filled && hasFill ? base + ".fill" : base
 }
 
 private extension String {
@@ -192,14 +195,18 @@ private struct Outlet: Identifiable {
 /// How wide text will be once drawn, so the drawing can leave it the room it needs.
 private enum Measure {
     static func text(_ s: String, size: CGFloat, weight: NSFont.Weight = .regular, wide: Bool = false, kern: CGFloat = 0) -> CGFloat {
-        let font = wide ? NSFont.systemFont(ofSize: size, weight: weight, width: .expanded)
-                        : NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+        // The plates are set in Geist now (wide capitals are gone); `wide` is kept for the callers.
+        _ = wide
+        let w: CGFloat = weight == .semibold || weight == .bold ? 500 : weight == .medium ? 500 : 400
+        let base = NSFontDescriptor(fontAttributes: [.family: "Geist"])
+        let d = base.addingAttributes([NSFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [0x7767_6874: w]])
+        let font = (Typeface.available ? NSFont(descriptor: d, size: size) : nil) ?? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
         return ceil((s as NSString).size(withAttributes: [.font: font, .kern: kern]).width)
     }
 
     /// A `SlabPlate` with this title and second line.
     static func plate(_ title: String, _ detail: String, scale: CGFloat) -> CGFloat {
-        max(text(title.uppercased(), size: 11 * scale, weight: .semibold, wide: true, kern: 0.55),
+        max(text(title, size: 12.5 * scale, weight: .regular, wide: true, kern: -0.1),
             text(detail, size: 11.5 * scale, weight: .semibold)) + 22
     }
 
@@ -588,7 +595,7 @@ private struct FlowBoard: View {
         let plateIn = sources.map { Measure.plate($0.name.unbroken, lastUpdate($0, ws), scale: scale) }.max() ?? 120
         let plateOut = outs.map { Measure.plate($0.name, $0.when, scale: scale) }.max() ?? 0
         let number = { (s: String) in Measure.text(s, size: 12.5 * scale, weight: .semibold) + 2 }
-        let capital = { (s: String) in Measure.text(s.uppercased(), size: 11 * scale, weight: .semibold, wide: true, kern: 0.55) + 2 }
+        let capital = { (s: String) in Measure.text(s, size: 12.5 * scale, weight: .regular, wide: true, kern: -0.1) + 2 }
         let labelIn = max(sources.compactMap(today).map(number).max() ?? 0, capital("Today"))
         let labelOut = outs.isEmpty ? 0 : max(outs.map { number(Format.int(Double($0.count))) }.max() ?? 0, capital("Offers"))
         // The words beside Ignitris: on one line where there is room, on two in the tall drawing.
@@ -638,11 +645,11 @@ private struct FlowBoard: View {
     }
 
     private func number(_ s: String, bright: Bool) -> Text {
-        Text(s).font(.system(size: 12.5 * scale, weight: .semibold)).monospacedDigit().foregroundColor(bright ? Theme.text : Theme.muted)
+        Text(s).font(.ig(12.5 * scale, .medium)).monospacedDigit().foregroundColor(bright ? Theme.text : Theme.muted)
     }
 
     private func capital(_ s: String) -> Text {
-        Text(s.uppercased()).font(.system(size: 11 * scale, weight: .semibold).width(.expanded)).tracking(0.55).foregroundColor(Theme.muted)
+        Text(s).font(.ig(11 * scale, .medium)).tracking(0.55).foregroundColor(Theme.muted)
     }
 
     private func draw(_ ctx: inout GraphicsContext, _ plan: FlowPlan, outs: [Outlet], back: Int?, time: Double?) {
@@ -821,7 +828,7 @@ private struct SystemTabs: View {
                 let on = s.id == chosen
                 Button { pick(s.id) } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: feedSymbol(s)).font(.system(size: 11.5 * scale, weight: .medium))
+                        Image(systemName: feedSymbol(s, filled: on)).font(.system(size: 11.5 * scale, weight: on ? .medium : .regular))
                             .accessibilityHidden(true)
                         Text(s.name.unbroken).textStyle(on ? .bodyStrong : .body)
                     }
@@ -991,7 +998,7 @@ private struct DailyBars: View {
     }
 
     private func label(_ s: String) -> Text {
-        Text(s).font(.system(size: 11.5 * scale)).monospacedDigit().foregroundColor(Theme.muted)
+        Text(s).font(.ig(11.5 * scale)).monospacedDigit().foregroundColor(Theme.muted)
     }
 
     var body: some View {
@@ -1239,7 +1246,7 @@ private struct Joint: View {
         HStack(spacing: 0) {
             RoundedRectangle(cornerRadius: 1).strokeBorder(.white.opacity(0.6), lineWidth: 1).frame(width: 6, height: 6)
             Rectangle().fill(.white.opacity(0.24)).frame(height: 1)
-            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.6))
+            Image(systemName: "chevron.right").font(.system(size: 10, weight: .regular)).foregroundStyle(.white.opacity(0.6))
                 .padding(.leading, -3)
         }
         .frame(height: 8)
@@ -1455,7 +1462,7 @@ struct TrustCard: View {
             } label: {
                 HStack(spacing: 5) {
                     Text("Backups")
-                    Image(systemName: "arrow.up.right").font(.system(size: 9 * scale, weight: .bold))
+                    Image(systemName: "arrow.up.right").font(.system(size: 10 * scale, weight: .medium))
                 }
             }
             .buttonStyle(.quietAction)

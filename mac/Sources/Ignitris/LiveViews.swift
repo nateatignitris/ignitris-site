@@ -18,7 +18,6 @@ struct LiveMainView: View {
     var body: some View {
         @Bindable var model = model
         ConsoleShell(workspace: ws.meta.workspace,
-                     summary: Format.plural(ws.meta.clubs.count, model.vertical.site, model.vertical.sites),
                      items: LiveScreen.allCases.map { NavItem(id: $0.rawValue, title: $0.title, icon: $0.icon) },
                      selected: model.liveScreen.rawValue,
                      select: { if let s = LiveScreen(rawValue: $0) { model.liveScreen = s } }) {
@@ -39,64 +38,57 @@ struct LiveMainView: View {
     }
 }
 
-/// At the foot of the sidebar on every screen: how far along the gym is, what comes next, and that its data does
-/// not arrive on its own yet. Plain white throughout: the sheen stays with the one lit thing on the page.
+/// In the top bar on every screen: how far along the gym is, and that its daily data does not arrive on its own
+/// yet. Click it to open Getting started. As the window narrows the words go first, then the data note.
 struct LiveFooter: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
     let ws: Workspace
+    @State private var hover = false
 
     var body: some View {
         let steps = LaunchStep.all(ws, model)
         let done = steps.filter { $0.state == .done }.count
         let next = steps.first { $0.state == .next }
-        VStack(alignment: .leading, spacing: 0) {
-            Button { model.liveScreen = .start } label: {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        EyebrowTick(height: 10).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                        Text("Next steps").eyebrow(Theme.text)
-                        Spacer(minLength: 4)
-                        Text("\(done) of \(steps.count)").eyebrow(Theme.muted).fixedSize()
-                    }
-                    LaunchTrack(steps: steps).frame(height: 30)
-                    if let next {
-                        (Text("Next: ").foregroundStyle(Theme.muted) + Text(next.title.lowerFirst).foregroundStyle(Theme.text))
-                            .textStyle(.small)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(13)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+        Button { model.liveScreen = .start } label: {
+            ViewThatFits(in: .horizontal) {
+                row(steps, done: done, data: true, words: true)
+                row(steps, done: done, data: true, words: false)
+                row(steps, done: done, data: false, words: false)
             }
-            .buttonStyle(.plain)
-            .help("Open Getting started")
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Getting started: \(done) of \(steps.count) done." + (next.map { " Next: \($0.title.lowerFirst)." } ?? ""))
-            .accessibilityAddTraits(.isButton)
-            Rectangle().fill(Theme.line).frame(height: 1)
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    StatusDot(color: Theme.caution, size: 6, hollow: true)
-                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 0.5 }
-                    Text("Daily data not connected").eyebrow(Theme.text.opacity(0.85))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: "clock").font(.system(size: 10.5 * scale)).foregroundStyle(Theme.muted)
-                    Text(model.membersStoredAt.map { "Member list brought in \(Format.when($0, now: .now))" } ?? "Set up \(Format.when(ws.asOf, now: .now))")
-                        .textStyle(.small).foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(13)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).frame(height: 38)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hover ? Ov.control : .clear))
+            .contentShape(Rectangle())
         }
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(LinearGradient(colors: [.white.opacity(0.17), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom)))
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help("Open Getting started")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Getting started: \(done) of \(steps.count) done." + (next.map { " Next: \($0.title.lowerFirst)." } ?? "")
+                            + " Daily data not connected.")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func row(_ steps: [LaunchStep], done: Int, data: Bool, words: Bool) -> some View {
+        HStack(spacing: 10) {
+            if data {
+                HStack(spacing: 7) {
+                    StatusDot(color: Theme.caution, size: 6, hollow: true)
+                    Text("Daily data not connected").ov(13).foregroundStyle(Ov.text2).lineLimit(1).fixedSize()
+                }
+                Rectangle().fill(Ov.hair).frame(width: 1, height: 18).padding(.horizontal, 4)
+            }
+            if words { Text("Next steps").ov(13).foregroundStyle(Ov.text2).fixedSize() }
+            HStack(spacing: 3) {
+                ForEach(steps) { step in
+                    Capsule()
+                        .fill(step.state == .done ? Ov.text.opacity(0.85) : .white.opacity(0.1))
+                        .overlay(Capsule().strokeBorder(step.state == .next ? Ov.text.opacity(0.85) : .clear, lineWidth: 1))
+                        .frame(width: 14 * min(scale, 1.3), height: 5)
+                }
+            }
+            Text("\(done) of \(steps.count)").ov(13).foregroundStyle(Ov.text).monospacedDigit().fixedSize()
+        }
     }
 }
 
@@ -212,7 +204,7 @@ private struct LaunchGauge: View {
     var body: some View {
         HStack(spacing: 13) {
             RingGauge(share: Double(done) / Double(max(of, 1)), size: 48 * min(scale, 1.2), line: 4.5, tone: Theme.positive) {
-                Image(systemName: "flag.checkered").font(.system(size: 13 * min(scale, 1.2), weight: .semibold)).foregroundStyle(Theme.muted)
+                Image(systemName: "flag.checkered").font(.system(size: 13 * min(scale, 1.2), weight: .regular)).foregroundStyle(Theme.muted)
             }
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Numeral("\(done)", style: .bigMetric, rigid: true)
@@ -224,32 +216,6 @@ private struct LaunchGauge: View {
         .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(done) of \(of) done")
-    }
-}
-
-/// The steps in the sidebar, very small: four slabs in a row. Done is solid with a green edge, the next has a
-/// bright white edge, and the ones that come later are outlines.
-private struct LaunchTrack: View {
-    let steps: [LaunchStep]
-
-    var body: some View {
-        Canvas { ctx, size in
-            let n = steps.count
-            guard n > 0 else { return }
-            let pitch = min(size.width / CGFloat(n), 50)
-            let side = min(pitch * 0.5, (size.height - 6) / 1.24)
-            let thick = side * 0.24
-            let y = (size.height + thick) / 2
-            func centre(_ i: Int) -> CGPoint { CGPoint(x: pitch * (CGFloat(i) + 0.5), y: y) }
-            var link = Path()
-            for i in 1..<max(n, 1) { link.move(to: centre(i - 1)); link.addLine(to: centre(i)) }
-            ctx.stroke(link, with: .color(.white.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-            for (i, step) in steps.enumerated() {
-                Iso.draw(IsoSlab(center: centre(i), side: side, height: thick, look: step.state == .later ? .wire : .solid,
-                                 edge: step.state == .done ? Theme.positive : step.state == .next ? .white : nil, vents: false), in: &ctx)
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 
@@ -346,7 +312,8 @@ private struct LaunchRow: View {
                 VStack(alignment: .leading, spacing: compact ? 4 : 6) {
                     // Done steps tick themselves off in order, one after the next.
                     let number = HStack(spacing: 8) {
-                        CheckRing(mark: step.state == .done ? .done : next ? .next : .later, size: 17, delay: Double(step.id - 1) * 0.16)
+                        CheckRing(mark: step.state == .done ? .done : next ? .next : .later, size: 17, delay: Double(step.id - 1) * 0.16,
+                                  seenKey: "step-\(step.id)")
                         Text(String(format: "%02d", step.id)).eyebrow(Theme.muted)
                     }
                     let chip = Chip(text: step.state == .done ? "Done" : next ? "Next" : "Later",
@@ -472,7 +439,7 @@ private struct LiveRuleTiles: View {
     }
 }
 
-/// What a new member is worth, as blocks of ink on its tile: one for the joining fee, then one for each month
+/// What a new member is worth, as light blocks on its tile: one for the joining fee, then one for each month
 /// of dues a member usually stays.
 private struct LiveWorthBar: View {
     let fee: Double
@@ -489,12 +456,12 @@ private struct LiveWorthBar: View {
             var x: CGFloat = 0
             if fee > 0 {
                 let w = max(2, usable * CGFloat(fee / total))
-                ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: w, height: size.height), cornerRadius: 2), with: .color(Theme.ink.opacity(0.85)))
+                ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: w, height: size.height), cornerRadius: 2), with: .color(Theme.text.opacity(0.8)))
                 x += w + gap
             }
             let w = (size.width - x - gap * CGFloat(months - 1)) / CGFloat(months)
             for _ in 0..<months {
-                ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: max(1, w), height: size.height), cornerRadius: 2), with: .color(Theme.ink.opacity(0.3)))
+                ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: max(1, w), height: size.height), cornerRadius: 2), with: .color(Color.white.opacity(0.18)))
                 x += w + gap
             }
         }
@@ -583,7 +550,8 @@ private struct MemberFacts {
     }
 }
 
-/// A count on a tile: solid colour in black ink for the numbers that matter most, graphite glass for the rest.
+/// A count on a tile: a charcoal panel, with a small dot of its colour by the caption for the numbers that matter
+/// most.
 /// Laid out like the shared StatTile, so tiles of both kinds line up in a row; `compact` sets the caption and
 /// the number on one line, for a strip that must stay short.
 private struct LiveTile<Extra: View>: View {
@@ -602,18 +570,21 @@ private struct LiveTile<Extra: View>: View {
     var body: some View {
         let radius: CGFloat = compact ? 18 : 20
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let ink = tone == nil ? Theme.text : Theme.ink
-        let soft = tone == nil ? Theme.muted : Theme.ink.opacity(0.76)
-        let caption = Text(label).textStyle(.eyebrow).textCase(.uppercase).foregroundStyle(tone == nil ? Theme.muted : Theme.ink.opacity(0.78))
-            .fixedSize(horizontal: false, vertical: true)
+        let ink = Theme.text
+        let soft = Theme.muted
+        let caption = HStack(alignment: .firstTextBaseline, spacing: 7) {
+            if let tone { StatusDot(color: tone, size: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 } }
+            Text(label).textStyle(.eyebrow).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         let words = detail.map {
-            Text($0.keepAmountsTogether).font(.system(size: 11.5 * scale, weight: .medium)).foregroundStyle(soft)
+            Text($0.keepAmountsTogether).textStyle(.small).foregroundStyle(soft)
                 .fixedSize(horizontal: false, vertical: true)
         }
         let mark = icon.map {
-            Image(systemName: $0).font(.system(size: 11.5 * min(scale, 1.2), weight: .bold)).foregroundStyle(on ? (tone ?? Theme.ink) : ink.opacity(0.8))
+            Image(systemName: $0).font(.system(size: 11 * min(scale, 1.2), weight: .medium)).foregroundStyle(on ? Theme.ink : Theme.muted)
                 .frame(width: 26 * min(scale, 1.2), height: 26 * min(scale, 1.2))
-                .background(on ? ink.opacity(0.9) : ink.opacity(0.1), in: Circle())
+                .background(on ? Color(hex: 0xEAF0F8) : .white.opacity(0.07), in: Circle())
         }
         Group {
             if compact {
@@ -646,10 +617,11 @@ private struct LiveTile<Extra: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compact ? .leading : .topLeading)
         .background {
-            if let tone {
-                shape.fill(tone)
-                    .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0)], startPoint: .topLeading, endPoint: .center)))
-                    .shadow(color: tone.opacity(on ? 0.3 : 0.16), radius: on ? 22 : 18, y: 8)
+            if tone != nil {
+                shape.fill(LinearGradient(colors: [Color(hex: 0x222326), Color(hex: 0x1B1C20), Color(hex: 0x191A1D)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay(shape.strokeBorder(on ? AnyShapeStyle(Color.white.opacity(0.55))
+                                                   : AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x505258), Color(hex: 0x33353A)], startPoint: .top, endPoint: .bottom))))
             }
         }
         .modifier(LiveTileGlass(glass: tone == nil, radius: radius))
@@ -735,7 +707,7 @@ private struct LiveMemberBand: View {
     }
 }
 
-/// Gone quiet, on the butter tile. It is a button: it shows only those members, and again shows everyone.
+/// Gone quiet. It is a button: it shows only those members, and again shows everyone.
 private struct LiveQuietTile: View {
     let count: Int
     /// The members it is counted among: active, or not sure.
@@ -1431,9 +1403,16 @@ private struct LiveMemberList: View {
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                 if beside {
-                    LiveMemberRead(facts: facts, picked: chosen, quietOnly: $model.membersQuietOnly)
-                        .frame(width: panel)
-                        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                    // In a short window the readings scroll, so the top of the first card is never cut.
+                    ScrollView {
+                        LiveMemberRead(facts: facts, picked: chosen, quietOnly: $model.membersQuietOnly)
+                            .frame(width: panel)
+                            .frame(minHeight: geo.size.height - 38, alignment: .top)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(.automatic)
+                    .frame(width: panel)
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                 }
             }
             .padding(.leading, 28).padding(.trailing, beside ? 14 : 28).padding(.top, 24).padding(.bottom, 14)
@@ -1656,7 +1635,7 @@ private struct LiveMenuChip<Content: View>: View {
             HStack(spacing: 7) {
                 if on { Circle().fill(Theme.text).frame(width: 5, height: 5) }
                 Text(value).textStyle(.label).foregroundStyle(on ? Theme.text : Theme.text.opacity(0.82)).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 8 * scale, weight: .bold)).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.down").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
             .padding(.horizontal, 12).padding(.vertical, 7.5)
             .background(Capsule().fill(.white.opacity(on ? 0.14 : hover ? 0.1 : 0.055)))
@@ -2101,7 +2080,7 @@ struct LiveSetupView: View {
                 VStack(alignment: .leading, spacing: 9) {
                     ChipFlow(spacing: 7) {
                         Text("What Ignitris reads").eyebrow(Theme.muted)
-                        Image(systemName: "arrow.left").font(.system(size: 9 * scale, weight: .bold)).foregroundStyle(Theme.muted)
+                        Image(systemName: "arrow.left").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Theme.muted)
                         Text("Column in your file").eyebrow(Theme.muted)
                     }
                     .accessibilityElement(children: .ignore)
@@ -2239,7 +2218,7 @@ struct ReimportSheet: View {
                 if let now = model.members {
                     HStack(alignment: .center, spacing: 14) {
                         ReimportCount(label: "In your list now", value: Format.int(Double(now.members.count)))
-                        Image(systemName: "arrow.right").font(.system(size: 12 * scale, weight: .semibold)).foregroundStyle(Theme.muted)
+                        Image(systemName: "arrow.right").font(.system(size: 12 * scale, weight: .regular)).foregroundStyle(Theme.muted)
                         ReimportCount(label: "In this file", value: model.reimportPreview.map { Format.int(Double($0.members.count)) } ?? "…", lit: true)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 10)

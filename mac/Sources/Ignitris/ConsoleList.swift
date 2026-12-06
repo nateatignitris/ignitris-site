@@ -193,7 +193,8 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
         let picked = self.picked
         // A whole number that only changes when the list is handed a different array.
         let generation = memo.note(rows)
-        let card = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        // The same 15 as .panel() below, so the clip, the edge and the focus ring are one curve.
+        let card = RoundedRectangle(cornerRadius: 15, style: .continuous)
         GeometryReader { geo in
             let layout = ConsoleListLayout.fit(columns, width: geo.size.width - ConsoleListMetrics.pad * 2)
             VStack(spacing: 0) {
@@ -227,7 +228,7 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
             // that has the keyboard.
             if (focused && window == .key) || ConsoleListMetrics.showsFocus {
                 card.strokeBorder(Color.white.opacity(0.62), lineWidth: 1.25)
-                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 3).padding(-2))
+                    .background(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 3).padding(-2))
                     .allowsHitTesting(false)
             }
         }

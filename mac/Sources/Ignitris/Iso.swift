@@ -2,7 +2,7 @@ import SwiftUI
 import IgnitrisCore
 
 // Drawings in the style of a schematic: rounded slabs seen from above and to the side, in hairlines on graphite.
-// One slab at a time is "lit" and carries the sheen. Used for the three steps (spot, offer, prove) and for the
+// One slab at a time is "lit": a lighter slab with a bright edge, never a colour. Used for the three steps (spot, offer, prove) and for the
 // picture of a gym group's clubs.
 
 /// What is drawn on top of a slab.
@@ -31,6 +31,8 @@ struct IsoSlab {
 enum Iso {
     static let cx: CGFloat = 0.8660254
     static let cy: CGFloat = 0.5
+    /// Vents and machined marks on the slabs. Off in the approved look.
+    static let decorated = false
 
     /// A point on the ground plane (u to the right and towards the viewer, v to the left and towards the viewer)
     /// raised by z, as seen on screen.
@@ -66,34 +68,15 @@ enum Iso {
                                                     .init(color: Color(hex: 0x121314), location: 0.56), .init(color: Color(hex: 0x0D0E0F), location: 1)]),
                                    startPoint: left, endPoint: right)
         case .lit:
-            wall = .linearGradient(Gradient(colors: Theme.sheenColors), startPoint: left, endPoint: right)
+            wall = .linearGradient(Gradient(stops: [.init(color: Color(hex: 0x2C2E33), location: 0), .init(color: Color(hex: 0x3A3C42), location: 0.5),
+                                                    .init(color: Color(hex: 0x1F2024), location: 0.56), .init(color: Color(hex: 0x17181B), location: 1)]),
+                                   startPoint: left, endPoint: right)
         }
         // One shape for both walls, so nothing see-through is laid down twice where the foot and the band overlap.
         let walls = h > 0 ? bottom.union(Path(band)) : bottom
-        if m.look == .lit {
-            // The lit slab is the light in the drawing: its sheen pools on the floor around it. Laid down as rings
-            // that grow fainter outwards rather than with a blur, so the pool has no hard edge where a blur would be cut.
-            var pool = ctx
-            pool.opacity = 0.016
-            let shade = GraphicsContext.Shading.linearGradient(Gradient(colors: Theme.sheenColors), startPoint: left, endPoint: right)
-            let at = CGPoint(x: c.x, y: c.y + s * 0.06)
-            for k in 0..<28 {
-                // Closer together near the slab, further apart at the rim, so the light dies away softly.
-                let t = CGFloat(k) / 27
-                let grow = 1.0 + 0.46 * t * t
-                pool.fill(footprint(side: s * grow, corner: r * grow * 1.3, at: at), with: shade)
-            }
-        }
         ctx.fill(walls, with: wall)
-        if m.look == .lit {
-            // The sheen deepens towards the foot of the slab.
-            let shade = GraphicsContext.Shading.linearGradient(Gradient(colors: [.black.opacity(0), .black.opacity(0.28)]),
-                                                                startPoint: CGPoint(x: 0, y: topC.y), endPoint: CGPoint(x: 0, y: bb.maxY))
-            ctx.fill(walls, with: shade)
-        }
-
-        // Vents: short slots near the far ends of the two walls.
-        if m.vents, h >= 16, s >= 44 {
+        // Vents were decoration; the approved look keeps slabs plain.
+        if Iso.decorated, m.vents, h >= 16, s >= 44 {
             var slots = Path()
             let z0 = h * 0.3, z1 = h * 0.72
             let n = s >= 120 ? 12 : s >= 90 ? 9 : s >= 60 ? 6 : 5
@@ -110,7 +93,7 @@ enum Iso {
         }
 
         // The top.
-        let lineAlpha: Double = m.look == .wire ? 0.3 : m.look == .solid ? 0.36 : 0.95
+        let lineAlpha: Double = m.look == .wire ? 0.26 : m.look == .solid ? 0.32 : 0.85
         switch m.look {
         case .wire:
             ctx.fill(top, with: .color(Color(hex: 0x111213)))
@@ -118,7 +101,8 @@ enum Iso {
             ctx.fill(top, with: .linearGradient(Gradient(colors: [Color(hex: 0x232427), Color(hex: 0x17181A)]),
                                                 startPoint: CGPoint(x: bb.minX, y: topC.y - bb.height / 2), endPoint: CGPoint(x: bb.maxX, y: topC.y + bb.height / 2)))
         case .lit:
-            ctx.fill(top, with: .color(Color(hex: 0x050506)))
+            ctx.fill(top, with: .linearGradient(Gradient(colors: [Color(hex: 0x34363B), Color(hex: 0x25272B)]),
+                                                startPoint: CGPoint(x: bb.minX, y: topC.y - bb.height / 2), endPoint: CGPoint(x: bb.maxX, y: topC.y + bb.height / 2)))
         }
 
         // Edges: the top all round, the foot along the front, and the two outer uprights.
@@ -131,8 +115,8 @@ enum Iso {
         ctx.stroke(ups, with: .color(.white.opacity(lineAlpha * (m.look == .lit ? 0.5 : 0.8))), lineWidth: 1)
         ctx.stroke(top, with: .color((m.edge ?? .white).opacity(m.edge == nil ? lineAlpha : 0.9)), lineWidth: m.look == .lit ? 1.4 : 1)
 
-        // A second line set in from the edge, with a dot at each corner, as on a machined part.
-        if s >= 60 {
+        // A second line set in from the edge was decoration; the approved look leaves the top plain.
+        if Iso.decorated, s >= 60 {
             let inset = footprint(side: s * 0.72, corner: r * 0.66, at: topC)
             ctx.stroke(inset, with: .color(.white.opacity(m.look == .lit ? 0.5 : lineAlpha * 0.55)), lineWidth: 1)
             let k = s * 0.36 - r * 0.2
@@ -153,12 +137,9 @@ enum Iso {
             g.translateBy(x: topC.x, y: topC.y)
             g.scaleBy(x: 1.2247, y: 0.7071)
             let disc = CGRect(x: -d / 2, y: -d / 2, width: d, height: d)
-            if m.look == .lit {
-                g.fill(Path(ellipseIn: disc.insetBy(dx: -d * 0.16, dy: -d * 0.16)), with: .color(Theme.brand.opacity(0.28)))
-            }
-            g.fill(Path(ellipseIn: disc), with: .linearGradient(Gradient(colors: [Color(hex: 0x3593FF), Color(hex: 0x1877F7), Color(hex: 0x0E63E6)]),
-                                                                 startPoint: CGPoint(x: -d / 2, y: -d / 2), endPoint: CGPoint(x: d / 2, y: d / 2)))
-            let ew = d * 0.195, eh = d * 0.335, gap = d * 0.065
+            // The flat Ignitris mark.
+            g.fill(Path(ellipseIn: disc), with: .color(MarkShape.blue))
+            let ew = d * MarkShape.eyeWidth, eh = d * MarkShape.eyeHeight, gap = d * MarkShape.eyeGap
             for x in [-(gap / 2 + ew), gap / 2] {
                 g.fill(Path(ellipseIn: CGRect(x: x, y: -eh / 2, width: ew, height: eh)), with: .color(.white))
             }
@@ -166,15 +147,10 @@ enum Iso {
             var g = ctx
             g.translateBy(x: topC.x, y: topC.y)
             g.scaleBy(x: 1.2247, y: 0.7071)
-            if m.look == .lit {
-                let d = s * 0.4
-                g.fill(Path(roundedRect: CGRect(x: -d / 2, y: -d / 2, width: d, height: d), cornerRadius: d * 0.26, style: .continuous),
-                       with: .linearGradient(Gradient(colors: Theme.sheenColors), startPoint: CGPoint(x: -d / 2, y: -d / 2), endPoint: CGPoint(x: d / 2, y: d / 2)))
-            }
             let image = g.resolve(Image(systemName: name).symbolRenderingMode(.monochrome))
             var tinted = g
-            tinted.addFilter(.colorMultiply(m.look == .lit ? Theme.ink : .white.opacity(m.look == .wire ? 0.5 : 0.75)))
-            let w = s * (m.look == .lit ? 0.2 : 0.24)
+            tinted.addFilter(.colorMultiply(.white.opacity(m.look == .wire ? 0.5 : m.look == .lit ? 0.95 : 0.75)))
+            let w = s * 0.22
             let ratio = image.size.height / max(image.size.width, 1)
             tinted.draw(image, in: CGRect(x: -w / 2, y: -w * ratio / 2, width: w, height: w * ratio))
         }
@@ -219,17 +195,17 @@ struct SlabPlate: View {
 
     var body: some View {
         VStack(spacing: 1) {
-            Text(title).textStyle(.eyebrow).textCase(.uppercase).foregroundStyle(strong ? Theme.text : Theme.text.opacity(0.86))
+            Text(title).textStyle(.label).foregroundStyle(strong ? Theme.text : Theme.text.opacity(0.86))
                 .lineLimit(1)
             if let detail {
-                Text(detail).textStyle(.small).fontWeight(.semibold).monospacedDigit()
+                Text(detail).textStyle(.small).monospacedDigit()
                     .foregroundStyle(tone ?? Theme.muted).lineLimit(1)
             }
         }
         .padding(.horizontal, 9).padding(.vertical, 5)
-        .background(Color(hex: 0x0C0D0E, opacity: 0.9), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .strokeBorder((tone ?? .white).opacity(tone == nil ? (strong ? 0.42 : 0.2) : 0.6)))
+        .background(Color(hex: 0x16171A, opacity: 0.94), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .strokeBorder((tone ?? .white).opacity(tone == nil ? (strong ? 0.38 : 0.16) : 0.5)))
         .fixedSize()
         .accessibilityElement(children: .combine)
     }
@@ -517,7 +493,7 @@ struct OfferSteps: View {
             br.addLine(to: CGPoint(x: x1, y: y)); br.addLine(to: CGPoint(x: x1, y: y + 5))
             ctx.stroke(br, with: .color(Theme.butter.opacity(0.85)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             if let limitLabel {
-                let t = Text(limitLabel).font(.system(size: 11 * scale, weight: .semibold)).foregroundColor(Theme.butter)
+                let t = Text(limitLabel).font(.ig(11 * scale, .medium)).foregroundColor(Theme.butter)
                 // Kept inside the drawing however far right the bracket sits.
                 let resolved = ctx.resolve(t)
                 let tw = resolved.measure(in: size).width

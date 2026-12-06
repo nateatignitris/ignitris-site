@@ -700,7 +700,7 @@ private struct ResultCard: View {
     private var gain: some View {
         VStack(alignment: .leading, spacing: 2) {
             Caption("Gain per \(prog.person)", index: index)
-            Numeral(Format.usdSigned(e.diff, 2), style: .hero, tone: e.isClear ? Theme.positive : Theme.text, rigid: true)
+            Numeral(Format.usdSigned(e.diff, 2), style: .hero, tone: Theme.text, rigid: true)
                 .padding(.top, 2)
             Text("per \(prog.person), over today’s offer").textStyle(.label).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
         }
@@ -1381,7 +1381,7 @@ private struct OfferMenu: View {
                 Text(current).textStyle(.body).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
             .background(Theme.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -1441,7 +1441,7 @@ private struct ShareStepper: View {
 
     private func round(_ symbol: String, on: Bool, says: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11 * min(scale, 1.25), weight: .bold)).foregroundStyle(Theme.text)
+            Image(systemName: symbol).font(.system(size: 11 * min(scale, 1.25), weight: .medium)).foregroundStyle(Theme.text)
                 .frame(width: 28 * min(scale, 1.25), height: 28 * min(scale, 1.25))
                 .background(.white.opacity(0.1), in: Circle())
                 .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.2), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
@@ -1963,7 +1963,7 @@ private struct ClubsCard: View {
                         for t in ticks {
                             var tick = Path(); tick.move(to: CGPoint(x: x(t), y: plotH)); tick.addLine(to: CGPoint(x: x(t), y: plotH + 4))
                             ctx.stroke(tick, with: .color(.white.opacity(0.28)), lineWidth: 1)
-                            ctx.draw(Text(Format.usdSigned(t)).font(.system(size: TextStyle.small.size * scale)).foregroundColor(Theme.muted),
+                            ctx.draw(Text(Format.usdSigned(t)).font(.ig(TextStyle.small.size * scale)).foregroundColor(Theme.muted),
                                      at: CGPoint(x: x(t), y: plotH + 7), anchor: .top)
                         }
                     }
