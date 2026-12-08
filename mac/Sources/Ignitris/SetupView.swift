@@ -23,20 +23,33 @@ struct SetupView: View {
     /// Set by Back on the last step, so "Offers and limits" opens at its last part.
     @State private var enterPart: Int? = nil
     @State private var light = SetupLight()
+    /// Where the form stood a moment ago, step and part, so a new page slides in from the side it lies on.
+    @State private var lastPos = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let s = model.setup ?? GymSetup()
+        let pos = s.step.rawValue * 10 + (s.step == .offers ? part : 0)
+        let forward = pos >= lastPos
+        let progress = s.step == .review ? 0.94
+            : (Double(s.step.rawValue) + (s.step == .offers ? Double(part + 1) / Double(OfferParts.count(s) + 1) : 0.5)) / 4
         ZStack {
             ConsoleGround(kind: .glass, grid: 0)
             VStack(spacing: 0) {
-                SetupTopBar(step: s.step, reached: s.reached)
+                SetupTopBar(step: s.step, reached: s.reached, progress: progress)
                 GeometryReader { geo in
                     Group {
                         if s.step == .review { review(in: geo.size) } else { split(s, in: geo.size) }
                     }
                     // A new scroll view for each step and each part, so every one opens at its top.
-                    .id(s.step.rawValue * 10 + (s.step == .offers ? part : 0))
+                    .id(pos)
+                    // The new page comes in from the side it lies on; the old one just fades, softer than the entrance.
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: .offset(x: forward ? 34 : -34).combined(with: .opacity),
+                        removal: .opacity.animation(.easeOut(duration: 0.12))))
                 }
+                .clipped()
+                .animation(reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.44, dampingFraction: 0.92), value: pos)
                 SetupBottomBar(showMissing: $showMissing, part: $part, enterPart: $enterPart)
             }
         }
@@ -53,6 +66,7 @@ struct SetupView: View {
             enterPart = nil
         }
         .onChange(of: part) { _, _ in light.spot = nil }
+        .onChange(of: pos, initial: true) { _, new in lastPos = new }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
     }
 
@@ -374,6 +388,10 @@ struct SetupTopBar: View {
     @Environment(\.textScale) private var scale
     let step: SetupStep
     let reached: SetupStep
+    /// How far through setup the person is, 0…1, parts of a step included.
+    var progress: Double = 0
+    @Namespace private var pill
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -385,8 +403,10 @@ struct SetupTopBar: View {
             }
             .padding(.trailing, 20)
             .frame(height: 58)
-            Rectangle().fill(.white.opacity(0.09)).frame(height: 1)
+            ProgressRule(progress: progress)
         }
+        .animation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.86), value: step)
+        .animation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.9), value: progress)
     }
 
     private func bar(note: Bool, names: Bool) -> some View {
@@ -451,11 +471,13 @@ struct SetupTopBar: View {
                     }
                     .padding(.leading, 6).padding(.trailing, names || current ? 14 : 6).padding(.vertical, 6)
                     .background {
+                        // One pill that slides from step to step.
                         if current {
                             Capsule().fill(.white.opacity(0.11))
                                 .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.3), .white.opacity(0.07)],
                                                                                startPoint: .top, endPoint: .bottom)))
                                 .shadow(color: .black.opacity(0.3), radius: 5, y: 2)
+                                .matchedGeometryEffect(id: "pill", in: pill)
                         }
                     }
                     .contentShape(Capsule())
@@ -472,6 +494,33 @@ struct SetupTopBar: View {
         .padding(4)
         .background(.black.opacity(0.26), in: Capsule())
         .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.06), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
+    }
+}
+
+/// The rule under the setup bar, filled in the app's blue as far as the person has got, with a soft light at its tip.
+private struct ProgressRule: View {
+    let progress: Double
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width * min(max(progress, 0), 1)
+            ZStack(alignment: .leading) {
+                Rectangle().fill(.white.opacity(0.09)).frame(height: 1)
+                Capsule()
+                    .fill(LinearGradient(colors: [Color(hex: 0x2679FC, opacity: 0.25), Color(hex: 0x2679FC), Color(hex: 0x9CCBFF)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: w, height: 2)
+                    .shadow(color: Color(hex: 0x2679FC).opacity(0.7), radius: 4)
+                Circle().fill(Color(hex: 0xCFE5FF)).frame(width: 5, height: 5)
+                    .shadow(color: Color(hex: 0x66AEFF), radius: 5)
+                    .offset(x: max(0, w - 3))
+                    .opacity(progress > 0.01 ? 1 : 0)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: 3)
+        .accessibilityElement()
+        .accessibilityLabel("Setup progress")
+        .accessibilityValue(Text(progress.formatted(.percent.precision(.fractionLength(0)))))
     }
 }
 
