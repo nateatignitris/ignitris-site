@@ -77,6 +77,13 @@ private struct ProgramDetail: View {
                 NetValueCard(prog: prog, e: e)
             }
             .railMark("Offers")
+            if prog.daily?.isEmpty == false {
+                Bento(weights: [2.3, 1], stackBelow: roomy ? 0 : .infinity) {
+                    ActivityCard(ws: ws, prog: prog)
+                    OfferMixCard(prog: prog)
+                }
+                .railMark("Activity")
+            }
         } else if roomy {
             // A draft has nothing measured yet: its offers are the picture.
             Bento(weights: [1.6, 1], limits: [1: 340...440], minHeight: hero(tiles: false)) {
@@ -197,7 +204,7 @@ private struct Bento: Layout {
 }
 
 /// A graphite card that fills the cell the bento gives it.
-private struct Tile<Content: View>: View {
+struct Tile<Content: View>: View {
     var padding: CGFloat = 20
     @ViewBuilder var content: Content
     var body: some View {
@@ -209,7 +216,7 @@ private struct Tile<Content: View>: View {
 }
 
 /// The caption of a card: its place in the story and its name, in wide capitals.
-private struct Caption: View {
+struct Caption: View {
     let title: String
     var index: String? = nil
     init(_ title: String, index: String? = nil) { self.title = title; self.index = index }

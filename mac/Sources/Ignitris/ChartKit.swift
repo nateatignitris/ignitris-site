@@ -446,7 +446,9 @@ struct ActivityHeatmap: View {
         let cols = (lead + days.count + 6) / 7
         GeometryReader { g in
             let gap: CGFloat = 3
-            let cell = min(15, max(6, (g.size.width - 28 - gap * CGFloat(cols - 1)) / CGFloat(max(1, cols))))
+            let byWidth = (g.size.width - 28 - gap * CGFloat(cols - 1)) / CGFloat(max(1, cols))
+            let byHeight = (g.size.height - 18 - gap * 6) / 7
+            let cell = max(6, min(byWidth, byHeight, 26))
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, _ in
                     let lv = levels
