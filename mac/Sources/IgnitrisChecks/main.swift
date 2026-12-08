@@ -180,6 +180,14 @@ if waiting.count >= 2 {
     check(ws.pendingApprovals == pendingBefore - 2, "approving and declining clears two")
     check(ws.approval(of: a) == "approved" && ws.given(a) == a.given, "approved keeps the chosen offer")
     check(ws.approval(of: b) == "declined" && ws.given(b) == ws.fallbackRung(b), "declined falls back")
+    // Taking a decision back puts the offer back on the list, and the ledger keeps both entries.
+    let logBefore = ws.state.log.count
+    ws.apply(rec(.approvalReopened(person: b.id)))
+    check(ws.pendingApprovals == pendingBefore - 1, "taking a decline back puts it back on the list")
+    check(ws.approval(of: b) != "declined", "a taken-back decline is no longer declined")
+    check(ws.state.log.count == logBefore + 1, "taking back is written to the log")
+    ws.apply(rec(.approvalDecided(person: b.id, approved: false)))
+    check(ws.pendingApprovals == pendingBefore - 2, "deciding again after taking back counts once")
     if let prog = ws.programs[b.program] {
         check((prog.rungs[safe: ws.given(b)]?.cost ?? .infinity) <= snapshot.meta.approvalOver, "the fallback is within the approval limit")
     }
@@ -190,7 +198,7 @@ if waiting.count >= 2 {
         ws.apply(rec(.stageChanged(program: "intro", to: .always)))
         check(ws.stage(intro) == .always && ws.settings(intro).control == 10, "always on keeps 10% on today's rule")
     }
-    check(ws.state.log.count == 4, "every change is in the log: \(ws.state.log.count)")
+    check(ws.state.log.count == 6, "every change is in the log (four, plus a take-back and a fresh decision): \(ws.state.log.count)")
     var fresh = Workspace(snapshot: snapshot, clock: base)
     fresh.replay(ws.history)
     check(fresh.pendingApprovals == ws.pendingApprovals && fresh.state.log == ws.state.log, "replaying the ledger rebuilds the same state")

@@ -114,7 +114,10 @@ struct LocationsMap: View {
         .preferredColorScheme(.dark)
         .onAppear { frameAll(pitch: 0) }
         .onChange(of: look) { _, l in
-            if let p = places.first(where: { $0.name == picked }) { fly(to: p) } else { frameAll(pitch: l == .threeD ? 62 : 0) }
+            if let p = places.first(where: { $0.name == picked }) { fly(to: p) }
+            // From high enough to see every location, Maps will hardly tilt, so 3D flies down to the busiest one.
+            else if l == .threeD, let busiest = places.max(by: { $0.n < $1.n }) { fly(to: busiest) }
+            else { frameAll(pitch: 0) }
         }
         .onChange(of: picked) { _, name in if let p = places.first(where: { $0.name == name }) { fly(to: p) } }
         .onExitCommand { close() }
@@ -202,9 +205,11 @@ struct LocationsMap: View {
     private func frameAll(pitch: Double) {
         let lats = places.map(\.coordinate.latitude), lons = places.map(\.coordinate.longitude)
         guard let a = lats.min(), let b = lats.max(), let c = lons.min(), let d = lons.max() else { return }
-        let center = CLLocationCoordinate2D(latitude: (a + b) / 2, longitude: (c + d) / 2)
+        // The list covers the left quarter of the map, so the middle of the pins sits right of the map's middle:
+        // the camera looks a little west of them, and stands a little higher so they all still fit.
+        let center = CLLocationCoordinate2D(latitude: (a + b) / 2 + (b - a) * 0.04, longitude: (c + d) / 2 - (d - c) * 0.2)
         let span = max(b - a, (d - c) * 0.7, 0.02)
-        let camera = MapCamera(centerCoordinate: center, distance: span * 111_000 * 2.1, heading: pitch > 0 ? 18 : 0, pitch: pitch)
+        let camera = MapCamera(centerCoordinate: center, distance: span * 111_000 * 2.45, heading: pitch > 0 ? 18 : 0, pitch: pitch)
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.9)) { position = .camera(camera) }
     }
 

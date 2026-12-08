@@ -21,6 +21,9 @@ public enum Stage: String, Codable, Sendable, CaseIterable {
 /// Something a person did. Stored in the ledger; never edited or removed.
 public enum Event: Codable, Sendable, Hashable {
     case approvalDecided(person: String, approved: Bool)
+    /// A decision taken back before the send: the offer waits for a yes again. The first decision stays in the
+    /// ledger; this one is added after it.
+    case approvalReopened(person: String)
     case offerChanged(person: String, given: Int, reason: String)
     case stageChanged(program: String, to: Stage)
     case settingsSaved(program: String, settings: PolicySettings)
@@ -32,6 +35,7 @@ public enum Event: Codable, Sendable, Hashable {
     public var kind: String {
         switch self {
         case .approvalDecided: "approval.decided"
+        case .approvalReopened: "approval.reopened"
         case .offerChanged: "offer.changed"
         case .stageChanged: "program.stage"
         case .settingsSaved: "program.settings"
@@ -158,6 +162,11 @@ public struct Workspace: Sendable {
                     ? "Approved \(offer) for \(p.name)."
                     : "Declined \(offer) for \(p.name). \(fallbackText(p, prog))"
                 log(r, program: prog.id, what: what)
+            }
+        case let .approvalReopened(personID):
+            state.approvals[personID] = nil
+            if let p = people[personID], let prog = programs[p.program] {
+                log(r, program: prog.id, what: "Took back the decision on \(p.name)’s offer. It waits for a yes again.")
             }
         case let .offerChanged(personID, given, reason):
             state.overrides[personID] = Override(given: given, reason: reason, by: r.actor, at: r.at)

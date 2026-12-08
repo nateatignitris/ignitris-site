@@ -793,6 +793,8 @@ private struct UnitGrid: View {
             }
         }
         .aspectRatio(CGFloat(columns) / CGFloat(rows), contentMode: .fit)
+        // Its height follows its width. Left to share the card's height, a narrow card squeezed it to a sliver.
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityHidden(true)
     }
 }

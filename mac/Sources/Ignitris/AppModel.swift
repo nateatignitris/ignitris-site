@@ -65,6 +65,8 @@ final class AppModel {
     var peopleFilter = PeopleFilter()
     var problem: Problem?
     var toast: String?
+    /// What the Undo button on the message does, when the change it reports can be taken back.
+    var toastUndo: (() -> Void)?
     /// True while the search panel (⌘K) is open.
     var searching = false
     var textSize: TextSize {
@@ -364,14 +366,24 @@ final class AppModel {
     }
 
     func approve(_ p: Person) {
-        if commit([.approvalDecided(person: p.id, approved: true)]) { orb(.gotIt, at: .topBar); say("Approved. \(firstName(p))’s offer goes out at \(Format.sendTime).") }
+        if commit([.approvalDecided(person: p.id, approved: true)]) {
+            orb(.gotIt, at: .topBar)
+            say("Approved. \(firstName(p))’s offer goes out at \(Format.sendTime).", undo: { [weak self] in self?.reopen([p]) })
+        }
+    }
+
+    /// Takes decisions back, so the offers wait for a yes again. Added to the ledger after the decisions.
+    func reopen(_ people: [Person]) {
+        guard !people.isEmpty, commit(people.map { .approvalReopened(person: $0.id) }) else { return }
+        say(people.count == 1 ? "Taken back. \(firstName(people[0]))’s offer waits for a yes again."
+                              : "Taken back. \(Format.plural(people.count, "offer waits", "offers wait")) for a yes again.")
     }
 
     func decline(_ p: Person) {
         guard commit([.approvalDecided(person: p.id, approved: false)]), let ws = workspace, let prog = ws.programs[p.program] else { return }
         let offer = prog.rungs[safe: ws.fallbackRung(p)]?.label.lowercased() ?? "no offer"
         orb(.understand, at: .topBar)
-        say("Declined. \(firstName(p)) will get \(offer) instead.")
+        say("Declined. \(firstName(p)) will get \(offer) instead.", undo: { [weak self] in self?.reopen([p]) })
     }
 
     func approveAll() {
@@ -380,7 +392,8 @@ final class AppModel {
         guard !rows.isEmpty else { return }
         if commit(rows.map { .approvalDecided(person: $0.person.id, approved: true) }) {
             orb(.proud, at: .topBar)
-            say("Approved \(Format.plural(rows.count, "offer", "offers")). They go out at \(Format.sendTime).")
+            let people = rows.map(\.person)
+            say("Approved \(Format.plural(rows.count, "offer", "offers")). They go out at \(Format.sendTime).", undo: { [weak self] in self?.reopen(people) })
         }
     }
 
@@ -404,14 +417,24 @@ final class AppModel {
         screen = s
     }
 
-    func say(_ message: String) {
+    /// A short message at the foot of the window. With `undo`, it carries an Undo button and stays a little longer.
+    func say(_ message: String, undo: (() -> Void)? = nil) {
         toast = message
+        toastUndo = undo
         toastTask?.cancel()
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(undo == nil ? 4 : 7))
             guard !Task.isCancelled else { return }
             self?.toast = nil
+            self?.toastUndo = nil
         }
+    }
+
+    /// The Undo button on the message: once only, then the message goes.
+    func undoFromToast() {
+        guard let undo = toastUndo else { return }
+        toastUndo = nil
+        undo()
     }
 
     func firstName(_ p: Person) -> String { p.name.split(separator: " ").first.map(String.init) ?? p.name }

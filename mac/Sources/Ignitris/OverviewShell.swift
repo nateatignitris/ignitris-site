@@ -125,7 +125,7 @@ struct AppFrame<Status: View, Detail: View>: View {
                     // minWidth/minHeight 0: a screen's wrapped text must never set the window's minimum size. If it
                     // does, the minimum changes with the width, the window re-lays out, and macOS 26 draws it blank.
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-                    .overlay(alignment: .bottom) { ToastView(text: model.toast) }
+                    .overlay(alignment: .bottom) { ToastView(text: model.toast, undo: model.toastUndo == nil ? nil : { model.undoFromToast() }) }
             }
         }
         .overlay {

@@ -302,10 +302,11 @@ struct MainView: View {
 struct ToastView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String?
+    var undo: (() -> Void)? = nil
     var body: some View {
         ZStack {
             if let text {
-                ToastPill(text: text).id(text)
+                ToastPill(text: text, undo: undo).id(text)
                     .transition(reduceMotion ? .opacity
                                 : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.94, anchor: .bottom)),
                                               removal: .opacity.combined(with: .scale(scale: 0.97))))
@@ -320,8 +321,9 @@ private struct ToastPill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.textScale) private var scale
     let text: String
+    var undo: (() -> Void)? = nil
     /// How long a word stays up. The same as in `AppModel.say`.
-    static let stay: Double = 4
+    private var stay: Double { undo == nil ? 4 : 7 }
     @State private var left: CGFloat = 1
 
     var body: some View {
@@ -329,6 +331,14 @@ private struct ToastPill: View {
             CheckRing(mark: .done, size: 20 * min(scale, 1.2), delay: 0.05)
             Text(text.keepAmountsTogether).textStyle(.body).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
+            if let undo {
+                Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 18).accessibilityHidden(true)
+                Button("Undo", action: undo)
+                    .buttonStyle(.plain)
+                    .textStyle(.bodyStrong).foregroundStyle(Color(hex: 0x8CC2FF))
+                    .keyboardShortcut("z", modifiers: .command)
+                    .help("Take this back (⌘Z)")
+            }
         }
         .padding(.leading, 14).padding(.trailing, 20).padding(.vertical, 12)
         .frame(maxWidth: 620)
@@ -345,9 +355,10 @@ private struct ToastPill: View {
         .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
         .onAppear {
             guard !reduceMotion, !AppModel.isSnapshot else { return }
-            withAnimation(.linear(duration: Self.stay)) { left = 0 }
+            withAnimation(.linear(duration: stay)) { left = 0 }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityAction(named: "Undo") { undo?() }
     }
 }
