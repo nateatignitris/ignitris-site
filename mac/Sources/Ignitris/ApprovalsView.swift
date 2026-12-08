@@ -512,11 +512,14 @@ private struct PersonCell: View {
     let alone: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name).textStyle(.bodyStrong).foregroundStyle(Theme.text).lineLimit(2)
-            // With the location and the offer under the name, the contact gives up its line. It is still on the
-            // bench when the row is picked, and in what VoiceOver reads.
-            if alone { Text(contact).textStyle(.small).foregroundStyle(Theme.muted).lineLimit(1) }
+        HStack(spacing: 10) {
+            Initials(name: name, size: 28, round: true).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).textStyle(.bodyStrong).foregroundStyle(Theme.text).lineLimit(2)
+                // With the location and the offer under the name, the contact gives up its line. It is still on the
+                // bench when the row is picked, and in what VoiceOver reads.
+                if alone { Text(contact).textStyle(.small).foregroundStyle(Theme.muted).lineLimit(1) }
+            }
         }
         .help(alone ? "" : contact)
     }
@@ -1236,13 +1239,14 @@ private struct UnitBar: View {
                 HStack(spacing: 2) {
                     ForEach(0..<top, id: \.self) { i in
                         RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                            .fill(.white.opacity(i < n ? 0.82 : 0.08))
+                            .fill(i < n ? AnyShapeStyle(ChartInk.color(0).opacity(0.85)) : AnyShapeStyle(.white.opacity(0.08)))
                     }
                 }
             } else {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.08))
-                    Capsule().fill(.white.opacity(0.82)).frame(width: max(4, geo.size.width * CGFloat(n) / CGFloat(top)))
+                    Capsule().fill(LinearGradient(colors: [ChartInk.color(0).opacity(0.55), Color(hex: 0x8CC2FF)], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(4, geo.size.width * CGFloat(n) / CGFloat(top)))
                 }
                 .frame(height: 6)
                 .frame(maxHeight: .infinity)

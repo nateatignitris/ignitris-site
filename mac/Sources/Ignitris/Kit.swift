@@ -377,7 +377,7 @@ struct Callout: View {
 /// A chance from 0 to 100 as a number and a thin bar. Safe in a table cell: it reads nothing from the model.
 struct ChanceBar: View {
     let value: Double
-    var tone: Color = Theme.text
+    var tone: Color = ChartInk.color(0)
     var width: CGFloat = 60
 
     var body: some View {
@@ -386,7 +386,9 @@ struct ChanceBar: View {
                 .frame(minWidth: 38, alignment: .trailing)
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.1))
-                Capsule().fill(tone).frame(width: max(3, width * min(max(value, 0), 100) / 100))
+                // Deep at the start, light at the tip, like the bars and lines in the charts.
+                Capsule().fill(LinearGradient(colors: [tone.opacity(0.55), tone == ChartInk.color(0) ? Color(hex: 0x8CC2FF) : tone], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(3, width * min(max(value, 0), 100) / 100))
             }
             .frame(width: width, height: 4)
         }

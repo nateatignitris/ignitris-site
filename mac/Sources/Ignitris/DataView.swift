@@ -972,6 +972,7 @@ private struct DailyCard: View {
                 .accessibilityElement(children: .combine)
                 DailyBars(values: source.daily, days: days, hover: $hover)
                     .frame(minHeight: 116, idealHeight: 116, maxHeight: .infinity)
+                    .drawsIn(key: source.id)
                     .padding(.top, 10)
             } else {
                 Text("No data yet").textStyle(.label).foregroundStyle(Theme.muted).padding(.top, 6)
@@ -1029,6 +1030,13 @@ private struct DailyBars: View {
                 let rect = CGRect(x: x - bar / 2, y: plot.maxY - tall, width: bar, height: tall)
                 let shape = Path(roundedRect: rect, cornerRadius: min(bar / 2, 3), style: .continuous)
                 let lit = hover == i
+                let dim = hover != nil && !lit
+                let blue = ChartInk.color(0)
+                if lit {
+                    // A soft column behind the day being pointed at.
+                    let col = CGRect(x: x - pitch / 2 + 1, y: plot.minY, width: pitch - 2, height: plot.height)
+                    ctx.fill(Path(roundedRect: col, cornerRadius: 4, style: .continuous), with: .color(.white.opacity(0.04)))
+                }
                 if i == n - 1 {
                     // Part of a day: an outline filled with hatching instead of a solid bar.
                     var inside = ctx
@@ -1039,11 +1047,13 @@ private struct DailyBars: View {
                         hatch.move(to: CGPoint(x: rect.minX - 1, y: d + bar)); hatch.addLine(to: CGPoint(x: rect.maxX + 1, y: d - 2))
                         d += 4
                     }
-                    inside.stroke(hatch, with: .color(.white.opacity(lit ? 0.9 : 0.55)), lineWidth: 1)
-                    ctx.stroke(shape, with: .color(.white.opacity(lit ? 1 : 0.75)), lineWidth: 1)
+                    inside.stroke(hatch, with: .color(blue.opacity(lit ? 0.95 : 0.6)), lineWidth: 1)
+                    ctx.stroke(shape, with: .color(blue.opacity(lit ? 1 : 0.85)), lineWidth: 1)
                 } else {
-                    ctx.fill(shape, with: .linearGradient(Gradient(colors: [Theme.text.opacity(lit ? 1 : 0.92), Theme.text.opacity(lit ? 0.8 : 0.42)]),
-                                                          startPoint: CGPoint(x: x, y: plot.minY), endPoint: CGPoint(x: x, y: plot.maxY)))
+                    var glow = ctx
+                    if lit { glow.addFilter(.shadow(color: blue.opacity(0.55), radius: 6)) }
+                    glow.fill(shape, with: .linearGradient(Gradient(colors: [Color(hex: lit ? 0xBFDCFF : 0x8CC2FF).opacity(dim ? 0.5 : 1), blue.opacity(dim ? 0.18 : 0.38)]),
+                                                           startPoint: CGPoint(x: x, y: rect.minY), endPoint: CGPoint(x: x, y: plot.maxY)))
                 }
             }
 
