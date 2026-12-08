@@ -2972,7 +2972,8 @@ private struct LocationBars: View {
                         ZStack(alignment: .leading) {
                             Capsule().fill(.white.opacity(0.08))
                             if let n = row.count {
-                                Capsule().fill(strange ? Theme.caution.opacity(0.8) : .white.opacity(0.7))
+                                Capsule().fill(strange ? AnyShapeStyle(Theme.caution.opacity(0.8))
+                                               : AnyShapeStyle(LinearGradient(colors: [ChartInk.color(0).opacity(0.55), Color(hex: 0x8CC2FF)], startPoint: .leading, endPoint: .trailing)))
                                     .frame(width: max(4, geo.size.width * CGFloat(n) / CGFloat(top)))
                             }
                         }
@@ -3587,8 +3588,8 @@ private struct ShareMarks: View {
                 let r = CGRect(x: CGFloat(k % columns) * pitch + (pitch - d) / 2, y: CGFloat(k / columns) * pitch + (pitch - d) / 2, width: d, height: d)
                 if hollow.contains(k) { rings.addEllipse(in: r.insetBy(dx: 0.6, dy: 0.6)) } else { dots.addEllipse(in: r) }
             }
-            // Plain white: the colours of the sheen would mean nothing here.
-            ctx.fill(dots, with: .color(.white.opacity(bright ? 0.92 : 0.7)))
+            // Those Ignitris decides for in its blue, as on every chart; the comparison group as plain rings.
+            ctx.fill(dots, with: .color(Color(hex: 0x8CC2FF).opacity(bright ? 0.95 : 0.75)))
             ctx.stroke(rings, with: .color(.white.opacity(bright ? 1 : 0.78)), lineWidth: 1.2)
         }
         .aspectRatio(CGFloat(columns) / CGFloat(rows), contentMode: .fit)
@@ -3642,7 +3643,7 @@ private struct ShareReading: View {
     private func key(ring: Bool, _ text: String) -> some View {
         HStack(spacing: 6) {
             Group {
-                if ring { Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1.2) } else { Circle().fill(.white.opacity(0.75)) }
+                if ring { Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1.2) } else { Circle().fill(Color(hex: 0x8CC2FF).opacity(0.85)) }
             }
             .frame(width: 8 * scale, height: 8 * scale)
             Text(text).textStyle(.small).foregroundStyle(Theme.text.opacity(0.86)).fixedSize(horizontal: false, vertical: true)

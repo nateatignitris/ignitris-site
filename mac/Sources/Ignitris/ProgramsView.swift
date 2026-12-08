@@ -243,7 +243,7 @@ private struct Swatch: View {
         let side = 9 * min(scale, 1.25)
         Group {
             switch kind {
-            case .solid: RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(tone)
+            case .solid: RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(tone == Theme.text ? Color(hex: 0x8CC2FF) : tone)
             case .ring: RoundedRectangle(cornerRadius: 2.5, style: .continuous).strokeBorder(tone.opacity(0.7), lineWidth: 1.2)
             case .dim: RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(tone.opacity(0.2))
             }
@@ -784,7 +784,8 @@ private struct UnitGrid: View {
                 let r = CGRect(x: CGFloat(i % columns) * pitch, y: CGFloat(i / columns) * pitch, width: cell, height: cell)
                 let p = Path(roundedRect: r, cornerRadius: cell * 0.26, style: .continuous)
                 switch kind {
-                case .solid: ctx.fill(p, with: .color(Theme.text.opacity(0.92)))
+                // Decided by Ignitris in its blue; kept on today's offer as plain rings.
+                case .solid: ctx.fill(p, with: .color(Color(hex: 0x8CC2FF).opacity(0.95)))
                 case .ring: ctx.stroke(Path(roundedRect: r.insetBy(dx: 0.6, dy: 0.6), cornerRadius: cell * 0.26, style: .continuous),
                                        with: .color(Theme.text.opacity(0.72)), lineWidth: 1.2)
                 case .dim: ctx.fill(p, with: .color(Theme.text.opacity(0.17)))
@@ -1791,7 +1792,8 @@ private struct CalibrationCard: View {
                         .symbol {
                             let d = max(7, Double(min(400, max(30, p.n / 4))).squareRoot() * 0.72)
                             Circle().fill(Theme.card).frame(width: d, height: d)
-                                .overlay(Circle().strokeBorder(Theme.text, lineWidth: 1.6))
+                                .overlay(Circle().strokeBorder(Color(hex: 0x8CC2FF), lineWidth: 1.6))
+                                .shadow(color: ChartInk.color(0).opacity(0.45), radius: 4)
                         }
                 }
             }
@@ -1939,7 +1941,7 @@ private struct GapRule: View {
             }
             let c = CGPoint(x: mid + CGFloat(max(-1, min(1, gap / span))) * half, y: y)
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - 6.5, y: c.y - 6.5, width: 13, height: 13)), with: .color(Theme.card))
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(Theme.text))
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(Color(hex: 0x8CC2FF)))
         }
         .frame(height: 18)
         .accessibilityHidden(true)
@@ -1998,9 +2000,11 @@ private struct ClubsCard: View {
                             let a = x(row.1.lo), b = x(row.1.hi)
                             // The likely range: a soft band with a hairline round it.
                             let band = Path(roundedRect: CGRect(x: a, y: y - 3.5, width: max(b - a, 1), height: 7), cornerRadius: 3.5)
-                            ctx.fill(band, with: .color(.white.opacity(0.085)))
-                            ctx.stroke(band, with: .color(.white.opacity(0.2)), lineWidth: 1)
-                            let tone = row.1.diff < 0 ? Theme.negative : Theme.text
+                            // Blue for a location leaning up, coral for one leaning down: the band in the same ink.
+                            let tone = row.1.diff < 0 ? Theme.negative : Color(hex: 0x8CC2FF)
+                            let ink = row.1.diff < 0 ? Theme.negative : ChartInk.color(0)
+                            ctx.fill(band, with: .color(ink.opacity(0.16)))
+                            ctx.stroke(band, with: .color(ink.opacity(0.38)), lineWidth: 1)
                             let c = CGPoint(x: x(row.1.diff), y: y)
                             ctx.fill(Path(ellipseIn: CGRect(x: c.x - 6.5, y: c.y - 6.5, width: 13, height: 13)), with: .color(Theme.card))
                             ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(tone))
