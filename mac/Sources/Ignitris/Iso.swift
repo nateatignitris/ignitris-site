@@ -147,6 +147,10 @@ enum Iso {
             var g = ctx
             g.translateBy(x: topC.x, y: topC.y)
             g.scaleBy(x: 1.2247, y: 0.7071)
+            if let ours = IgIcon.ours(for: name) {
+                IgIcon.stroke(ours, width: s * 0.22, color: Color.fg.opacity(m.look == .wire ? 0.5 : m.look == .lit ? 0.95 : 0.75), in: g)
+                return
+            }
             let image = g.resolve(Image(systemName: name).symbolRenderingMode(.monochrome))
             var tinted = g
             tinted.addFilter(.colorMultiply(Color.fg.opacity(m.look == .wire ? 0.5 : m.look == .lit ? 0.95 : 0.75)))

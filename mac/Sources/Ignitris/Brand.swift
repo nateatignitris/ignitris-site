@@ -487,7 +487,7 @@ struct SignInView: View {
                         workspaceCard
                         Button { model.signIn() } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: method.icon).font(.system(size: 15, weight: .medium))
+                                Glyph(method.icon, size: 15)
                                 Text(method.label)
                             }
                             .frame(maxWidth: .infinity)

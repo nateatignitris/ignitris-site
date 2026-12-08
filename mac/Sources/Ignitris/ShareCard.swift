@@ -108,7 +108,7 @@ struct ShareResultButton: View {
 
     var body: some View {
         Button { open.toggle() } label: {
-            Image(systemName: "square.and.arrow.up").font(.system(size: 12.5, weight: .regular))
+            Glyph("square.and.arrow.up", size: 12.5)
                 .foregroundStyle(hover ? Ov.text : Ov.text2)
                 .frame(width: 30, height: 28)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hover ? 0.08 : 0)))
@@ -141,14 +141,14 @@ private struct ShareSheet: View {
                 Button {
                     if let image { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([image]); model.say("Copied the picture.") }
                     done()
-                } label: { Label("Copy", systemImage: "doc.on.doc") }
+                } label: { Label { Text("Copy") } icon: { Glyph("doc.on.doc", size: 12) } }
                 .buttonStyle(OvButtonStyle(primary: false))
-                Button { save(); done() } label: { Label("Save…", systemImage: "arrow.down.to.line") }
+                Button { save(); done() } label: { Label { Text("Save…") } icon: { Glyph("arrow.down.to.line", size: 12) } }
                     .buttonStyle(OvButtonStyle(primary: false))
                 Spacer()
                 if let image {
                     ShareLink(item: Image(nsImage: image), preview: SharePreview(figures.title, image: Image(nsImage: image))) {
-                        Label("Share…", systemImage: "square.and.arrow.up")
+                        Label { Text("Share…") } icon: { Glyph("square.and.arrow.up", size: 12) }
                     }
                     .buttonStyle(OvButtonStyle(primary: true))
                 }

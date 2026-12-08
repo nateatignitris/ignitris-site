@@ -797,6 +797,10 @@ private struct FlowBoard: View {
         var g = ctx
         g.translateBy(x: top.x, y: top.y)
         g.scaleBy(x: 1.2247, y: 0.7071)
+        if let ours = IgIcon.ours(for: symbol) {
+            IgIcon.stroke(ours, width: box * 0.9, color: tint, in: g)
+            return
+        }
         let image = g.resolve(Image(systemName: symbol).symbolRenderingMode(.monochrome))
         let k = box / max(image.size.width, image.size.height, 1)
         let w = image.size.width * k, h = image.size.height * k

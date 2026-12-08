@@ -31,13 +31,13 @@ struct IgIcon: View {
         let dot: Path?
     }
 
-    static let parsed: [String: Parsed] = paths.mapValues { p in
+    nonisolated static let parsed: [String: Parsed] = paths.mapValues { p in
         Parsed(outline: SVGPath.parse(p.d), fill: p.f.map(SVGPath.parse),
                dot: p.dot.map { Path(ellipseIn: CGRect(x: $0.0 - $0.2, y: $0.1 - $0.2, width: $0.2 * 2, height: $0.2 * 2)) })
     }
 
     /// The system symbols the app used before, and the drawing of ours that replaces each.
-    static let replacing: [String: String] = [
+    nonisolated static let replacing: [String: String] = [
         "square.grid.2x2": "overview", "square.3.layers.3d": "programs", "person.2": "people", "checkmark.rectangle": "approvals",
         "cylinder": "data", "chart.bar.doc.horizontal": "report", "slider.horizontal.3": "settings", "gearshape": "settings",
         "building.2": "club", "magnifyingglass": "search", "calendar": "calendar", "clock": "clock",
@@ -49,7 +49,34 @@ struct IgIcon: View {
         "flag.checkered": "start", "list.bullet.rectangle": "setup", "person.crop.circle.badge.checkmark": "approvals",
         "checkmark.circle": "check", "message": "message", "envelope": "mail", "storefront": "desk",
         "person.crop.square": "desk", "phone.arrow.up.right": "call", "info.circle": "info", "exclamationmark.circle": "info", "checkmark.seal": "approvals", "doc.text": "report", "doc.richtext": "report",
+        // Round 2: the last ones that were Apple's.
+        "dice": "dice", "creditcard": "card", "gift": "gift", "sparkles": "sparkle", "scope": "target", "testtube.2": "test",
+        "door.left.hand.open": "door", "globe": "globe", "globe.americas": "globe", "externaldrive": "system",
+        "cylinder.split.1x2": "system", "tablecells": "table", "doc.text.fill": "file", "doc.badge.plus": "addfile",
+        "lock.doc": "lockedfile", "doc.on.doc": "copy", "arrow.down.to.line": "download", "arrow.down.doc": "download",
+        "square.and.pencil": "edit", "pencil.circle": "edit", "xmark.circle": "declined", "hourglass": "wait", "tray": "tray",
+        "hand.raised": "hand", "link": "link", "lock.open": "unlock", "touchid": "touchid", "map": "map", "view.3d": "cube",
+        "line.3.horizontal.decrease": "filter", "textformat.size.larger": "textbig", "textformat.size.smaller": "textsmall",
+        "return": "enter", "minus": "minus", "arrow.up": "arrowup", "arrow.down": "arrowdown", "arrow.down.right": "downright",
+        "chevron.left": "left", "chevron.up": "upward",
     ]
+
+    /// Ours for a system symbol name, if we have drawn one. A ".fill" form takes the same drawing: ours mark the
+    /// selected state with the soft fill instead.
+    nonisolated static func ours(for symbol: String) -> String? {
+        replacing[symbol] ?? (symbol.hasSuffix(".fill") ? replacing[String(symbol.dropLast(5))] : nil)
+    }
+
+    /// Draws one of ours into a canvas, `width` points across its drawing, centred on the context's origin.
+    /// Used where an icon lies flat on a 3D slab, so it takes whatever squash the context already has.
+    nonisolated static func stroke(_ name: String, width: CGFloat, color: Color, in ctx: GraphicsContext) {
+        guard let icon = parsed[name] else { return }
+        let k = width / 18
+        let t = CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: -12 * k, ty: -12 * k)
+        ctx.stroke(icon.outline.applying(t), with: .color(color),
+                   style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round, lineJoin: .round))
+        if let dot = icon.dot { ctx.fill(dot.applying(t), with: .color(color)) }
+    }
 }
 
 /// An icon by the name of the system symbol it stands in for: ours where we have drawn one, the system's otherwise.
@@ -60,7 +87,7 @@ struct Glyph: View {
     init(_ symbol: String, size: CGFloat) { self.symbol = symbol; self.size = size }
 
     var body: some View {
-        if let ours = IgIcon.replacing[symbol] {
+        if let ours = IgIcon.ours(for: symbol) {
             IgIcon(name: ours, size: (size * 1.32).rounded())
         } else {
             Image(systemName: symbol).font(.system(size: size, weight: .regular))

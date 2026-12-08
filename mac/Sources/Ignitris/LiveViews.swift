@@ -1125,7 +1125,7 @@ private struct NoMembersYet: View {
                                  "Check the columns Ignitris matched, then import."])
                 .padding(.top, 8)
             Button(action: choose) {
-                HStack(spacing: 8) { Image(systemName: "doc.badge.plus"); Text("Choose Your Member List…") }
+                HStack(spacing: 8) { Glyph("doc.badge.plus", size: 13); Text("Choose Your Member List…") }
             }
             .buttonStyle(.primaryAction).controlSize(.large)
             .fixedSize()
