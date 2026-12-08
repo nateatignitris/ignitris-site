@@ -209,7 +209,7 @@ struct TopBarMark: View {
                         player.play(.fallsAsleep, then: .asleep)
                     } else if asleep && away < 2 {
                         asleep = false
-                        player.play(.wakeUp)
+                        player.play(.wake)
                     }
                 }
             }
@@ -234,21 +234,16 @@ struct WorriedMark: View {
 
 // MARK: Opening
 
-/// Plays once when Ignitris opens: the character is asleep, stirs, yawns, opens its eyes and perks up, then flies
-/// to the page that follows. A click or any key skips it.
+/// Plays once when Ignitris opens, while the app gets ready: a ring fills round the character, its eyes riding round
+/// with it; it stalls, it pushes, the ring closes and it hops. Then it flies to the page that follows. It can't be
+/// skipped.
 struct IntroView: View {
     let done: () -> Void
     @Environment(\.brandSpace) private var ns
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
     @State private var player = OrbPlayer()
-    /// How much of the scope around the eyes has been drawn, 0…1.
-    @State private var drawn: CGFloat = 0
-    /// Where the lit arc is on the scope, in degrees.
-    @State private var sweep: Double = -90
-    @State private var leaving = false
     @State private var finished = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         ZStack {
@@ -257,50 +252,30 @@ struct IntroView: View {
             RadialGradient(colors: [.white.opacity(0.085), .white.opacity(0.025), .clear], center: .center, startRadius: 0, endRadius: 360)
                 .frame(width: 720, height: 720)
                 .opacity(shown ? 1 : 0)
-            Scope(drawn: drawn, sweep: sweep)
-                .frame(width: 520, height: 520)
-                .scaleEffect(leaving ? 1.45 : 1)
-                .opacity(leaving ? 0 : 1)
             EyesMark(size: 148, glow: 0.9, act: player.act, match: ns)
-                .scaleEffect(shown ? 1 : 0.35)
+                .scaleEffect(shown ? 1 : 0.6)
                 .opacity(shown ? 1 : 0)
         }
-        .contentShape(Rectangle())
-        .onTapGesture { finish() }
-        .focusable()
-        .focusEffectDisabled()
-        .focused($focused)
-        .onKeyPress { _ in finish(); return .handled }
-        .task {
-            focused = true
-            await play()
-        }
+        .task { await play() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Ignitris")
+        .accessibilityLabel("Ignitris is opening")
     }
 
     private func pause(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
 
     private func play() async {
         if reduceMotion {
-            withAnimation(.easeOut(duration: 0.3)) { shown = true; drawn = 1 }
-            await pause(0.6)
+            withAnimation(.easeOut(duration: 0.3)) { shown = true }
+            await pause(1.2)
             finish()
             return
         }
         // The frames are read off the main thread first (a fraction of a second), so nothing stutters.
         _ = await Task.detached(priority: .userInitiated) { OrbLibrary.clips.count }.value
-        // It is asleep when it appears.
-        let wake = OrbLibrary.duration(.wakeUp)
-        player.play(.wakeUp)
-        withAnimation(.spring(response: 0.62, dampingFraction: 0.8)) { shown = true }
-        // The scope draws itself around it, and a lit arc goes once round while it wakes.
-        withAnimation(.easeOut(duration: 0.9).delay(0.15)) { drawn = 1 }
-        withAnimation(.easeInOut(duration: max(1, wake - 0.6)).delay(0.3)) { sweep = 270 }
-        await pause(max(0.5, wake - 0.15))
-        // The scope opens out and lets go as the eyes leave for the next page.
-        withAnimation(.easeIn(duration: 0.3)) { leaving = true }
-        await pause(0.16)
+        let length = OrbLibrary.duration(.charges)
+        player.play(.charges)
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { shown = true }
+        await pause(max(1, length))
         finish()
     }
 
@@ -308,51 +283,6 @@ struct IntroView: View {
         guard !finished else { return }
         finished = true
         done()
-    }
-}
-
-/// The drawing around the eyes while Ignitris opens: two hairline rings, marks at the compass points, and one lit
-/// arc that goes round. It says "watching" without a word.
-private struct Scope: View {
-    var drawn: CGFloat
-    var sweep: Double
-
-    var body: some View {
-        ZStack {
-            Circle().trim(from: 0, to: drawn)
-                .stroke(.white.opacity(0.24), lineWidth: 1)
-                .frame(width: 252, height: 252).rotationEffect(.degrees(-90))
-            Circle().trim(from: 0, to: drawn)
-                .stroke(.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [2, 7]))
-                .frame(width: 344, height: 344).rotationEffect(.degrees(90))
-            Circle().trim(from: 0, to: 0.13)
-                .stroke(Theme.sheen(.topLeading, .bottomTrailing), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                .frame(width: 252, height: 252).rotationEffect(.degrees(sweep))
-                .opacity(Double(drawn))
-            Canvas { ctx, size in
-                let c = CGPoint(x: size.width / 2, y: size.height / 2)
-                var marks = Path(), long = Path(), corners = Path()
-                for k in 0..<4 {
-                    let a = CGFloat(k) * .pi / 2
-                    let dx = cos(a), dy = sin(a)
-                    marks.move(to: CGPoint(x: c.x + dx * 118, y: c.y + dy * 118)); marks.addLine(to: CGPoint(x: c.x + dx * 134, y: c.y + dy * 134))
-                    long.move(to: CGPoint(x: c.x + dx * 180, y: c.y + dy * 180)); long.addLine(to: CGPoint(x: c.x + dx * 256, y: c.y + dy * 256))
-                    // A small cross at each corner of the square the scope sits in.
-                    let q = CGPoint(x: c.x + (k < 2 ? -1 : 1) * 214, y: c.y + (k % 2 == 0 ? -1 : 1) * 214)
-                    corners.move(to: CGPoint(x: q.x - 5, y: q.y)); corners.addLine(to: CGPoint(x: q.x + 5, y: q.y))
-                    corners.move(to: CGPoint(x: q.x, y: q.y - 5)); corners.addLine(to: CGPoint(x: q.x, y: q.y + 5))
-                }
-                for k in 0..<24 where k % 6 != 0 {
-                    let a = CGFloat(k) * .pi / 12
-                    marks.move(to: CGPoint(x: c.x + cos(a) * 122, y: c.y + sin(a) * 122)); marks.addLine(to: CGPoint(x: c.x + cos(a) * 126, y: c.y + sin(a) * 126))
-                }
-                ctx.stroke(marks, with: .color(.white.opacity(0.5)), lineWidth: 1)
-                ctx.stroke(long, with: .color(.white.opacity(0.14)), lineWidth: 1)
-                ctx.stroke(corners, with: .color(.white.opacity(0.3)), lineWidth: 1)
-            }
-            .opacity(Double(drawn))
-        }
-        .accessibilityHidden(true)
     }
 }
 

@@ -5,8 +5,11 @@ Every frame is the exact geometry from anim.py (the same frames as the approved 
 
   python3 -m venv v && v/bin/pip install shapely && v/bin/python mac/Tools/orb/bake.py
 
+Every clip is drawn at 120 frames a second (SUB drawings for each sixtieth the timings are written in), one for
+each refresh of a ProMotion screen.
+
 Format (little-endian, then raw DEFLATE):
-  "ORB1", u16 clips
+  "ORB2", u8 frames a second, u16 clips
   clip:  u8 name length, name, u16 frames
   frame: u8 detail 0–255, i16×4 disc bounds, u8 layers
   layer: u8 r, g, b, alpha, u8 kind (0 the face: blue, then the shading by detail; 1 a flat colour), u16 polygons
@@ -16,10 +19,12 @@ import os, struct, sys, zlib, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shapely.geometry import Polygon
 import anim
+import moments
 from anim import face_layers, body_point, tapered, smooth, R, WHITE, BLUE
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Resources", "Brand", "orb.bin")
 Q = 64.0
+SUB = 2                 # drawings per sixtieth of a second: 120 a second
 TOL = 1 / 60
 
 
@@ -74,12 +79,13 @@ def launch_in_place():
         tl.segs.pop(k, None)
     for k in ("bdir",):
         tl.segs[k] = [z for z in tl.segs[k] if z[0] == 0]
-    path = [(flight.at("bx", f), flight.at("by", f)) for f in range(tl.n)]
+    def path(f):
+        return flight.at("bx", f), flight.at("by", f)
 
     def speed(f, s, states):
         if f < 32 or f > 70 or f < 2:
             return []
-        (x0, y0), (x1, y1) = path[f - 2], path[f]
+        (x0, y0), (x1, y1) = path(f - 2), path(f)
         vx, vy = (x1 - x0) / 2, (y1 - y0) / 2
         v = math.hypot(vx, vy)
         if v < .25:
@@ -114,7 +120,10 @@ def sleeping():
 def clips():
     """(name, timeline, first frame, frames)"""
     out = []
-    for name in ["wake-up", "look-around", "delighted", "worried", "surprised"]:
+    for name, make in (("charges", moments.charges), ("wake", moments.wake)):
+        tl = make()
+        out.append((name, tl, 0, tl.n))
+    for name in ["look-around", "delighted", "worried", "surprised"]:
         tl = anim.ANIMS[name][1]()
         out.append((name, tl, 0, tl.n))
     sl = sleeping()
@@ -125,8 +134,10 @@ def clips():
     return out
 
 
-def frame_bytes(tl, states, f):
-    s = states[f]
+def frame_bytes(tl, states, i):
+    """Drawing i, at time i / SUB sixtieths."""
+    s = states[i]
+    f = i / SUB
     disc, face, layers = face_layers(s)
     extras = []
     for fn in tl.extras:
@@ -144,19 +155,19 @@ def frame_bytes(tl, states, f):
 
 
 if __name__ == "__main__":
-    body = b"ORB1"
+    body = b"ORB2" + struct.pack("<B", anim.FPS * SUB)
     cs = clips()
     body += struct.pack("<H", len(cs))
     cache = {}
     for name, tl, f0, n in cs:
         if id(tl) not in cache:
-            cache[id(tl)] = tl.frames()
+            cache[id(tl)] = tl.frames(SUB)
         states = cache[id(tl)]
         nb = name.encode()
-        body += struct.pack("<B", len(nb)) + nb + struct.pack("<H", n)
-        for f in range(f0, f0 + n):
-            body += frame_bytes(tl, states, f)
-        print(name, n, "frames", flush=True)
+        body += struct.pack("<B", len(nb)) + nb + struct.pack("<H", n * SUB)
+        for i in range(f0 * SUB, (f0 + n) * SUB):
+            body += frame_bytes(tl, states, i)
+        print(name, n * SUB, "frames", flush=True)
     c = zlib.compressobj(9, zlib.DEFLATED, -15)
     packed = c.compress(body) + c.flush()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

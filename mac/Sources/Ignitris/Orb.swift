@@ -13,7 +13,11 @@ import AppKit
 
 /// One of the approved animations.
 enum OrbClip: String, CaseIterable, Sendable {
-    case wakeUp = "wake-up", lookAround = "look-around", delighted, worried, surprised
+    /// The opening: a ring fills round it while the app loads.
+    case charges
+    /// Coming back to the Mac: quick and bright, no yawn.
+    case wake
+    case lookAround = "look-around", delighted, worried, surprised
     case fallsAsleep = "falls-asleep", asleep, launch
 }
 
@@ -49,12 +53,15 @@ struct OrbFrame {
 }
 
 enum OrbLibrary {
-    static let fps = 60.0
+    /// Drawings a second (120: one for every refresh of a ProMotion screen).
+    static var fps: Double { packed.fps }
 
     /// Every clip's frames. Read once, the first time the character moves.
-    nonisolated(unsafe) static let clips: [OrbClip: [OrbFrame]] = {
-        guard let data = file(), let raw = try? (data as NSData).decompressed(using: .zlib) as Data else { return [:] }
-        return decode([UInt8](raw)) ?? [:]
+    static var clips: [OrbClip: [OrbFrame]] { packed.clips }
+
+    nonisolated(unsafe) private static let packed: (fps: Double, clips: [OrbClip: [OrbFrame]]) = {
+        guard let data = file(), let raw = try? (data as NSData).decompressed(using: .zlib) as Data else { return (120, [:]) }
+        return decode([UInt8](raw)) ?? (120, [:])
     }()
 
     static func frames(_ c: OrbClip) -> [OrbFrame] { clips[c] ?? [] }
@@ -74,10 +81,11 @@ enum OrbLibrary {
     }
 
     /// The format is written up in Tools/orb/bake.py.
-    private static func decode(_ b: [UInt8]) -> [OrbClip: [OrbFrame]]? {
+    private static func decode(_ b: [UInt8]) -> (fps: Double, clips: [OrbClip: [OrbFrame]])? {
         var r = Reader(b: b)
-        guard b.count > 6, b[0] == 0x4F, b[1] == 0x52, b[2] == 0x42, b[3] == 0x31 else { return nil }
+        guard b.count > 7, b[0] == 0x4F, b[1] == 0x52, b[2] == 0x42, b[3] == 0x32 else { return nil }
         r.i = 4
+        let fps = Double(r.u8())
         var out: [OrbClip: [OrbFrame]] = [:]
         let unit = 1 / 64.0
         for _ in 0..<r.u16() {
@@ -115,7 +123,7 @@ enum OrbLibrary {
             }
             if let c = OrbClip(rawValue: name) { out[c] = frames }
         }
-        return r.bad ? nil : out
+        return r.bad || fps <= 0 ? nil : (fps, out)
     }
 
     private struct Reader {
@@ -296,7 +304,8 @@ enum Orb {
     /// A blink, as in the animations: the lids meet a little below the middle in 6 frames, stay 2, and open in 9,
     /// the ends trailing so the eye opens from its middle, as an almond.
     private static func blinkLids(_ s: Double, ry: Double) -> Lids {
-        let f = s * OrbLibrary.fps
+        // In sixtieths of a second, as the animations' timings are written.
+        let f = s * 60
         let open = Lids()
         var shut = Lids()
         let y = 0.1, c = 0.1 + 2.5 / ry

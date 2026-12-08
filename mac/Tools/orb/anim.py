@@ -364,10 +364,11 @@ class Timeline:
         self.go(f0 + 2, close + hold + opn - 2, geo, inOut)
         return f0 + close + hold + opn
 
-    def frames(self):
-        """Every frame's full state, with the face trailing the body on a spring."""
-        states = [self.state(f) for f in range(self.n)]
-        w, z, dt = 2 * math.pi * 3.2, .42, 1 / FPS
+    def frames(self, sub=1):
+        """Every frame's full state, with the face trailing the body on a spring. `sub` draws that many frames for
+        each 1/60 s (2 for 120 a second); timings stay written in sixtieths, so state i is at time i / sub."""
+        states = [self.state(i / sub) for i in range(self.n * sub)]
+        w, z, dt = 2 * math.pi * 3.2, .42, 1 / FPS / sub
         qx = qy = vx = vy = None
         for s in states:
             px = s["bx"]
