@@ -713,7 +713,8 @@ private struct Bench: View {
                     if let picked {
                         DecisionPanel(line: picked, sentence: sentence(picked), close: close, open: open)
                     } else {
-                        PlacePanel(title: placesTitle, places: tally.places, site: model.vertical.site, sites: model.vertical.sites)
+                        PlacePanel(title: placesTitle, places: tally.places, site: model.vertical.site, sites: model.vertical.sites,
+                                   map: model.isSample ? ws.meta.clubs.map { c in MapPlace(name: c, n: tally.places.first { $0.name == c }?.n ?? 0) } : nil)
                     }
                 }
                 .padding(.leading, 16).padding(.vertical, pad)
@@ -1177,6 +1178,8 @@ private struct PlacePanel: View {
     let places: [Tally.Place]
     let site: String
     let sites: String
+    /// Every location with its number, when they can be shown on a map.
+    var map: [MapPlace]? = nil
     @Environment(\.textScale) private var scale
 
     var body: some View {
@@ -1184,6 +1187,8 @@ private struct PlacePanel: View {
             HStack(spacing: 9) {
                 EyebrowTick()
                 Text(title).eyebrow(Theme.text.opacity(0.86)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+                if let map { MapButton(title: title, places: map) }
             }
             GeometryReader { geo in
                 let top = max(places.map(\.n).max() ?? 1, 1)
