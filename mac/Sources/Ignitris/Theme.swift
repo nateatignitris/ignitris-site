@@ -14,54 +14,56 @@ import IgnitrisCore
 //  • Compact, never small: body text is 14 pt and grows with View › Bigger Text.
 
 enum Theme {
-    // The ground and surfaces, darkest to lightest.
-    static let pageHex: UInt32 = 0x111214
-    static let page = Color(hex: pageHex)
-    static let well = Color(hex: 0x0F1013)
-    static let card = Color(hex: 0x1A1B1F)
+    // The ground and surfaces, darkest to lightest (in the dark look; the light look mirrors them).
+    static let pageHex: UInt32 = 0x09090B
+    static let page = Color(dark: 0x09090B, light: 0xFAFAFA)
+    static let well = Color(dark: 0x0C0C0E, light: 0xF4F4F5)
+    static let card = Color(dark: 0x111113, light: 0xFFFFFF)
     /// A card as a pane of glass: what is under it shows through a little.
-    static let pane = Color(hex: 0x1C1D21, opacity: 0.96)
-    static let cardTop = Color(hex: 0x1D1E22)
-    static let raised = Color(hex: 0x222429)
-    static let lift = Color(hex: 0x2A2C31)
-    /// The tint laid over frosted glass so it stays dark and calm.
-    static let glass = Color(hex: 0x101112, opacity: 0.62)
+    static let pane = Color(dark: 0x111113, light: 0xFFFFFF, opacity: 0.96)
+    static let cardTop = Color(dark: 0x141416, light: 0xFFFFFF)
+    static let raised = Color(dark: 0x18181B, light: 0xFFFFFF)
+    static let lift = Color(dark: 0x202024, light: 0xF4F4F5)
+    /// The tint laid over frosted glass so it stays calm.
+    static let glass = Color(dark: 0x0C0C0E, light: 0xFAFAFA, opacity: 0.62)
 
     // Lines
-    static let line = Color.white.opacity(0.08)
-    static let lineStrong = Color.white.opacity(0.15)
+    static let line = Color.fg.opacity(0.08)
+    static let lineStrong = Color.fg.opacity(0.15)
+    /// A card's edge.
+    static let edge = Color(dark: 0x222226, light: 0xE4E4E7)
 
     // Text
-    static let text = Color(hex: 0xF3F3F4)
-    static let muted = Color(hex: 0xA4A7AE)
+    static let text = Color(dark: 0xFAFAFA, light: 0x09090B)
+    static let muted = Color(dark: 0xA1A1AA, light: 0x71717A)
     /// For marks that only decorate. Anything a person needs to read uses `muted` or brighter.
-    static let faint = Color(hex: 0x868A92)
-    /// Ink on the off-white button.
-    static let ink = Color(hex: 0x151A21)
+    static let faint = Color(dark: 0x8A8A93, light: 0x8A8A93)
+    /// Ink on the primary button (white in the dark look, zinc in the light one).
+    static let ink = Color(dark: 0x18181B, light: 0xFFFFFF)
 
     // The brand: the blue of the Ignitris mark.
-    static let brand = Color(hex: 0x007BFF)
+    static let brand = Color(fixed: 0x007BFF)
     /// What is waiting for a person (the approvals): the one other place blue is used.
-    static let waiting = Color(hex: 0x65AAFF)
-    /// The system itself: selection, focus, live data. Neutral.
-    static let signal = Color(hex: 0xE9E9EC)
+    static let waiting = Color(dark: 0x60A5FA, light: 0x2563EB)
+    /// The system itself: selection, focus, live data, and the primary button.
+    static let signal = Color(dark: 0xFAFAFA, light: 0x18181B)
 
     // Meaning
-    static let positive = Color(hex: 0x9FD4BB)
-    static let caution = Color(hex: 0xE2C489)
-    static let negative = Color(hex: 0xEC9A8A)
-    static let neutral = Color(hex: 0xA7ACB8)
-    static let violet = Color(hex: 0xB9AED6)
+    static let positive = Color(dark: 0x4ADE80, light: 0x16A34A)
+    static let caution = Color(dark: 0xFBBF24, light: 0xB45309)
+    static let negative = Color(dark: 0xF87171, light: 0xDC2626)
+    static let neutral = Color(dark: 0xA1A1AA, light: 0x71717A)
+    static let violet = Color(dark: 0xA78BFA, light: 0x7C3AED)
 
-    // Quiet tones for dots and thin bars (never fills behind text): the same muted family as the stage dots.
-    static let butter = Color(hex: 0xD2BC92)
-    static let tangerine = Color(hex: 0xD9A28C)
-    static let lilac = Color(hex: 0xB9AED6)
-    static let lime = Color(hex: 0xA6CFBD)
-    static let sky = Color(hex: 0x9FBCE0)
+    // Tones for dots and thin bars (never fills behind text).
+    static let butter = Color(dark: 0xFBBF24, light: 0xB45309)
+    static let tangerine = Color(dark: 0xFB923C, light: 0xEA580C)
+    static let lilac = Color(dark: 0xA78BFA, light: 0x7C3AED)
+    static let lime = Color(dark: 0x4ADE80, light: 0x16A34A)
+    static let sky = Color(dark: 0x60A5FA, light: 0x2563EB)
 
-    /// Whatever is lit gets a soft white edge, not a colour.
-    static let sheenColors = [Color(hex: 0xF1F3F6), Color(hex: 0xC9CED7), Color(hex: 0xEEF0F4)]
+    /// Whatever is lit gets a soft edge in the text colour, not a colour.
+    static let sheenColors = [Color(dark: 0xFAFAFA, light: 0x18181B), Color(dark: 0xD4D4D8, light: 0x3F3F46), Color(dark: 0xF4F4F5, light: 0x27272A)]
     static func sheen(_ start: UnitPoint = .leading, _ end: UnitPoint = .trailing) -> LinearGradient {
         LinearGradient(colors: sheenColors, startPoint: start, endPoint: end)
     }
@@ -83,13 +85,6 @@ enum Theme {
         case .won: lime
         case .lost: tangerine
         }
-    }
-}
-
-extension Color {
-    init(hex: UInt32, opacity: Double = 1) {
-        self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
-                  blue: Double(hex & 0xFF) / 255, opacity: opacity)
     }
 }
 
@@ -174,34 +169,32 @@ extension View {
     func panel(radius: CGFloat = 15, fill: Color? = nil) -> some View {
         background {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(fill.map { AnyShapeStyle($0) } ?? AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x222326), Color(hex: 0x1B1C20), Color(hex: 0x191A1D)],
-                                                                                    startPoint: .topLeading, endPoint: .bottomTrailing)))
+                .fill(fill.map { AnyShapeStyle($0) } ?? AnyShapeStyle(Theme.card))
         }
         .overlay {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color(hex: 0x505258), Color(hex: 0x33353A), Color(hex: 0x34373E)],
-                                             startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                .strokeBorder(Theme.edge, lineWidth: 1)
         }
     }
 
     /// A sunk area inside a card: darker than the card, with a hairline edge.
     func well(radius: CGFloat = 11) -> some View {
-        background(Color(hex: 0x0A0C10, opacity: 0.34), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.07)))
+        background(Theme.well, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.fg.opacity(0.07)))
     }
 
     /// Frosted glass for things that float over other things: chips on a picture, notes in a feed, the toast.
-    func glass(radius: CGFloat = 16, tint: Color = .white.opacity(0.06)) -> some View {
+    func glass(radius: CGFloat = 16, tint: Color = Color.fg.opacity(0.06)) -> some View {
         background {
             ZStack {
-                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(hex: 0x1F2024, opacity: 0.94))
+                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(dark: 0x18181B, light: 0xFFFFFF, opacity: 0.96))
                 RoundedRectangle(cornerRadius: radius, style: .continuous).fill(tint)
             }
-            .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+            .shadow(color: Color.shade.opacity(0.35), radius: 14, y: 6)
         }
         .overlay {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color(hex: 0x505258), Color(hex: 0x33353A)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                .strokeBorder(Theme.edge, lineWidth: 1)
         }
     }
 }
@@ -248,7 +241,6 @@ private struct BehindWindow: NSViewRepresentable {
         v.blendingMode = .behindWindow
         v.state = .active
         v.isEmphasized = true
-        v.appearance = NSAppearance(named: .vibrantDark)
         return v
     }
     func updateNSView(_ v: NSVisualEffectView, context: Context) {}
@@ -293,7 +285,7 @@ struct WindowGlass: View {
             GeometryReader { geo in
                 let r = max(geo.size.width, geo.size.height)
                 ZStack {
-                    RadialGradient(colors: [.white.opacity(0.1), .white.opacity(0.03), .clear],
+                    RadialGradient(colors: [Color.fg.opacity(0.1), Color.fg.opacity(0.03), .clear],
                                    center: UnitPoint(x: 0.08, y: -0.05), startRadius: 0, endRadius: r * 0.7)
                     RadialGradient(colors: [Color(hex: 0x6E7C92).opacity(0.05), .clear],
                                    center: UnitPoint(x: 0.92, y: 1.02), startRadius: 0, endRadius: r * 0.6)
@@ -343,7 +335,7 @@ struct ConsoleGround: View {
                     WindowGlass(tint: 0.8)
                 }
                 if glow {
-                    RadialGradient(colors: [.white.opacity(0.04), .white.opacity(0.01), .clear],
+                    RadialGradient(colors: [Color.fg.opacity(0.04), Color.fg.opacity(0.01), .clear],
                                    center: UnitPoint(x: 0.3, y: -0.1), startRadius: 0, endRadius: max(w, h) * 0.8)
                 }
                 // `grid` is kept for the callers' sake; the approved look has no drawing grid.
@@ -369,7 +361,7 @@ struct DrawingGrid: View {
             while x < size.width { lines.move(to: CGPoint(x: x, y: 0)); lines.addLine(to: CGPoint(x: x, y: size.height)); x += pitch }
             var y = pitch
             while y < size.height { lines.move(to: CGPoint(x: 0, y: y)); lines.addLine(to: CGPoint(x: size.width, y: y)); y += pitch }
-            ctx.stroke(lines, with: .color(.white.opacity(0.03 * strength)), lineWidth: 1)
+            ctx.stroke(lines, with: .color(Color.fg.opacity(0.03 * strength)), lineWidth: 1)
             var crosses = Path()
             var cy = pitch
             var row = 1
@@ -385,9 +377,9 @@ struct DrawingGrid: View {
                 }
                 cy += pitch; row += 1
             }
-            ctx.stroke(crosses, with: .color(.white.opacity(0.13 * strength)), lineWidth: 1)
+            ctx.stroke(crosses, with: .color(Color.fg.opacity(0.13 * strength)), lineWidth: 1)
         }
-        .mask(LinearGradient(colors: [.white, .white.opacity(0.55), .white.opacity(0.2)], startPoint: .top, endPoint: .bottom))
+        .mask(LinearGradient(colors: [.white, Color.fg.opacity(0.55), Color.fg.opacity(0.2)], startPoint: .top, endPoint: .bottom))
         .allowsHitTesting(false)
     }
 }
@@ -561,7 +553,7 @@ struct Note: View {
     var icon = "info.circle"
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: icon).foregroundStyle(Theme.faint)
+            Glyph(icon, size: 12.5).foregroundStyle(Theme.faint).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             Text(text.keepAmountsTogether).textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -660,7 +652,7 @@ private struct ConsoleButton: View {
             .padding(.trailing, kind == .quiet ? 2 : h - (iconSide == .trailing ? 2 : 0))
             .padding(.vertical, kind == .quiet ? 1 : v)
             .foregroundStyle(foreground)
-            .underline(kind == .quiet, color: .white.opacity(hover ? 0.8 : 0.34))
+            .underline(kind == .quiet, color: Color.fg.opacity(hover ? 0.8 : 0.34))
             .background {
                 switch kind {
                 case .primary:
@@ -728,13 +720,13 @@ extension View {
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(warning ? Theme.caution.opacity(0.75) : focused ? Color.white.opacity(0.55) : Color(hex: 0x37393E), lineWidth: 1)
+                    .strokeBorder(warning ? Theme.caution.opacity(0.75) : focused ? Color.fg.opacity(0.55) : Color(hex: 0x37393E), lineWidth: 1)
                     .allowsHitTesting(false)
             }
             .overlay {
                 if focused {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color.white.opacity(0.08), lineWidth: 3)
+                        .stroke(Color.fg.opacity(0.08), lineWidth: 3)
                         .padding(-2)
                         .allowsHitTesting(false)
                 }
@@ -753,7 +745,7 @@ struct ConsoleField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if let icon { Image(systemName: icon).font(.system(size: 12, weight: .medium)).foregroundStyle(focused ? Theme.text : Theme.faint) }
+            if let icon { Glyph(icon, size: 12).foregroundStyle(focused ? Theme.text : Theme.faint) }
             TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Theme.faint))
                 .focused($focused)
                 .onSubmit(onSubmit)
@@ -812,8 +804,8 @@ struct Tick: View {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(isOn ? AnyShapeStyle(Color(hex: 0xEAF0F8)) : AnyShapeStyle(Theme.well))
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .strokeBorder(isOn ? .white.opacity(0.25) : Theme.lineStrong, lineWidth: 1)
-                    if isOn { Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.ink) }
+                        .strokeBorder(isOn ? Color.fg.opacity(0.25) : Theme.lineStrong, lineWidth: 1)
+                    if isOn { Glyph("checkmark", size: 9.5).foregroundStyle(Theme.ink) }
                 }
                 .frame(width: 17, height: 17)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3.5 }
@@ -865,7 +857,7 @@ struct Initials: View {
                     shape.fill(Color(hex: 0x25272D))
                 }
             }
-            .overlay(shape.strokeBorder(round ? Color.white.opacity(0.12) : Color(hex: 0x40434A), lineWidth: 1))
+            .overlay(shape.strokeBorder(round ? Color.fg.opacity(0.12) : Color(hex: 0x40434A), lineWidth: 1))
             .accessibilityHidden(true)
     }
 }

@@ -82,7 +82,7 @@ struct LiveFooter: View {
             HStack(spacing: 3) {
                 ForEach(steps) { step in
                     Capsule()
-                        .fill(step.state == .done ? Ov.text.opacity(0.85) : .white.opacity(0.1))
+                        .fill(step.state == .done ? Ov.text.opacity(0.85) : Color.fg.opacity(0.1))
                         .overlay(Capsule().strokeBorder(step.state == .next ? Ov.text.opacity(0.85) : .clear, lineWidth: 1))
                         .frame(width: 14 * min(scale, 1.3), height: 5)
                 }
@@ -204,7 +204,7 @@ private struct LaunchGauge: View {
     var body: some View {
         HStack(spacing: 13) {
             RingGauge(share: Double(done) / Double(max(of, 1)), size: 48 * min(scale, 1.2), line: 4.5, tone: Theme.positive) {
-                Image(systemName: "flag.checkered").font(.system(size: 13 * min(scale, 1.2), weight: .regular)).foregroundStyle(Theme.muted)
+                Glyph("flag.checkered", size: 13 * min(scale, 1.2)).foregroundStyle(Theme.muted)
             }
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Numeral("\(done)", style: .bigMetric, rigid: true)
@@ -281,7 +281,7 @@ private struct LaunchSequence: View {
 
     @ViewBuilder private var sample: some View {
         HStack(spacing: 8) {
-            Image(systemName: "testtube.2").font(.system(size: 12 * scale)).foregroundStyle(Theme.muted)
+            Glyph("testtube.2", size: 12 * scale).foregroundStyle(Theme.muted)
             Text("Want to see Ignitris with a year of results?").textStyle(.label).foregroundStyle(Theme.muted).fixedSize()
         }
         Button("Open the Sample Gym", action: openSample).buttonStyle(.quietAction).fixedSize()
@@ -301,10 +301,10 @@ private struct LaunchRow: View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         HStack(alignment: .center, spacing: 0) {
             // The end of the hairline that runs in from the step's slab.
-            Rectangle().fill(.white.opacity(next ? 0.8 : later ? 0.2 : 0.4)).frame(width: 14, height: 1)
+            Rectangle().fill(Color.fg.opacity(next ? 0.8 : later ? 0.2 : 0.4)).frame(width: 14, height: 1)
             HStack(alignment: .center, spacing: 0) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(later ? 0.12 : 0.3))
+                    RoundedRectangle(cornerRadius: 1.5).fill(Color.fg.opacity(later ? 0.12 : 0.3))
                     if next { SheenBar(width: 3) }
                 }
                 .frame(width: 3)
@@ -338,8 +338,8 @@ private struct LaunchRow: View {
             }
             .padding(.leading, 12).padding(.trailing, 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(shape.fill(.white.opacity(next ? 0.085 : 0.032)))
-            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(next ? 0.24 : 0.1), .white.opacity(0.035)], startPoint: .top, endPoint: .bottom)))
+            .background(shape.fill(Color.fg.opacity(next ? 0.085 : 0.032)))
+            .overlay(shape.strokeBorder(LinearGradient(colors: [Color.fg.opacity(next ? 0.24 : 0.1), Color.fg.opacity(0.035)], startPoint: .top, endPoint: .bottom)))
         }
         .padding(.trailing, 14).padding(.vertical, 4)
         .accessibilityElement(children: .contain)
@@ -389,10 +389,10 @@ private struct LaunchStack: View {
                 let from = x + s * Iso.cx + 5
                 let alpha: Double = step.state == .next ? 0.8 : step.state == .later ? 0.2 : 0.4
                 ctx.stroke(Path(roundedRect: CGRect(x: from, y: mid - 3.5, width: 7, height: 7), cornerRadius: 1),
-                           with: .color(.white.opacity(min(1, alpha + 0.3))), lineWidth: 1)
+                           with: .color(Color.fg.opacity(min(1, alpha + 0.3))), lineWidth: 1)
                 var line = Path()
                 line.move(to: CGPoint(x: from + 7, y: mid)); line.addLine(to: CGPoint(x: size.width, y: mid))
-                ctx.stroke(line, with: .color(.white.opacity(alpha)), lineWidth: 1)
+                ctx.stroke(line, with: .color(Color.fg.opacity(alpha)), lineWidth: 1)
             }
         }
         .accessibilityHidden(true)
@@ -461,7 +461,7 @@ private struct LiveWorthBar: View {
             }
             let w = (size.width - x - gap * CGFloat(months - 1)) / CGFloat(months)
             for _ in 0..<months {
-                ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: max(1, w), height: size.height), cornerRadius: 2), with: .color(Color.white.opacity(0.18)))
+                ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: max(1, w), height: size.height), cornerRadius: 2), with: .color(Color.fg.opacity(0.18)))
                 x += w + gap
             }
         }
@@ -582,9 +582,9 @@ private struct LiveTile<Extra: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         let mark = icon.map {
-            Image(systemName: $0).font(.system(size: 11 * min(scale, 1.2), weight: .medium)).foregroundStyle(on ? Theme.ink : Theme.muted)
+            Glyph($0, size: 11 * min(scale, 1.2)).foregroundStyle(on ? Theme.ink : Theme.muted)
                 .frame(width: 26 * min(scale, 1.2), height: 26 * min(scale, 1.2))
-                .background(on ? Color(hex: 0xEAF0F8) : .white.opacity(0.07), in: Circle())
+                .background(on ? Color(hex: 0xEAF0F8) : Color.fg.opacity(0.07), in: Circle())
         }
         Group {
             if compact {
@@ -620,12 +620,12 @@ private struct LiveTile<Extra: View>: View {
             if tone != nil {
                 shape.fill(LinearGradient(colors: [Color(hex: 0x222326), Color(hex: 0x1B1C20), Color(hex: 0x191A1D)],
                                           startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay(shape.strokeBorder(on ? AnyShapeStyle(Color.white.opacity(0.55))
+                    .overlay(shape.strokeBorder(on ? AnyShapeStyle(Color.fg.opacity(0.55))
                                                    : AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x505258), Color(hex: 0x33353A)], startPoint: .top, endPoint: .bottom))))
             }
         }
         .modifier(LiveTileGlass(glass: tone == nil, radius: radius))
-        .overlay(shape.strokeBorder(.white.opacity(on ? 0.95 : tone == nil ? 0 : 0.35), lineWidth: on ? 2 : 0.75))
+        .overlay(shape.strokeBorder(Color.fg.opacity(on ? 0.95 : tone == nil ? 0 : 0.35), lineWidth: on ? 2 : 0.75))
         .contentShape(shape)
     }
 }
@@ -652,7 +652,7 @@ private struct LiveHairBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.1))
+                Capsule().fill(Color.fg.opacity(0.1))
                 // Nothing at all for none: a stub would read as a few.
                 if share > 0 { Capsule().fill(tone).frame(width: max(3, geo.size.width * min(share, 1))) }
             }
@@ -899,10 +899,10 @@ private struct LivePlacesField: View {
                             link.move(to: spots[i - 1].center); link.addLine(to: s.center)
                         }
                     }
-                    ctx.stroke(pads, with: .color(.white.opacity(0.08)), lineWidth: 1)
-                    ctx.stroke(link, with: .color(.white.opacity(0.18)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                    ctx.stroke(pads, with: .color(Color.fg.opacity(0.08)), lineWidth: 1)
+                    ctx.stroke(link, with: .color(Color.fg.opacity(0.18)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
                     if let hub = plan.hub {
-                        ctx.stroke(Iso.footprint(side: side * 1.4, corner: side * 0.32, at: hub), with: .color(.white.opacity(0.2)), lineWidth: 1)
+                        ctx.stroke(Iso.footprint(side: side * 1.4, corner: side * 0.32, at: hub), with: .color(Color.fg.opacity(0.2)), lineWidth: 1)
                     }
                     for s in spots { tower(s, side: side, in: &ctx) }
                     if let hub = plan.hub {
@@ -1031,8 +1031,8 @@ private struct LiveDataPath: View {
                         pads.addPath(Iso.footprint(side: sp.slab.side * 1.36, corner: sp.slab.side * 0.3, at: sp.slab.center))
                         if i > 0 { link.move(to: spots[i - 1].slab.center); link.addLine(to: sp.slab.center) }
                     }
-                    ctx.stroke(pads, with: .color(.white.opacity(0.09)), lineWidth: 1)
-                    ctx.stroke(link, with: .color(.white.opacity(hasFile ? 0.5 : 0.3)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                    ctx.stroke(pads, with: .color(Color.fg.opacity(0.09)), lineWidth: 1)
+                    ctx.stroke(link, with: .color(Color.fg.opacity(hasFile ? 0.5 : 0.3)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                     for sp in spots { Iso.draw(sp.slab, in: &ctx) }
                     // A small square where each line crosses from one part to the next, as on a wiring drawing.
                     for i in 1..<3 {
@@ -1040,7 +1040,7 @@ private struct LiveDataPath: View {
                         let m = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
                         ctx.fill(Path(CGRect(x: m.x - 3.5, y: m.y - 3.5, width: 7, height: 7)), with: .color(Theme.page))
                         ctx.stroke(Path(roundedRect: CGRect(x: m.x - 3.5, y: m.y - 3.5, width: 7, height: 7), cornerRadius: 1),
-                                   with: .color(.white.opacity(0.7)), lineWidth: 1)
+                                   with: .color(Color.fg.opacity(0.7)), lineWidth: 1)
                     }
                     for sp in spots {
                         Iso.leader(from: CGPoint(x: sp.slab.center.x, y: sp.plate.y + plate / 2),
@@ -1184,10 +1184,10 @@ private struct LiveListGhost: View {
                 .padding(.horizontal, 14)
                 .frame(height: head)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.white.opacity(0.022))
+                .background(Color.fg.opacity(0.022))
                 Rectangle().fill(Theme.line).frame(height: 1)
                 Canvas { ctx, size in
-                    let bar = Color.white.opacity(0.085)
+                    let bar = Color.fg.opacity(0.085)
                     func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> Path {
                         Path(roundedRect: CGRect(x: x, y: y - h / 2, width: max(w, 4), height: h), cornerRadius: h / 2)
                     }
@@ -1201,16 +1201,16 @@ private struct LiveListGhost: View {
                             let w = k == 0 ? unit * 1.9 : unit
                             switch t {
                             case "Name":
-                                ctx.fill(box(x, y - 8, w * vary(k) * 0.8, 8), with: .color(.white.opacity(0.13)))
-                                ctx.fill(box(x, y + 8, w * vary(k + 3), 5), with: .color(.white.opacity(0.06)))
+                                ctx.fill(box(x, y - 8, w * vary(k) * 0.8, 8), with: .color(Color.fg.opacity(0.13)))
+                                ctx.fill(box(x, y + 8, w * vary(k + 3), 5), with: .color(Color.fg.opacity(0.06)))
                             case "Status":
                                 ctx.stroke(Path(roundedRect: CGRect(x: x, y: y - 10, width: min(w * 0.8, 74), height: 20), cornerRadius: 10),
-                                           with: .color(.white.opacity(0.1)), lineWidth: 1)
-                                ctx.fill(Path(ellipseIn: CGRect(x: x + 8, y: y - 3, width: 6, height: 6)), with: .color(.white.opacity(0.16)))
+                                           with: .color(Color.fg.opacity(0.1)), lineWidth: 1)
+                                ctx.fill(Path(ellipseIn: CGRect(x: x + 8, y: y - 3, width: 6, height: 6)), with: .color(Color.fg.opacity(0.16)))
                             case "Days since":
-                                ctx.fill(box(x, y, 16, 8), with: .color(.white.opacity(0.13)))
-                                ctx.fill(box(x + 26, y, min(w - 30, 60), 4), with: .color(.white.opacity(0.06)))
-                                ctx.fill(box(x + 26, y, min(w - 30, 60) * (vary(k) - 0.4), 4), with: .color(.white.opacity(0.18)))
+                                ctx.fill(box(x, y, 16, 8), with: .color(Color.fg.opacity(0.13)))
+                                ctx.fill(box(x + 26, y, min(w - 30, 60), 4), with: .color(Color.fg.opacity(0.06)))
+                                ctx.fill(box(x + 26, y, min(w - 30, 60) * (vary(k) - 0.4), 4), with: .color(Color.fg.opacity(0.18)))
                             default:
                                 ctx.fill(box(x, y, w * vary(k), 7), with: .color(bar))
                             }
@@ -1218,7 +1218,7 @@ private struct LiveListGhost: View {
                         }
                         var rule = Path()
                         rule.move(to: CGPoint(x: 14, y: CGFloat(r + 1) * row)); rule.addLine(to: CGPoint(x: size.width - 14, y: CGFloat(r + 1) * row))
-                        ctx.stroke(rule, with: .color(.white.opacity(0.06)), lineWidth: 1)
+                        ctx.stroke(rule, with: .color(Color.fg.opacity(0.06)), lineWidth: 1)
                         r += 1
                     }
                 }
@@ -1226,7 +1226,7 @@ private struct LiveListGhost: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .panel()
-        .mask(LinearGradient(stops: [.init(color: .white, location: 0), .init(color: .white.opacity(0.7), location: 0.45), .init(color: .clear, location: 1)],
+        .mask(LinearGradient(stops: [.init(color: .white, location: 0), .init(color: Color.fg.opacity(0.7), location: 0.45), .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -1524,7 +1524,7 @@ private struct LiveMemberList: View {
         }
         .emptyState {
             VStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").font(.system(size: 20 * scale, weight: .light)).foregroundStyle(Theme.muted)
+                Glyph("magnifyingglass", size: 20 * scale).foregroundStyle(Theme.muted)
                 Text("No members match").textStyle(.title).foregroundStyle(Theme.text)
                 Text("Try a different search, or clear the filters.").textStyle(.body).foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
@@ -1605,7 +1605,7 @@ private struct LiveDaysBar: View {
                 Text(Format.int(Double(days))).textStyle(.bodyStrong).foregroundStyle(quiet ? Theme.butter : Theme.text)
                     .frame(minWidth: 26 * scale, alignment: .trailing).fixedSize()
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.1))
+                    Capsule().fill(Color.fg.opacity(0.1))
                     if days > 0 {
                         Capsule().fill(quiet ? Theme.butter : Theme.text.opacity(0.75))
                             .frame(width: max(3, 60 * min(Double(days), longest) / longest))
@@ -1635,11 +1635,11 @@ private struct LiveMenuChip<Content: View>: View {
             HStack(spacing: 7) {
                 if on { Circle().fill(Theme.text).frame(width: 5, height: 5) }
                 Text(value).textStyle(.label).foregroundStyle(on ? Theme.text : Theme.text.opacity(0.82)).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+                Glyph("chevron.down", size: 10 * scale).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
             .padding(.horizontal, 12).padding(.vertical, 7.5)
-            .background(Capsule().fill(.white.opacity(on ? 0.14 : hover ? 0.1 : 0.055)))
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(on ? 0.34 : 0.17), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
+            .background(Capsule().fill(Color.fg.opacity(on ? 0.14 : hover ? 0.1 : 0.055)))
+            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(on ? 0.34 : 0.17), Color.fg.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
             .contentShape(Capsule())
         }
         .menuStyle(.button)
@@ -1662,18 +1662,18 @@ private struct LiveToggleChip: View {
         Button { isOn.toggle() } label: {
             HStack(spacing: 7) {
                 ZStack {
-                    Circle().strokeBorder(.white.opacity(isOn ? 0 : 0.4), lineWidth: 1)
+                    Circle().strokeBorder(Color.fg.opacity(isOn ? 0 : 0.4), lineWidth: 1)
                     if isOn {
                         Circle().fill(Theme.text)
-                        Image(systemName: "checkmark").font(.system(size: 6.5 * scale, weight: .black)).foregroundStyle(Theme.ink)
+                        Glyph("checkmark", size: 6.5 * scale).foregroundStyle(Theme.ink)
                     }
                 }
                 .frame(width: 12 * scale, height: 12 * scale)
                 Text(title).textStyle(.label).foregroundStyle(isOn ? Theme.text : Theme.text.opacity(0.82)).lineLimit(1)
             }
             .padding(.horizontal, 12).padding(.vertical, 7.5)
-            .background(Capsule().fill(.white.opacity(isOn ? 0.14 : hover ? 0.1 : 0.055)))
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(isOn ? 0.34 : 0.17), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
+            .background(Capsule().fill(Color.fg.opacity(isOn ? 0.14 : hover ? 0.1 : 0.055)))
+            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(isOn ? 0.34 : 0.17), Color.fg.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -2080,7 +2080,7 @@ struct LiveSetupView: View {
                 VStack(alignment: .leading, spacing: 9) {
                     ChipFlow(spacing: 7) {
                         Text("What Ignitris reads").eyebrow(Theme.muted)
-                        Image(systemName: "arrow.left").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Theme.muted)
+                        Glyph("arrow.left", size: 10 * scale).foregroundStyle(Theme.muted)
                         Text("Column in your file").eyebrow(Theme.muted)
                     }
                     .accessibilityElement(children: .ignore)
@@ -2218,7 +2218,7 @@ struct ReimportSheet: View {
                 if let now = model.members {
                     HStack(alignment: .center, spacing: 14) {
                         ReimportCount(label: "In your list now", value: Format.int(Double(now.members.count)))
-                        Image(systemName: "arrow.right").font(.system(size: 12 * scale, weight: .regular)).foregroundStyle(Theme.muted)
+                        Glyph("arrow.right", size: 12 * scale).foregroundStyle(Theme.muted)
                         ReimportCount(label: "In this file", value: model.reimportPreview.map { Format.int(Double($0.members.count)) } ?? "…", lit: true)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 10)
@@ -2241,7 +2241,7 @@ struct ReimportSheet: View {
             .scrollContentBackground(.hidden)
             Rectangle().fill(Theme.line).frame(height: 1)
             HStack(spacing: 10) {
-                Image(systemName: "lock").font(.system(size: 11 * scale)).foregroundStyle(Theme.muted)
+                Glyph("lock", size: 11 * scale).foregroundStyle(Theme.muted)
                 Text("Ignitris keeps only the columns it matches.").textStyle(.label).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
@@ -2253,7 +2253,7 @@ struct ReimportSheet: View {
             }
             .controlSize(.large)
             .padding(.horizontal, 22).padding(.vertical, 16)
-            .background(.white.opacity(0.025))
+            .background(Color.fg.opacity(0.025))
         }
         .frame(width: 820, height: 680)
         .background(ConsoleGround(glow: true, grid: 40))

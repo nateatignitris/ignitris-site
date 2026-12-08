@@ -89,7 +89,7 @@ enum Iso {
                 let b = point(s / 2, -s / 2 + d, 0, origin: c)
                 slots.move(to: CGPoint(x: b.x, y: b.y - z0)); slots.addLine(to: CGPoint(x: b.x, y: b.y - z1))
             }
-            ctx.stroke(slots, with: .color(m.look == .lit ? Color.black.opacity(0.55) : Color.white.opacity(m.look == .wire ? 0.2 : 0.28)), lineWidth: 1)
+            ctx.stroke(slots, with: .color(m.look == .lit ? Color.shade.opacity(0.55) : Color.fg.opacity(m.look == .wire ? 0.2 : 0.28)), lineWidth: 1)
         }
 
         // The top.
@@ -108,22 +108,22 @@ enum Iso {
         // Edges: the top all round, the foot along the front, and the two outer uprights.
         var front = ctx
         front.clip(to: Path(CGRect(x: bb.minX - 2, y: c.y, width: bb.width + 4, height: bb.height)))
-        front.stroke(bottom, with: .color(.white.opacity(lineAlpha * (m.look == .lit ? 0.5 : 0.8))), lineWidth: 1)
+        front.stroke(bottom, with: .color(Color.fg.opacity(lineAlpha * (m.look == .lit ? 0.5 : 0.8))), lineWidth: 1)
         var ups = Path()
         ups.move(to: CGPoint(x: bb.minX + 0.5, y: topC.y)); ups.addLine(to: CGPoint(x: bb.minX + 0.5, y: c.y))
         ups.move(to: CGPoint(x: bb.maxX - 0.5, y: topC.y)); ups.addLine(to: CGPoint(x: bb.maxX - 0.5, y: c.y))
-        ctx.stroke(ups, with: .color(.white.opacity(lineAlpha * (m.look == .lit ? 0.5 : 0.8))), lineWidth: 1)
+        ctx.stroke(ups, with: .color(Color.fg.opacity(lineAlpha * (m.look == .lit ? 0.5 : 0.8))), lineWidth: 1)
         ctx.stroke(top, with: .color((m.edge ?? .white).opacity(m.edge == nil ? lineAlpha : 0.9)), lineWidth: m.look == .lit ? 1.4 : 1)
 
         // A second line set in from the edge was decoration; the approved look leaves the top plain.
         if Iso.decorated, s >= 60 {
             let inset = footprint(side: s * 0.72, corner: r * 0.66, at: topC)
-            ctx.stroke(inset, with: .color(.white.opacity(m.look == .lit ? 0.5 : lineAlpha * 0.55)), lineWidth: 1)
+            ctx.stroke(inset, with: .color(Color.fg.opacity(m.look == .lit ? 0.5 : lineAlpha * 0.55)), lineWidth: 1)
             let k = s * 0.36 - r * 0.2
             for (u, v) in [(-k, -k), (k, -k), (k, k), (-k, k)] {
                 let p = point(u * 0.82, v * 0.82, 0, origin: topC)
                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - 1.6, y: p.y - 1.1, width: 3.2, height: 2.2)),
-                         with: .color(.white.opacity(m.look == .lit ? 0.9 : lineAlpha)))
+                         with: .color(Color.fg.opacity(m.look == .lit ? 0.9 : lineAlpha)))
             }
         }
 
@@ -149,7 +149,7 @@ enum Iso {
             g.scaleBy(x: 1.2247, y: 0.7071)
             let image = g.resolve(Image(systemName: name).symbolRenderingMode(.monochrome))
             var tinted = g
-            tinted.addFilter(.colorMultiply(.white.opacity(m.look == .wire ? 0.5 : m.look == .lit ? 0.95 : 0.75)))
+            tinted.addFilter(.colorMultiply(Color.fg.opacity(m.look == .wire ? 0.5 : m.look == .lit ? 0.95 : 0.75)))
             let w = s * 0.22
             let ratio = image.size.height / max(image.size.width, 1)
             tinted.draw(image, in: CGRect(x: -w / 2, y: -w * ratio / 2, width: w, height: w * ratio))
@@ -176,7 +176,7 @@ enum Iso {
             let b = point(u * k, v * k, lower.height, origin: lower.center)
             p.move(to: a); p.addLine(to: b)
         }
-        ctx.stroke(p, with: .color(.white.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+        ctx.stroke(p, with: .color(Color.fg.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
     }
 }
 
@@ -332,10 +332,10 @@ struct ClubField: View {
                     // The floor: a pad under every slab, and a dashed line from Ignitris to each club.
                     var links = Path()
                     for s in spots where s.club != nil { links.move(to: hub.center); links.addLine(to: s.center) }
-                    ctx.stroke(links, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
+                    ctx.stroke(links, with: .color(Color.fg.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
                     for s in spots {
                         let pad = Iso.footprint(side: side * 1.36, corner: side * 0.32, at: s.center)
-                        ctx.stroke(pad, with: .color(.white.opacity(s.club == nil ? 0.22 : s.club?.name == pointed ? 0.3 : 0.08)), lineWidth: 1)
+                        ctx.stroke(pad, with: .color(Color.fg.opacity(s.club == nil ? 0.22 : s.club?.name == pointed ? 0.3 : 0.08)), lineWidth: 1)
                     }
                     for s in spots {
                         if let club = s.club {
@@ -476,8 +476,8 @@ struct OfferSteps: View {
             pads.addPath(Iso.footprint(side: side * 1.24, corner: side * 0.26, at: centre(i)))
             if i > 0 { link.move(to: centre(i - 1)); link.addLine(to: centre(i)) }
         }
-        ctx.stroke(pads, with: .color(.white.opacity(0.07)), lineWidth: 1)
-        ctx.stroke(link, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+        ctx.stroke(pads, with: .color(Color.fg.opacity(0.07)), lineWidth: 1)
+        ctx.stroke(link, with: .color(Color.fg.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
 
         for i in 0..<n {
             let look: IsoLook = i == lit ? .lit : off.contains(i) ? .wire : .solid

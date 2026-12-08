@@ -110,7 +110,7 @@ struct WelcomeView: View {
                     Button { model.startSetup() } label: {
                         HStack(spacing: 10) {
                             Text(model.draftExists ? (model.draftName.map { "Continue Setting Up \($0)" } ?? "Continue Setting Up Your Gym") : "Set Up Your Gym")
-                            Image(systemName: "arrow.right").font(.system(size: 12 * scale, weight: .medium))
+                            Glyph("arrow.right", size: 12 * scale)
                         }
                         .frame(minWidth: 250, maxWidth: .infinity)
                     }
@@ -194,7 +194,7 @@ private struct Frame: View {
             var p = Path()
             p.addRect(CGRect(x: inset, y: inset, width: size.width - inset * 2, height: size.height - inset * 2))
             p.move(to: CGPoint(x: split, y: inset)); p.addLine(to: CGPoint(x: split, y: size.height - inset))
-            ctx.stroke(p, with: .color(.white.opacity(0.1)), lineWidth: 1)
+            ctx.stroke(p, with: .color(Color.fg.opacity(0.1)), lineWidth: 1)
             var cells = Path(), ticks = Path()
             for y in rules where y > inset + 20 && y < size.height - inset - 20 {
                 cells.move(to: CGPoint(x: split, y: y.rounded() + 0.5)); cells.addLine(to: CGPoint(x: size.width - inset, y: y.rounded() + 0.5))
@@ -208,8 +208,8 @@ private struct Frame: View {
                 let y = inset + (size.height - inset * 2) * CGFloat(k) / 8
                 ticks.move(to: CGPoint(x: split - 4, y: y)); ticks.addLine(to: CGPoint(x: split + 4, y: y))
             }
-            ctx.stroke(cells, with: .color(.white.opacity(0.075)), lineWidth: 1)
-            ctx.stroke(ticks, with: .color(.white.opacity(0.24)), lineWidth: 1)
+            ctx.stroke(cells, with: .color(Color.fg.opacity(0.075)), lineWidth: 1)
+            ctx.stroke(ticks, with: .color(Color.fg.opacity(0.24)), lineWidth: 1)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -245,7 +245,7 @@ private struct StepNote: View {
             Callout(length: 34).opacity(on ? 1 : 0.5).padding(.top, 4)
             HStack(alignment: .top, spacing: 14) {
                 ZStack(alignment: .top) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.16))
+                    RoundedRectangle(cornerRadius: 1.5).fill(Color.fg.opacity(0.16))
                     if on {
                         SheenBar(width: 3)
                             .mask(alignment: .top) { Rectangle().scaleEffect(x: 1, y: fill, anchor: .top) }

@@ -79,11 +79,11 @@ struct TeamFace: View {
     let name: String
     var size: CGFloat = 28
     var body: some View {
-        Text(initials(name)).font(.ig(size * 0.34, .medium)).tracking(-0.2).foregroundStyle(.white.opacity(0.92))
+        Text(initials(name)).font(.ig(size * 0.34, .medium)).tracking(-0.2).foregroundStyle(Color.fg.opacity(0.92))
             .frame(width: size, height: size)
             .background(Circle().fill(LinearGradient(colors: [avatarTint(name).opacity(1), avatarTint(name).opacity(0.7)], startPoint: .top, endPoint: .bottom)))
             .overlay(Circle().strokeBorder(Ov.bar, lineWidth: 2))
-            .overlay(Circle().strokeBorder(.white.opacity(0.12), lineWidth: 0.5).padding(2))
+            .overlay(Circle().strokeBorder(Color.fg.opacity(0.12), lineWidth: 0.5).padding(2))
     }
 }
 

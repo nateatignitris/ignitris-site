@@ -10,33 +10,36 @@ import IgnitrisStore
 
 /// The colours of the new look.
 enum Ov {
-    static let ground = [Color(hex: 0x18191C), Color(hex: 0x111214), Color(hex: 0x101114)]
-    static let rail = Color(hex: 0x101113)
-    static let bar = Color(hex: 0x131416)
-    static let hair = Color(hex: 0x2E2F32)
-    static let text = Color(hex: 0xF3F3F4)
-    static let text2 = Color(hex: 0xBEC0C5)
-    static let text3 = Color(hex: 0x9599A2)
-    static let soft = Color(hex: 0xD7D9DD)
-    static let control = Color(hex: 0x1C1D21)
-    static let controlHover = Color(hex: 0x222429)
-    static let controlEdge = Color(hex: 0x37393E)
-    static let controlEdgeHover = Color(hex: 0x474A51)
+    // Zinc: the page, the rail and the top bar are one ground; cards sit on it with a hairline edge.
+    static let ground = [Color(dark: 0x09090B, light: 0xFAFAFA), Color(dark: 0x09090B, light: 0xFAFAFA), Color(dark: 0x09090B, light: 0xFAFAFA)]
+    static let rail = Color(dark: 0x09090B, light: 0xFAFAFA)
+    static let bar = Color(dark: 0x09090B, light: 0xFAFAFA)
+    static let hair = Color(dark: 0x1F1F23, light: 0xE4E4E7)
+    static let text = Color(dark: 0xFAFAFA, light: 0x09090B)
+    static let text2 = Color(dark: 0xD4D4D8, light: 0x3F3F46)
+    static let text3 = Color(dark: 0xA1A1AA, light: 0x71717A)
+    static let soft = Color(dark: 0xE4E4E7, light: 0x27272A)
+    static let control = Color(dark: 0x111113, light: 0xFFFFFF)
+    static let controlHover = Color(dark: 0x1A1A1D, light: 0xF4F4F5)
+    static let controlEdge = Color(dark: 0x27272A, light: 0xE4E4E7)
+    static let controlEdgeHover = Color(dark: 0x3F3F46, light: 0xD4D4D8)
     /// Where you are, and the one number to act on.
-    static let accent = Color(hex: 0x66AEFF)
+    static let accent = Color(dark: 0x60A5FA, light: 0x2563EB)
     /// The logo's blue, for the one button that matters.
-    static let blue = Color(hex: 0x2679FC)
-    static let panelEdge = [Color(hex: 0x505258), Color(hex: 0x33353A), Color(hex: 0x34373E)]
-    static let rule = Color(hex: 0x34363B)
-    static let tile = Color(hex: 0x25272D)
-    static let tileEdge = Color(hex: 0x40434A)
+    static let blue = Color(dark: 0x3B82F6, light: 0x2563EB)
+    static let panelEdge = [Color(dark: 0x222226, light: 0xE4E4E7), Color(dark: 0x222226, light: 0xE4E4E7), Color(dark: 0x222226, light: 0xE4E4E7)]
+    static let rule = Color(dark: 0x222226, light: 0xE4E4E7)
+    static let tile = Color(dark: 0x1C1C1F, light: 0xFFFFFF)
+    static let tileEdge = Color(dark: 0x2E2E33, light: 0xE4E4E7)
+    /// A card on the ground.
+    static let card = Color(dark: 0x111113, light: 0xFFFFFF)
 
     static func stage(_ s: Stage) -> Color {
         switch s {
-        case .draft: Color(hex: 0xA7ACB8)
-        case .pilot: Color(hex: 0xD2BC92)
-        case .proven: Color(hex: 0xA6CFBD)
-        case .always: Color(hex: 0xB9AED6)
+        case .draft: Color(dark: 0xA1A1AA, light: 0x71717A)
+        case .pilot: Color(dark: 0x60A5FA, light: 0x2563EB)
+        case .proven: Color(dark: 0x4ADE80, light: 0x16A34A)
+        case .always: Color(dark: 0xA78BFA, light: 0x7C3AED)
         }
     }
 }
@@ -67,7 +70,7 @@ extension View {
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(hover ? Ov.controlEdgeHover : Ov.controlEdge))
     }
 
-    /// A panel: a graphite slab with an edge that catches the light from above.
+    /// A panel: a zinc card with a hairline edge.
     func ovPanel(_ colors: [Color], radius: CGFloat = 15) -> some View {
         background(RoundedRectangle(cornerRadius: radius, style: .continuous)
             .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)))
@@ -77,8 +80,8 @@ extension View {
 
     /// A box inside a panel: a little darker than the panel, with a faint edge. Each part of a panel gets its own.
     func ovBox(radius: CGFloat = 11) -> some View {
-        background(Color(hex: 0x0A0C10, opacity: 0.34), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.07)))
+        background(Color(dark: 0x0C0C0E, light: 0xFAFAFA), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.fg.opacity(0.07)))
     }
 }
 
@@ -146,105 +149,66 @@ private struct SideRail: View {
     let selected: String
     let select: (String) -> Void
 
-    /// Where the pointer is over the rail, for the dock's magnification.
-    @State private var pointer: CGFloat?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// How much an icon grows with the pointer near it: most under the pointer, nothing two icons away.
-    private func magnify(_ i: Int) -> CGFloat {
-        guard let y = pointer, !reduceMotion else { return 1 }
-        let s = min(scale, 1.4), pitch = 43 * s + 9
-        let center = 84 + CGFloat(i) * pitch + 43 * s / 2
-        let d = abs(y - center) / (pitch * 1.6)
-        return 1 + 0.2 * max(0, cos(min(d, 1) * .pi / 2))
-    }
-
     var body: some View {
-        VStack(spacing: 9) {
+        let s = min(scale, 1.4)
+        VStack(spacing: 4) {
             // The window's close, minimise and zoom buttons sit in this strip, level with the top bar.
-            Color.clear.frame(height: 66 + 18)
-            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+            Color.clear.frame(height: 66 + 12)
+            ForEach(items) { item in
                 Button { select(item.id) } label: {
-                    RailIcon(symbol: item.icon, on: item.id == selected, count: item.count, magnify: magnify(i), title: item.title, shortcut: item.shortcut)
+                    RailIcon(symbol: item.icon, title: item.title, on: item.id == selected, count: item.count)
                 }
                 .buttonStyle(.plain)
+                .help(item.shortcut.map { "\(item.title)  \($0)" } ?? item.title)
                 .accessibilityLabel(item.count > 0 ? "\(item.title), \(item.count) waiting" : item.title)
                 .accessibilityAddTraits(item.id == selected ? .isSelected : [])
             }
             Spacer(minLength: 12)
-            SettingsLink { RailIcon(symbol: "slider.horizontal.3", on: false) }
+            SettingsLink { RailIcon(symbol: "slider.horizontal.3", title: "Settings", on: false) }
                 .buttonStyle(.plain)
                 .help("Settings  ⌘,")
                 .accessibilityLabel("Settings")
-                .padding(.bottom, 18)
+                .padding(.bottom, 14)
         }
-        .frame(width: 76 + (min(scale, 1.4) - 1) * 30)
+        .frame(width: 92 + (s - 1) * 34)
         .frame(maxHeight: .infinity)
-        .onContinuousHover(coordinateSpace: .local) { phase in
-            switch phase {
-            case .active(let p): pointer = p.y
-            case .ended: pointer = nil
-            }
-        }
-        .animation(.spring(response: 0.26, dampingFraction: 0.78), value: pointer)
         .background(Ov.rail.ignoresSafeArea())
         .overlay(alignment: .trailing) { Rectangle().fill(Ov.hair).frame(width: 1).ignoresSafeArea() }
     }
 }
 
+/// One page in the menu: our icon with the page's name under it, so nobody has to guess what an icon means.
 private struct RailIcon: View {
     @Environment(\.textScale) private var scale
     let symbol: String
+    let title: String
     let on: Bool
     var count = 0
-    var magnify: CGFloat = 1
-    var title: String? = nil
-    var shortcut: String? = nil
     @State private var hover = false
 
     var body: some View {
         let s = min(scale, 1.4)
-        Image(systemName: symbol)
-            .font(.system(size: 17 * s, weight: .light))
-            .scaleEffect(magnify)
-            .foregroundStyle(on ? Ov.text : hover ? Color(hex: 0xE3E5E9) : Color(hex: 0x969AA1))
-            .frame(width: 47 * s, height: 43 * s)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Ov.tile : hover ? Color(hex: 0x1B1D21) : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(on ? Ov.tileEdge : .clear))
-            .overlay(alignment: .topTrailing) {
-                if count > 0 {
-                    // Waiting for a yes: the one place besides the mark that is blue.
-                    Text("\(count)").font(.ig(10 * s, .medium)).monospacedDigit().foregroundStyle(Theme.ink)
-                        .padding(.horizontal, 5).frame(minWidth: 17 * s, minHeight: 17 * s)
-                        .background(Theme.waiting, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Ov.rail, lineWidth: 2))
-                        .offset(x: 7, y: -6)
-                }
+        VStack(spacing: 5 * s) {
+            IgIcon(name: IgIcon.replacing[symbol] ?? "overview", size: 22 * s, on: on)
+            Text(title).ov(11.5, .medium).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(on ? Ov.text : hover ? Ov.text2 : Ov.text3)
+        .frame(width: 76 + (s - 1) * 30, height: 58 * s)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? Ov.tile : hover ? Ov.controlHover : .clear))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Ov.tileEdge : .clear))
+        .overlay(alignment: .topTrailing) {
+            if count > 0 {
+                // Waiting for a yes: the one place besides the mark that is blue.
+                Text("\(count)").font(.ig(10 * s, .semibold)).monospacedDigit().foregroundStyle(.white)
+                    .padding(.horizontal, 5).frame(minWidth: 18 * s, minHeight: 16 * s)
+                    .background(Ov.blue, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Ov.rail, lineWidth: 2))
+                    .offset(x: -10, y: 2)
             }
-            // Where you are: a short bar at the rail's edge.
-            .overlay(alignment: .leading) {
-                if on { Capsule().fill(Ov.accent).frame(width: 3, height: 22).offset(x: -14.5) }
-            }
-            // The dock's name label, beside the icon under the pointer.
-            .overlay(alignment: .leading) {
-                if hover, let title {
-                    HStack(spacing: 8) {
-                        Text(title).ov(13).foregroundStyle(Ov.text)
-                        if let shortcut { Text(shortcut).ov(11, mono: true).foregroundStyle(Ov.text3) }
-                    }
-                    .padding(.horizontal, 10).frame(height: 28)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x24262C)))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.1)))
-                    .shadow(color: .black.opacity(0.4), radius: 10, y: 6)
-                    .fixedSize()
-                    .offset(x: 47 * s + 14)
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: -6)), removal: .opacity))
-                    .allowsHitTesting(false)
-                }
-            }
-            .contentShape(Rectangle())
-            .onHover { hover = $0 }
-            .animation(.easeOut(duration: 0.12), value: hover)
+        }
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .animation(.easeOut(duration: 0.12), value: hover)
     }
 }
 
@@ -302,11 +266,9 @@ private struct GymMenu: View {
             Button(model.draftExists ? "Continue Setting Up Your Gym…" : "Set Up a Gym…") { model.startSetup() }
         } label: {
             HStack(spacing: 11) {
-                Image(systemName: "building.2").font(.system(size: 15, weight: .light)).foregroundStyle(Ov.text2)
-                    .accessibilityHidden(true)
+                IgIcon(name: "club", size: 22).foregroundStyle(Ov.text3)
                 Text(workspace).ov(15, .regular).foregroundStyle(Ov.soft).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .regular)).foregroundStyle(Ov.text3)
-                    .accessibilityHidden(true)
+                IgIcon(name: "down", size: 14).foregroundStyle(Ov.text3)
             }
             .padding(.horizontal, 12).frame(height: 40)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hover ? Ov.control : .clear))

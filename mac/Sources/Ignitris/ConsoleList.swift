@@ -225,7 +225,7 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
                     footer
                         .padding(.horizontal, ConsoleListMetrics.pad).padding(.vertical, 9)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.white.opacity(0.022))
+                        .background(Color.fg.opacity(0.022))
                 }
             }
         }
@@ -236,8 +236,8 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
             // The list has the keys: a plain white edge, as on a field with the cursor in it. Only in the window
             // that has the keyboard.
             if (focused && window == .key) || ConsoleListMetrics.showsFocus {
-                card.strokeBorder(Color.white.opacity(0.62), lineWidth: 1.25)
-                    .background(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 3).padding(-2))
+                card.strokeBorder(Color.fg.opacity(0.62), lineWidth: 1.25)
+                    .background(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(Color.fg.opacity(0.1), lineWidth: 3).padding(-2))
                     .allowsHitTesting(false)
             }
         }
@@ -583,7 +583,7 @@ private struct ConsoleListHeader<Row, ID: Hashable>: View {
         }
         .padding(.horizontal, ConsoleListMetrics.pad).padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 26 + 14 * scale, alignment: .leading)
-        .background(.white.opacity(0.022))
+        .background(Color.fg.opacity(0.022))
     }
 
     private func heading(_ column: ConsoleColumn<Row, ID>, lead: Bool) -> ConsoleListHeading {
@@ -626,8 +626,7 @@ private struct ConsoleListHeading: View {
             Text(title).eyebrow(order != nil || hover ? Theme.text : lead ? Theme.text.opacity(0.78) : Theme.muted)
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             if let order {
-                Image(systemName: order == .forward ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 7.5 * scale, weight: .heavy)).foregroundStyle(Theme.text)
+                Glyph(order == .forward ? "chevron.up" : "chevron.down", size: 7.5 * scale).foregroundStyle(Theme.text)
                     .accessibilityHidden(true)
             }
         }
@@ -706,9 +705,9 @@ private struct ConsoleListRowGlass: View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         let fill: (top: Double, bottom: Double) = selected ? (0.13, 0.07) : hover ? (0.06, 0.03) : (0, 0)
         let edge: (top: Double, bottom: Double) = selected ? (0.56, 0.2) : hover ? (0.14, 0.03) : (0, 0)
-        shape.fill(LinearGradient(colors: [.white.opacity(fill.top), .white.opacity(fill.bottom)], startPoint: .top, endPoint: .bottom))
+        shape.fill(LinearGradient(colors: [Color.fg.opacity(fill.top), Color.fg.opacity(fill.bottom)], startPoint: .top, endPoint: .bottom))
             .overlay {
-                shape.strokeBorder(LinearGradient(colors: [.white.opacity(edge.top), .white.opacity(edge.bottom)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                shape.strokeBorder(LinearGradient(colors: [Color.fg.opacity(edge.top), Color.fg.opacity(edge.bottom)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
             }
             .padding(.horizontal, 5).padding(.vertical, 1)
     }

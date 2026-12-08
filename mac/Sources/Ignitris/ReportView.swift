@@ -190,7 +190,7 @@ struct ReportView: View {
     private func exportButton(wide: Bool) -> some View {
         Button { Exporter.saveReportPDF(model) } label: {
             HStack(spacing: 7) {
-                Image(systemName: "arrow.down.doc").font(.system(size: 12 * scale, weight: .medium))
+                Glyph("arrow.down.doc", size: 12 * scale)
                 Text("Export PDF…")
             }
             .frame(maxWidth: wide ? .infinity : nil)
@@ -203,7 +203,7 @@ struct ReportView: View {
     private func printButton(wide: Bool) -> some View {
         Button { Exporter.printReport(model) } label: {
             HStack(spacing: 7) {
-                Image(systemName: "printer").font(.system(size: 12 * scale, weight: .medium))
+                Glyph("printer", size: 12 * scale)
                 Text("Print…")
             }
             .frame(maxWidth: wide ? .infinity : nil)
@@ -416,7 +416,7 @@ private struct ZoomControl: View {
         }
         .padding(.horizontal, 3)
         .frame(height: 15 + 17 * scale + 8)
-        .background(.white.opacity(0.055), in: Capsule())
+        .background(Color.fg.opacity(0.055), in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.line))
         .fixedSize()
     }
@@ -426,7 +426,7 @@ private struct ZoomControl: View {
             guard let target else { return }
             pick = abs(target - fit) < 0.004 ? nil : target
         } label: {
-            Image(systemName: icon).font(.system(size: 11 * scale, weight: .medium))
+            Glyph(icon, size: 11 * scale)
                 .foregroundStyle(target == nil ? Theme.faint.opacity(0.5) : Theme.text)
                 // At least 40 wide, so the step is an easy click and not a 26-point sliver.
                 .frame(width: max(40, 26 * scale)).frame(maxHeight: .infinity)
@@ -520,7 +520,7 @@ private struct ContentsLine: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(on ? 0.07 : hover ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.fg.opacity(on ? 0.07 : hover ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .litEdge(on, radius: 12)
             .contentShape(Rectangle())
         }
@@ -740,10 +740,10 @@ private struct GroupPair: View {
                 var pads = Path()
                 pads.addPath(Iso.footprint(side: side * 1.34, corner: side * 0.3, at: a))
                 pads.addPath(Iso.footprint(side: side * 1.34, corner: side * 0.3, at: b))
-                ctx.stroke(pads, with: .color(.white.opacity(0.11)), lineWidth: 1)
+                ctx.stroke(pads, with: .color(Color.fg.opacity(0.11)), lineWidth: 1)
                 var link = Path()
                 link.move(to: a); link.addLine(to: b)
-                ctx.stroke(link, with: .color(.white.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                ctx.stroke(link, with: .color(Color.fg.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
 
                 Iso.draw(IsoSlab(center: a, side: side, height: ha, look: .solid), in: &ctx)
                 Iso.draw(IsoSlab(center: b, side: side, height: hb, look: .lit, glyph: .eyes), in: &ctx)
@@ -762,12 +762,12 @@ private struct GroupPair: View {
                 var level = Path()
                 level.move(to: CGPoint(x: high.x + toLow * reach, y: yHigh)); level.addLine(to: CGPoint(x: xPost, y: yHigh))
                 level.move(to: CGPoint(x: xPost, y: yLow)); level.addLine(to: CGPoint(x: low.x - toLow * reach, y: yLow))
-                ctx.stroke(level, with: .color(.white.opacity(0.42)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                ctx.stroke(level, with: .color(Color.fg.opacity(0.42)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
                 var post = Path()
                 post.move(to: CGPoint(x: xPost, y: yHigh)); post.addLine(to: CGPoint(x: xPost, y: yLow))
                 post.move(to: CGPoint(x: xPost - 4, y: yHigh)); post.addLine(to: CGPoint(x: xPost + 4, y: yHigh))
                 post.move(to: CGPoint(x: xPost - 4, y: yLow)); post.addLine(to: CGPoint(x: xPost + 4, y: yLow))
-                ctx.stroke(post, with: .color(.white.opacity(0.85)), lineWidth: 1)
+                ctx.stroke(post, with: .color(Color.fg.opacity(0.85)), lineWidth: 1)
                 if let gap, yLow - yHigh >= 18 * scale {
                     // Beside the post, in the clear air above the dashed line.
                     let words = ctx.resolve(Text(gap).font(.ig(12.5 * scale, .medium)).foregroundColor(Theme.text))
@@ -797,7 +797,7 @@ private struct TableGround: View {
         ZStack {
             Theme.well.opacity(0.72)
             GeometryReader { geo in
-                RadialGradient(colors: [.white.opacity(0.07), .white.opacity(0.02), .clear],
+                RadialGradient(colors: [Color.fg.opacity(0.07), Color.fg.opacity(0.02), .clear],
                                center: UnitPoint(x: 0.5, y: 0.2), startRadius: 0, endRadius: max(geo.size.width, geo.size.height) * 0.62)
             }
             DrawingGrid(pitch: 36, strength: 1.15)
@@ -832,8 +832,8 @@ private struct PaperOnTable<Paper: View>: View {
                 .background {
                     // A sheet lying on glass: a soft shadow under it, and its own light spilling a little round it.
                     ZStack {
-                        Rectangle().fill(.white.opacity(0.16)).blur(radius: 38).padding(-6)
-                        Rectangle().fill(.black.opacity(0.6)).blur(radius: 14).offset(y: 10).padding(.horizontal, 6)
+                        Rectangle().fill(Color.fg.opacity(0.16)).blur(radius: 38).padding(-6)
+                        Rectangle().fill(Color.shade.opacity(0.6)).blur(radius: 14).offset(y: 10).padding(.horizontal, 6)
                     }
                     .accessibilityHidden(true)
                 }
@@ -854,14 +854,14 @@ private struct CornerMarks: View {
             p.move(to: CGPoint(x: x1 - a, y: y0)); p.addLine(to: CGPoint(x: x1, y: y0)); p.addLine(to: CGPoint(x: x1, y: y0 + a))
             p.move(to: CGPoint(x: x1, y: y1 - a)); p.addLine(to: CGPoint(x: x1, y: y1)); p.addLine(to: CGPoint(x: x1 - a, y: y1))
             p.move(to: CGPoint(x: x0 + a, y: y1)); p.addLine(to: CGPoint(x: x0, y: y1)); p.addLine(to: CGPoint(x: x0, y: y1 - a))
-            ctx.stroke(p, with: .color(.white.opacity(0.6)), lineWidth: 1)
+            ctx.stroke(p, with: .color(Color.fg.opacity(0.6)), lineWidth: 1)
             var t = Path()
             let mx = size.width / 2, my = size.height / 2
             t.move(to: CGPoint(x: mx - 5, y: y0)); t.addLine(to: CGPoint(x: mx + 5, y: y0))
             t.move(to: CGPoint(x: mx - 5, y: y1)); t.addLine(to: CGPoint(x: mx + 5, y: y1))
             t.move(to: CGPoint(x: x0, y: my - 5)); t.addLine(to: CGPoint(x: x0, y: my + 5))
             t.move(to: CGPoint(x: x1, y: my - 5)); t.addLine(to: CGPoint(x: x1, y: my + 5))
-            ctx.stroke(t, with: .color(.white.opacity(0.32)), lineWidth: 1)
+            ctx.stroke(t, with: .color(Color.fg.opacity(0.32)), lineWidth: 1)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -876,7 +876,7 @@ private struct Guides: View {
             for x in [0.5, size.width - 0.5] {
                 p.move(to: CGPoint(x: x, y: Desk.mark + 2)); p.addLine(to: CGPoint(x: x, y: size.height - Desk.mark - 2))
             }
-            ctx.stroke(p, with: .color(.white.opacity(0.26)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            ctx.stroke(p, with: .color(Color.fg.opacity(0.26)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -902,16 +902,16 @@ enum ReportPages {
 /// What the pages are printed in: graphite ink and its greys, and green for a proven result. Nothing on the paper
 /// is blue but the Ignitris eyes.
 private enum Ink {
-    static let text = Color(hex: 0x17181A)
-    static let muted = Color(hex: 0x5C5D61)
-    static let faint = Color(hex: 0x9C9DA1)
-    static let rule = Color(hex: 0xD7D7DA)
-    static let wash = Color(hex: 0xF1F1F2)
-    static let green = Color(hex: 0x17784A)
+    static let text = Color(fixed: 0x17181A)
+    static let muted = Color(fixed: 0x5C5D61)
+    static let faint = Color(fixed: 0x9C9DA1)
+    static let rule = Color(fixed: 0xD7D7DA)
+    static let wash = Color(fixed: 0xF1F1F2)
+    static let green = Color(fixed: 0x17784A)
     /// The paper as it is printed, and as it is shown on screen: a little warm, so the sheet sits in the dark
     /// window without glaring.
     static let paper = Color.white
-    static let warm = Color(hex: 0xF4F1EA)
+    static let warm = Color(fixed: 0xF4F1EA)
 }
 
 private struct PaperToneKey: EnvironmentKey { static let defaultValue = Ink.paper }
@@ -1334,7 +1334,7 @@ private struct PaperGroups: View {
                 a.top.fill(Color.white)
                 a.top.stroke(Ink.text, lineWidth: 0.75)
                 // Ignitris: solid ink, with the eyes in white on its top.
-                b.walls.fill(Color(hex: 0x3A3B3F))
+                b.walls.fill(Color(fixed: 0x3A3B3F))
                 b.walls.fill(Ink.text).clipShape(b.rightHalf)
                 b.vents.stroke(Color.white.opacity(0.4), lineWidth: 0.6)
                 b.top.fill(Ink.text)

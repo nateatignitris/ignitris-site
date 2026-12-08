@@ -661,27 +661,27 @@ private struct FlowBoard: View {
         // The floor: a pad under every slab.
         for (i, c) in plan.slabs.enumerated() {
             ctx.stroke(Iso.footprint(side: s * 1.34, corner: s * 0.3, at: c),
-                       with: .color(.white.opacity(i == picked ? 0.26 : 0.075)), lineWidth: 1)
+                       with: .color(Color.fg.opacity(i == picked ? 0.26 : 0.075)), lineWidth: 1)
         }
         if hasOuts {
             for (j, c) in plan.outSlabs.enumerated() {
-                ctx.stroke(Iso.footprint(side: s * 1.34, corner: s * 0.3, at: c), with: .color(.white.opacity(j == back ? 0.22 : 0.075)), lineWidth: 1)
+                ctx.stroke(Iso.footprint(side: s * 1.34, corner: s * 0.3, at: c), with: .color(Color.fg.opacity(j == back ? 0.22 : 0.075)), lineWidth: 1)
             }
         }
-        ctx.stroke(Iso.footprint(side: plan.hubSide * 1.42, corner: plan.hubSide * 0.32, at: plan.hub), with: .color(.white.opacity(0.11)), lineWidth: 1)
+        ctx.stroke(Iso.footprint(side: plan.hubSide * 1.42, corner: plan.hubSide * 0.32, at: plan.hub), with: .color(Color.fg.opacity(0.11)), lineWidth: 1)
 
         // The quiet lines: dashes that walk towards Ignitris, join the bus, and walk out again to where offers go.
         let walk = time.map { -CGFloat(($0 * 14).truncatingRemainder(dividingBy: 7)) } ?? 0
         let dashed = StrokeStyle(lineWidth: 1, lineCap: .round, dash: [3, 4], dashPhase: walk)
         for (i, stub) in plan.stubs.enumerated() where i != picked {
-            ctx.stroke(stub, with: .color(.white.opacity(sources[i].id == hover ? 0.66 : 0.36)), style: dashed)
+            ctx.stroke(stub, with: .color(Color.fg.opacity(sources[i].id == hover ? 0.66 : 0.36)), style: dashed)
         }
-        ctx.stroke(plan.bus, with: .color(.white.opacity(0.46)), style: dashed)
+        ctx.stroke(plan.bus, with: .color(Color.fg.opacity(0.46)), style: dashed)
         if hasOuts {
             for (j, stub) in plan.outStubs.enumerated() where j != back {
-                ctx.stroke(stub, with: .color(.white.opacity(0.36)), style: dashed)
+                ctx.stroke(stub, with: .color(Color.fg.opacity(0.36)), style: dashed)
             }
-            ctx.stroke(plan.outBus, with: .color(.white.opacity(0.46)), style: dashed)
+            ctx.stroke(plan.outBus, with: .color(Color.fg.opacity(0.46)), style: dashed)
         }
 
         // The chosen source's line: solid white, with signals on their way in. Where Ignitris writes one thing
@@ -696,7 +696,7 @@ private struct FlowBoard: View {
         func square(_ p: CGPoint, _ lit: Bool) {
             let box = Path(roundedRect: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6), cornerRadius: 1.2)
             ctx.fill(box, with: .color(Theme.card))
-            ctx.stroke(box, with: .color(.white.opacity(lit ? 0.95 : 0.45)), lineWidth: 1)
+            ctx.stroke(box, with: .color(Color.fg.opacity(lit ? 0.95 : 0.45)), lineWidth: 1)
         }
         for i in plan.joints.indices { dot(plan.joints[i], i == picked) }
         for i in plan.ports.indices { square(plan.ports[i], i == picked) }
@@ -713,7 +713,7 @@ private struct FlowBoard: View {
             head.addLine(to: CGPoint(x: tip.x - 6 * dx, y: tip.y - 3.5))
             head.addLine(to: CGPoint(x: tip.x - 6 * dx, y: tip.y + 3.5))
             head.closeSubpath()
-            ctx.fill(head, with: .color(.white.opacity(lit ? 1 : 0.6)))
+            ctx.fill(head, with: .color(Color.fg.opacity(lit ? 1 : 0.6)))
         }
         arrow(CGPoint(x: plan.hub.x - FlowPlan.ax * plan.hubSide - 5, y: plan.hub.y), 1, picked != nil)
         if hasOuts {
@@ -743,13 +743,13 @@ private struct FlowBoard: View {
                 let i = item.index, c = plan.slabs[i]
                 let on = i == picked, near = sources[i].id == hover
                 Iso.draw(IsoSlab(center: c, side: s, height: plan.heights[i], look: .solid,
-                                 edge: on ? .white : near ? .white.opacity(0.6) : nil), in: &ctx)
+                                 edge: on ? .white : near ? Color.fg.opacity(0.6) : nil), in: &ctx)
                 stamp(&ctx, feedSymbol(sources[i]), at: CGPoint(x: c.x, y: c.y - plan.heights[i]), box: s * 0.3,
-                      tint: .white.opacity(on ? 0.95 : near ? 0.82 : 0.62))
+                      tint: Color.fg.opacity(on ? 0.95 : near ? 0.82 : 0.62))
             case 1:
                 let j = item.index, c = plan.outSlabs[j]
-                Iso.draw(IsoSlab(center: c, side: s, height: plan.outHeight, look: .solid, edge: j == back ? .white.opacity(0.75) : nil, vents: false), in: &ctx)
-                stamp(&ctx, outs[j].symbol, at: CGPoint(x: c.x, y: c.y - plan.outHeight), box: s * 0.28, tint: .white.opacity(j == back ? 0.9 : 0.62))
+                Iso.draw(IsoSlab(center: c, side: s, height: plan.outHeight, look: .solid, edge: j == back ? Color.fg.opacity(0.75) : nil, vents: false), in: &ctx)
+                stamp(&ctx, outs[j].symbol, at: CGPoint(x: c.x, y: c.y - plan.outHeight), box: s * 0.28, tint: Color.fg.opacity(j == back ? 0.9 : 0.62))
             default:
                 Iso.draw(IsoSlab(center: plan.hub, side: plan.hubSide, height: plan.hubHeight, look: .lit, glyph: .eyes), in: &ctx)
             }
@@ -787,7 +787,7 @@ private struct FlowBoard: View {
             let signal = lane.trimmedPath(from: max(0, f - 16 / length), to: f)
             var halo = ctx
             halo.addFilter(.blur(radius: 3))
-            halo.stroke(signal, with: .color(.white.opacity(0.8 * strength)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+            halo.stroke(signal, with: .color(Color.fg.opacity(0.8 * strength)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
             ctx.stroke(signal, with: .color(.white), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
         }
     }
@@ -828,14 +828,14 @@ private struct SystemTabs: View {
                 let on = s.id == chosen
                 Button { pick(s.id) } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: feedSymbol(s, filled: on)).font(.system(size: 11.5 * scale, weight: on ? .medium : .regular))
+                        Glyph(feedSymbol(s, filled: on), size: 11.5 * scale)
                             .accessibilityHidden(true)
                         Text(s.name.unbroken).textStyle(on ? .bodyStrong : .body)
                     }
                     .foregroundStyle(on || hover == s.id ? Theme.text : Theme.muted)
                     .padding(.horizontal, 14).padding(.vertical, 7.5)
-                    .background(on ? Theme.lift : Color.white.opacity(hover == s.id ? 0.085 : 0.05), in: Capsule())
-                    .overlay(Capsule().strokeBorder(on ? Color.white.opacity(0.5) : Theme.line))
+                    .background(on ? Theme.lift : Color.fg.opacity(hover == s.id ? 0.085 : 0.05), in: Capsule())
+                    .overlay(Capsule().strokeBorder(on ? Color.fg.opacity(0.5) : Theme.line))
                     .contentShape(Capsule())
                     .fixedSize()
                 }
@@ -859,10 +859,10 @@ private struct SourceGlyph: View {
 
     var body: some View {
         let box = size * (1 + (scale - 1) * 0.6)
-        Image(systemName: feedSymbol(source)).font(.system(size: box * 0.37, weight: .medium))
+        Glyph(feedSymbol(source), size: box * 0.37)
             .foregroundStyle(on ? Theme.text : Theme.muted)
             .frame(width: box, height: box)
-            .background(on ? Color.white.opacity(0.09) : Theme.well, in: RoundedRectangle(cornerRadius: box * 0.29, style: .continuous))
+            .background(on ? Color.fg.opacity(0.09) : Theme.well, in: RoundedRectangle(cornerRadius: box * 0.29, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: box * 0.29, style: .continuous).strokeBorder(on ? Theme.lineStrong : Theme.line))
             .accessibilityHidden(true)
     }
@@ -1017,7 +1017,7 @@ private struct DailyBars: View {
                 let y = plot.maxY - plot.height * share
                 var line = Path()
                 line.move(to: CGPoint(x: 0, y: y)); line.addLine(to: CGPoint(x: plot.maxX, y: y))
-                ctx.stroke(line, with: .color(.white.opacity(share == 0 ? 0.16 : 0.08)),
+                ctx.stroke(line, with: .color(Color.fg.opacity(share == 0 ? 0.16 : 0.08)),
                            style: StrokeStyle(lineWidth: 1, dash: share == 0 ? [] : [2, 4]))
                 ctx.draw(label(text), at: CGPoint(x: size.width, y: y), anchor: .trailing)
             }
@@ -1035,7 +1035,7 @@ private struct DailyBars: View {
                 if lit {
                     // A soft column behind the day being pointed at.
                     let col = CGRect(x: x - pitch / 2 + 1, y: plot.minY, width: pitch - 2, height: plot.height)
-                    ctx.fill(Path(roundedRect: col, cornerRadius: 4, style: .continuous), with: .color(.white.opacity(0.04)))
+                    ctx.fill(Path(roundedRect: col, cornerRadius: 4, style: .continuous), with: .color(Color.fg.opacity(0.04)))
                 }
                 if i == n - 1 {
                     // Part of a day: an outline filled with hatching instead of a solid bar.
@@ -1142,7 +1142,7 @@ private struct EyesGlyph: View {
         }
         .frame(width: 22, height: 13)
         .frame(width: 34, height: 34)
-        .background(open ? Color.white.opacity(0.08) : Theme.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(open ? Color.fg.opacity(0.08) : Theme.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(open ? Theme.lineStrong : Theme.line))
         .accessibilityHidden(true)
     }
@@ -1186,8 +1186,7 @@ private struct ReadList: View {
             ForEach(Array(items.enumerated()), id: \.offset) { i, r in
                 if i > 0 { Rectangle().fill(Theme.line).frame(height: 1) }
                 HStack(alignment: .firstTextBaseline, spacing: 11) {
-                    Image(systemName: open ? "checkmark" : "lock.fill")
-                        .font(.system(size: (open ? 10.5 : 10) * scale, weight: .bold))
+                    Glyph(open ? "checkmark" : "lock.fill", size: (open ? 10.5 : 10) * scale)
                         .foregroundStyle(open ? Theme.text : Theme.muted)
                         .frame(width: 14 * scale)
                     Text(r).textStyle(.body).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
@@ -1214,9 +1213,9 @@ private struct WriteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 11) {
-                Image(systemName: "square.and.pencil").font(.system(size: 13 * scale, weight: .medium)).foregroundStyle(Theme.text)
+                Glyph("square.and.pencil", size: 13 * scale).foregroundStyle(Theme.text)
                     .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Color.fg.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.lineStrong))
                     .accessibilityHidden(true)
                 Text("What it writes back").textStyle(.heading).foregroundStyle(Theme.text)
@@ -1240,9 +1239,9 @@ private struct Hatching: View {
                 p.move(to: CGPoint(x: x, y: size.height)); p.addLine(to: CGPoint(x: x + size.height, y: 0))
                 x += 7
             }
-            ctx.stroke(p, with: .color(.white.opacity(0.085)), lineWidth: 1)
+            ctx.stroke(p, with: .color(Color.fg.opacity(0.085)), lineWidth: 1)
         }
-        .mask(LinearGradient(colors: [.clear, .white.opacity(0.35), .white], startPoint: UnitPoint(x: 0.35, y: 0.2), endPoint: .bottomTrailing))
+        .mask(LinearGradient(colors: [.clear, Color.fg.opacity(0.35), .white], startPoint: UnitPoint(x: 0.35, y: 0.2), endPoint: .bottomTrailing))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -1254,9 +1253,9 @@ private struct Hatching: View {
 private struct Joint: View {
     var body: some View {
         HStack(spacing: 0) {
-            RoundedRectangle(cornerRadius: 1).strokeBorder(.white.opacity(0.6), lineWidth: 1).frame(width: 6, height: 6)
-            Rectangle().fill(.white.opacity(0.24)).frame(height: 1)
-            Image(systemName: "chevron.right").font(.system(size: 10, weight: .regular)).foregroundStyle(.white.opacity(0.6))
+            RoundedRectangle(cornerRadius: 1).strokeBorder(Color.fg.opacity(0.6), lineWidth: 1).frame(width: 6, height: 6)
+            Rectangle().fill(Color.fg.opacity(0.24)).frame(height: 1)
+            Glyph("chevron.right", size: 10).foregroundStyle(Color.fg.opacity(0.6))
                 .padding(.leading, -3)
         }
         .frame(height: 8)
@@ -1349,10 +1348,10 @@ private struct SealChain: View {
             // The track every place sits on, then the part of it that is sealed.
             var track = Path()
             track.move(to: CGPoint(x: x(0), y: y)); track.addLine(to: CGPoint(x: x(slots), y: y))
-            ctx.stroke(track, with: .color(.white.opacity(0.14)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+            ctx.stroke(track, with: .color(Color.fg.opacity(0.14)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
             var sealed = Path()
             sealed.move(to: CGPoint(x: x(0), y: y)); sealed.addLine(to: CGPoint(x: x(lead + shown), y: y))
-            ctx.stroke(sealed, with: .color(.white.opacity(0.5)), lineWidth: 1)
+            ctx.stroke(sealed, with: .color(Color.fg.opacity(0.5)), lineWidth: 1)
 
             // The data as it was read.
             ctx.fill(Path(roundedRect: CGRect(x: x(0) - 5, y: y - 5, width: 10, height: 10), cornerRadius: 2), with: .color(Theme.text))
@@ -1366,11 +1365,11 @@ private struct SealChain: View {
             // Where the next one goes, and the empty places after it.
             let ring = x(lead + shown + 1)
             ctx.fill(dot(ring, 5), with: .color(Theme.card))
-            ctx.stroke(dot(ring, 4.5), with: .color(.white.opacity(0.7)), style: StrokeStyle(lineWidth: 1.2, dash: [2.5, 2]))
+            ctx.stroke(dot(ring, 4.5), with: .color(Color.fg.opacity(0.7)), style: StrokeStyle(lineWidth: 1.2, dash: [2.5, 2]))
             var place = lead + shown + 2
             while place <= slots {
                 ctx.fill(dot(x(place), 3.5), with: .color(Theme.card))
-                ctx.stroke(dot(x(place), 2.5), with: .color(.white.opacity(0.2)), lineWidth: 1)
+                ctx.stroke(dot(x(place), 2.5), with: .color(Color.fg.opacity(0.2)), lineWidth: 1)
                 place += 1
             }
         }
@@ -1459,7 +1458,7 @@ struct TrustCard: View {
             if let rec = model.record {
                 // The fingerprint itself is a code only support needs: it shows when the pointer rests here.
                 HStack(spacing: 6) {
-                    Image(systemName: "lock.doc").font(.system(size: 11.5 * scale, weight: .medium)).accessibilityHidden(true)
+                    Glyph("lock.doc", size: 11.5 * scale).accessibilityHidden(true)
                     Text("Sealed copy saved").textStyle(.label)
                 }
                 .foregroundStyle(Theme.muted)
@@ -1473,7 +1472,7 @@ struct TrustCard: View {
             } label: {
                 HStack(spacing: 5) {
                     Text("Backups")
-                    Image(systemName: "arrow.up.right").font(.system(size: 10 * scale, weight: .medium))
+                    Glyph("arrow.up.right", size: 10 * scale)
                 }
             }
             .buttonStyle(.quietAction)

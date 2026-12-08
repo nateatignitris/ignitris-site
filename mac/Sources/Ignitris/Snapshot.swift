@@ -36,6 +36,7 @@ enum ScreenShots {
         model.load()
         // --text 0…3: Standard, Large, Larger, Largest.
         if let t = argument("--text").flatMap({ Int($0) }).flatMap({ TextSize(rawValue: $0) }) { model.textSize = t }
+        if argument("--appearance") == "light" { model.appearance = .light }
         var liveReady = false
 
         for scene in scenes {
@@ -217,14 +218,14 @@ enum ScreenShots {
             .frame(width: size.width, height: size.height)
             .tint(Theme.signal)
             .buttonStyle(.secondaryAction)
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(model.appearance == .light ? .light : .dark)
             .background(Theme.page)
             // Nothing eases in a snapshot: every screen is drawn as it ends up.
             .transaction { $0.animation = nil }
         let host = NSHostingView(rootView: root)
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: model.appearance == .light ? .aqua : .darkAqua)
         window.isReleasedWhenClosed = false
         window.ignoresMouseEvents = true
         window.contentView = host

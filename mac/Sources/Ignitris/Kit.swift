@@ -161,7 +161,7 @@ struct InkBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.09))
+                Capsule().fill(Color.fg.opacity(0.09))
                 Capsule().fill(Color(hex: 0xC9CED7)).frame(width: max(4, geo.size.width * min(max(share, 0), 1)))
             }
         }
@@ -245,9 +245,9 @@ struct EyebrowTick: View {
 /// The small arrow in the corner of a card that opens something.
 struct CornerArrow: View {
     var body: some View {
-        Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .regular)).foregroundStyle(Theme.muted)
+        Glyph("arrow.up.right", size: 10).foregroundStyle(Theme.muted)
             .frame(width: 24, height: 24)
-            .background(.white.opacity(0.05), in: Circle())
+            .background(Color.fg.opacity(0.05), in: Circle())
             .overlay(Circle().strokeBorder(Theme.line))
             .accessibilityHidden(true)
     }
@@ -259,7 +259,7 @@ struct IconDisc: View {
     var tone: Color = Theme.muted
     var size: CGFloat = 32
     var body: some View {
-        Image(systemName: icon).font(.system(size: size * 0.42, weight: .regular)).foregroundStyle(Color(hex: 0xCCD1DC))
+        Glyph(icon, size: size * 0.42).foregroundStyle(Color(hex: 0xCCD1DC))
             .frame(width: size, height: size)
             .background(Color(hex: 0x25282D), in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous).strokeBorder(Color(hex: 0x42464D)))
@@ -283,7 +283,7 @@ struct RingGauge<Center: View>: View {
     var body: some View {
         let ink = tone ?? ChartInk.color(0)
         ZStack {
-            Circle().stroke(.white.opacity(0.1), lineWidth: line)
+            Circle().stroke(Color.fg.opacity(0.1), lineWidth: line)
             Circle().trim(from: 0, to: min(max(share, 0.004), 1) * (still ? 1 : grown))
                 .stroke(ink, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
@@ -328,9 +328,9 @@ struct FeedNote<Action: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(13)
-        .background(.white.opacity(lifted ? 0.085 : 0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.fg.opacity(lifted ? 0.085 : 0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(LinearGradient(colors: [.white.opacity(lifted ? 0.2 : 0.11), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom)))
+            .strokeBorder(LinearGradient(colors: [Color.fg.opacity(lifted ? 0.2 : 0.11), Color.fg.opacity(0.04)], startPoint: .top, endPoint: .bottom)))
     }
 }
 
@@ -351,13 +351,13 @@ struct FeedLine: View {
                 Text(text).textStyle(.label).foregroundStyle(Theme.text).lineLimit(2)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .regular)).foregroundStyle(Theme.muted)
+                Glyph("chevron.right", size: 10).foregroundStyle(Theme.muted)
             }
             .padding(.horizontal, 13).padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .background(.white.opacity(hover ? 0.075 : 0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color.fg.opacity(hover ? 0.075 : 0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [.white.opacity(0.11), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom)))
+                .strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.11), Color.fg.opacity(0.04)], startPoint: .top, endPoint: .bottom)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -372,8 +372,8 @@ struct Callout: View {
     var length: CGFloat = 60
     var body: some View {
         HStack(spacing: 0) {
-            RoundedRectangle(cornerRadius: 1).strokeBorder(.white.opacity(0.7), lineWidth: 1).frame(width: 7, height: 7)
-            Rectangle().fill(.white.opacity(0.35)).frame(width: length, height: 1)
+            RoundedRectangle(cornerRadius: 1).strokeBorder(Color.fg.opacity(0.7), lineWidth: 1).frame(width: 7, height: 7)
+            Rectangle().fill(Color.fg.opacity(0.35)).frame(width: length, height: 1)
         }
         .accessibilityHidden(true)
     }
@@ -392,7 +392,7 @@ struct ChanceBar: View {
             Text(Format.pct(value / 100, 0)).textStyle(.bodyStrong).monospacedDigit().foregroundStyle(Theme.text)
                 .frame(minWidth: 38, alignment: .trailing)
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.1))
+                Capsule().fill(Color.fg.opacity(0.1))
                 // Deep at the start, light at the tip, like the bars and lines in the charts.
                 Capsule().fill(LinearGradient(colors: [tone.opacity(0.55), tone == ChartInk.color(0) ? Color(hex: 0x8CC2FF) : tone], startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(3, width * min(max(value, 0), 100) / 100))
@@ -453,7 +453,7 @@ extension View {
     func litEdge(_ on: Bool = true, radius: CGFloat = 20) -> some View {
         overlay {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [.white.opacity(0.62), .white.opacity(0.3)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                .strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.62), Color.fg.opacity(0.3)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 .opacity(on ? 1 : 0)
                 .allowsHitTesting(false)
         }
@@ -603,7 +603,7 @@ struct SectionRail: View {
                         Text(near.0).eyebrow(Theme.text).fixedSize()
                             .padding(.horizontal, 9).padding(.vertical, 5)
                             .background(Theme.ink.opacity(0.92), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.white.opacity(0.28)))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.fg.opacity(0.28)))
                             .offset(y: near.1 - 12 * scale)
                             .transition(.opacity)
                             .allowsHitTesting(false)
@@ -620,7 +620,7 @@ struct SectionRail: View {
                             let w = 4 + 5 * reach(y)
                             let on = seen.contains(y)
                             ctx.fill(Path(CGRect(x: size.width - w, y: y.rounded(), width: w, height: 1)),
-                                     with: .color(.white.opacity(on ? 0.42 : 0.16)))
+                                     with: .color(Color.fg.opacity(on ? 0.42 : 0.16)))
                             y += 6
                         }
                         // A longer dash where each section starts.
@@ -628,7 +628,7 @@ struct SectionRail: View {
                             let on = seen.contains(at) || title == near?.0
                             let w = 10 + 10 * reach(at)
                             ctx.fill(Path(roundedRect: CGRect(x: size.width - w, y: at.rounded() - 0.5, width: w, height: 2), cornerRadius: 1),
-                                     with: .color(.white.opacity(on ? 0.95 : 0.4)))
+                                     with: .color(Color.fg.opacity(on ? 0.95 : 0.4)))
                         }
                     }
                     .frame(width: 22, height: height + 2)
@@ -698,7 +698,7 @@ struct CheckRing: View {
     var body: some View {
         ZStack {
             Circle().fill(mark == .done ? Theme.positive.opacity(drawn ? 0.16 : 0) : .clear)
-            Circle().strokeBorder(mark == .done ? Theme.positive.opacity(0.9) : .white.opacity(mark == .next ? 0.75 : 0.24),
+            Circle().strokeBorder(mark == .done ? Theme.positive.opacity(0.9) : Color.fg.opacity(mark == .next ? 0.75 : 0.24),
                                   lineWidth: max(1.2, size * 0.07))
             switch mark {
             case .done:

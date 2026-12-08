@@ -115,7 +115,7 @@ struct MarkArtwork: View {
 }
 
 enum MarkShape {
-    static let blue = Color(hex: 0x007BFF)
+    static let blue = Color(fixed: 0x007BFF)
     static let eyeWidth: CGFloat = 0.335
     static let eyeHeight: CGFloat = 0.586
     /// From one eye's centre to the other's is twice this.

@@ -12,7 +12,7 @@ import IgnitrisCore
 enum ChartInk {
     /// The series colours, in the order a chart uses them. The first is the app's blue.
     static let series: [Color] = [Color(hex: 0x5DA8FF), Color(hex: 0xF0A35E), Color(hex: 0x8E96A5), Color(hex: 0x7FD1AE), Color(hex: 0xB5A2F2)]
-    static let grid = Color.white.opacity(0.13)
+    static let grid = Color.fg.opacity(0.13)
     static let axis = Color(hex: 0x8F939B)
     static let crosshair = Color(hex: 0x737985)
     static let up = Color(hex: 0x7FD1AE)
@@ -205,8 +205,8 @@ struct ChartReadout: View {
         .fixedSize()
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(Color(hex: 0x1E2025, opacity: 0.96), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.1)))
-        .shadow(color: .black.opacity(0.45), radius: 16, y: 10)
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.fg.opacity(0.1)))
+        .shadow(color: Color.shade.opacity(0.45), radius: 16, y: 10)
         .allowsHitTesting(false)
     }
 }
@@ -222,7 +222,7 @@ struct TrendBadge: View {
         let ok = good ?? up
         let c = ok ? ChartInk.up : ChartInk.down
         HStack(spacing: 3) {
-            Image(systemName: up ? "arrow.up.right" : "arrow.down.right").font(.system(size: 9, weight: .semibold))
+            Glyph(up ? "arrow.up.right" : "arrow.down.right", size: 9)
             Text(label ?? abs(change).formatted(.percent.precision(.fractionLength(1))))
         }
         .ov(11.5, .medium, mono: true)
@@ -413,7 +413,7 @@ struct RadialRings: View {
                 ForEach(Array(rings.enumerated()), id: \.element.id) { i, r in
                     let d = side - CGFloat(i) * (lineWidth * 2 + 5)
                     if d > lineWidth * 2 {
-                        Circle().stroke(.white.opacity(0.06), lineWidth: lineWidth).frame(width: d - lineWidth, height: d - lineWidth)
+                        Circle().stroke(Color.fg.opacity(0.06), lineWidth: lineWidth).frame(width: d - lineWidth, height: d - lineWidth)
                         Circle().trim(from: 0, to: max(0.001, r.value * grown))
                             .stroke(r.color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                             .rotationEffect(.degrees(-90))
@@ -472,8 +472,8 @@ struct ActivityHeatmap: View {
                         let r = CGRect(x: 28 + CGFloat(slot / 7) * (cell + gap), y: 18 + CGFloat(slot % 7) * (cell + gap), width: cell, height: cell)
                         let l = d.value <= 0 ? 0 : 1 + (lv.firstIndex { d.value <= $0 } ?? 3)
                         let shape = Path(roundedRect: r, cornerRadius: cell * 0.24)
-                        ctx.fill(shape, with: .color(l == 0 ? Color.white.opacity(0.055) : color.opacity([0, 0.28, 0.5, 0.74, 1][l])))
-                        if hover == i { ctx.stroke(shape, with: .color(.white.opacity(0.9)), lineWidth: 1.2) }
+                        ctx.fill(shape, with: .color(l == 0 ? Color.fg.opacity(0.055) : color.opacity([0, 0.28, 0.5, 0.74, 1][l])))
+                        if hover == i { ctx.stroke(shape, with: .color(Color.fg.opacity(0.9)), lineWidth: 1.2) }
                     }
                     let mono = Font.ig(10.5, mono: true)
                     for (row, name) in [(1, "Mon"), (3, "Wed"), (5, "Fri")] {
@@ -518,7 +518,7 @@ struct ActivityHeatmap: View {
         HStack(spacing: 4) {
             Text("Less").ov(11).foregroundStyle(Ov.text3).padding(.trailing, 3)
             ForEach(0..<5, id: \.self) { l in
-                RoundedRectangle(cornerRadius: 2.5).fill(l == 0 ? Color.white.opacity(0.055) : color.opacity([0, 0.28, 0.5, 0.74, 1][l]))
+                RoundedRectangle(cornerRadius: 2.5).fill(l == 0 ? Color.fg.opacity(0.055) : color.opacity([0, 0.28, 0.5, 0.74, 1][l]))
                     .frame(width: 11, height: 11)
             }
             Text("More").ov(11).foregroundStyle(Ov.text3).padding(.leading, 3)

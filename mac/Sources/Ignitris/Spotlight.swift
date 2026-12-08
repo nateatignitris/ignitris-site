@@ -116,18 +116,18 @@ struct SpotPill: View {
     var body: some View {
         Button { withAnimation(SpotlightOverlay.open) { model.searching = true } } label: {
             HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12.5, weight: .regular)).foregroundStyle(Ov.text3)
+                Glyph("magnifyingglass", size: 12.5).foregroundStyle(Ov.text3)
                 Text("Search").ov(13.5).foregroundStyle(hover ? Ov.text2 : Ov.text3)
                 Spacer(minLength: 18)
                 Text("⌘K").ov(11.5, mono: true).foregroundStyle(Ov.text3)
                     .padding(.horizontal, 6).frame(height: 20)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(0.06)))
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.white.opacity(0.08)))
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.fg.opacity(0.06)))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.fg.opacity(0.08)))
             }
             .padding(.leading, 13).padding(.trailing, 7)
             .frame(width: 236, height: 34)
-            .background(Capsule().fill(.white.opacity(hover ? 0.075 : 0.045)))
-            .overlay(Capsule().strokeBorder(.white.opacity(hover ? 0.13 : 0.08)))
+            .background(Capsule().fill(Color.fg.opacity(hover ? 0.075 : 0.045)))
+            .overlay(Capsule().strokeBorder(Color.fg.opacity(hover ? 0.13 : 0.08)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -153,7 +153,7 @@ struct SpotlightOverlay: View {
     var body: some View {
         let items = SpotIndex.results(query, model: model)
         ZStack(alignment: .top) {
-            Color.black.opacity(0.42)
+            Color.shade.opacity(0.42)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { dismiss() }
@@ -170,7 +170,7 @@ struct SpotlightOverlay: View {
     private func panel(_ items: [SpotItem]) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .light)).foregroundStyle(Ov.text2)
+                Glyph("magnifyingglass", size: 17).foregroundStyle(Ov.text2)
                 TextField("", text: $query, prompt: Text("Search people, locations, programs or actions").foregroundStyle(Ov.text3))
                     .textFieldStyle(.plain)
                     .font(.ig(18))
@@ -182,11 +182,11 @@ struct SpotlightOverlay: View {
                     .onKeyPress(.escape) { dismiss(); return .handled }
                 Text("esc").ov(11, mono: true).foregroundStyle(Ov.text3)
                     .padding(.horizontal, 6).frame(height: 20)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(0.06)))
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.fg.opacity(0.06)))
             }
             .padding(.horizontal, 20).frame(height: 60)
 
-            Rectangle().fill(.white.opacity(0.07)).frame(height: 1)
+            Rectangle().fill(Color.fg.opacity(0.07)).frame(height: 1)
 
             if items.isEmpty {
                 VStack(spacing: 6) {
@@ -226,8 +226,8 @@ struct SpotlightOverlay: View {
                 Text("\(items.count) \(items.count == 1 ? "result" : "results")").ov(11.5, mono: true).foregroundStyle(Ov.text3)
             }
             .padding(.horizontal, 18).frame(height: 38)
-            .background(.white.opacity(0.025))
-            .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.06)).frame(height: 1) }
+            .background(Color.fg.opacity(0.025))
+            .overlay(alignment: .top) { Rectangle().fill(Color.fg.opacity(0.06)).frame(height: 1) }
         }
         .frame(width: 640)
         .background {
@@ -235,12 +235,12 @@ struct SpotlightOverlay: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(hex: 0x17181C, opacity: 0.86))
         }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.fg.opacity(0.1)))
         .overlay(alignment: .top) {
-            LinearGradient(colors: [.clear, .white.opacity(0.22), .clear], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.clear, Color.fg.opacity(0.22), .clear], startPoint: .leading, endPoint: .trailing)
                 .frame(height: 1).padding(.horizontal, 40)
         }
-        .shadow(color: .black.opacity(0.55), radius: 40, y: 24)
+        .shadow(color: Color.shade.opacity(0.55), radius: 40, y: 24)
         // Focus once the panel is in the window, and again on the next turn:
         // set mid-transition, macOS can drop it and leave the keys with the page behind.
         .onAppear { focused = true; DispatchQueue.main.async { focused = true } }
@@ -257,7 +257,7 @@ struct SpotlightOverlay: View {
                         .frame(width: 30, height: 30)
                         .background(Circle().fill(avatarTint(item.title)))
                 } else {
-                    Image(systemName: item.icon).font(.system(size: 13.5, weight: .light))
+                    Glyph(item.icon, size: 13.5)
                         .foregroundStyle(item.tint ?? Ov.text2)
                         .frame(width: 30, height: 30)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Ov.tile))
@@ -270,14 +270,14 @@ struct SpotlightOverlay: View {
             }
             Spacer(minLength: 10)
             if on {
-                Image(systemName: "return").font(.system(size: 11, weight: .medium)).foregroundStyle(Ov.text3)
+                Glyph("return", size: 11).foregroundStyle(Ov.text3)
                     .transition(.opacity)
             } else if let hint = item.hint {
                 Text(hint).ov(11.5, mono: true).foregroundStyle(Ov.text3)
             }
         }
         .padding(.horizontal, 10).frame(height: 50)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(on ? 0.07 : 0)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.fg.opacity(on ? 0.07 : 0)))
         .overlay(alignment: .leading) {
             Capsule().fill(Ov.accent).frame(width: 2.5, height: 18).opacity(on ? 1 : 0).offset(x: -4)
         }
@@ -291,7 +291,7 @@ struct SpotlightOverlay: View {
         HStack(spacing: 6) {
             Text(k).ov(11.5, mono: true).foregroundStyle(Ov.text2)
                 .padding(.horizontal, 5).frame(minWidth: 20).frame(height: 19)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(0.06)))
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.fg.opacity(0.06)))
             Text(what).ov(12).foregroundStyle(Ov.text3)
         }
     }

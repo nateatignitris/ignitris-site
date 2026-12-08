@@ -197,7 +197,7 @@ private struct ImpactPanel: View {
             RadialGradient(colors: [Color(hex: 0x496086, opacity: 0.19), .clear], center: UnitPoint(x: 0.85, y: 0.9), startRadius: 0, endRadius: 520)
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         }
-        .ovPanel([Color(hex: 0x222326), Color(hex: 0x1B1C20), Color(hex: 0x191A1D)])
+        .ovPanel([Ov.card, Ov.card])
         // A new range slides in, unless the person has asked for less motion: then it simply appears.
         .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: range)
     }
@@ -228,11 +228,11 @@ private struct ImpactPanel: View {
         } label: {
             HStack(spacing: 7) {
                 Text(range.label).ov(14).foregroundStyle(menuHover ? Ov.text : Ov.text2)
-                Image(systemName: "chevron.down").font(.system(size: 9 * scale, weight: .regular)).foregroundStyle(Ov.text3)
+                Glyph("chevron.down", size: 9 * scale).foregroundStyle(Ov.text3)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 8).frame(height: 32 * min(scale, 1.2))
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(menuHover ? 0.05 : 0)))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.fg.opacity(menuHover ? 0.05 : 0)))
             .padding(.trailing, -8)
             .contentShape(Rectangle())
         }
@@ -455,11 +455,11 @@ private struct DayControl: View {
         let shown = day ?? ws.decisionToday
         Button { open.toggle() } label: {
             HStack(spacing: 11) {
-                Image(systemName: "calendar").font(.system(size: 14.5 * scale, weight: .light)).foregroundStyle(Ov.text2)
+                Glyph("calendar", size: 14.5 * scale).foregroundStyle(Ov.text2)
                     .accessibilityHidden(true)
                 Text(Format.weekdayDayYear(shown)).ov(14.5).foregroundStyle(Ov.soft).lineLimit(1).fixedSize()
                 Spacer(minLength: 18)
-                Image(systemName: "chevron.down").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Ov.text3)
+                Glyph("chevron.down", size: 10 * scale).foregroundStyle(Ov.text3)
                     .accessibilityHidden(true)
             }
             .padding(.leading, 14).padding(.trailing, 15)
@@ -611,7 +611,7 @@ private struct FlowPanel: View {
                             }
                             .padding(.leading, 9).padding(.trailing, 2)
                             .frame(maxHeight: .infinity)
-                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hover == i ? 0.05 : 0)).padding(.vertical, 3))
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.fg.opacity(hover == i ? 0.05 : 0)).padding(.vertical, 3))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -633,7 +633,7 @@ private struct FlowPanel: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(isToday ? "Next send" : "Sent at").ov(13).foregroundStyle(Ov.text3)
                     HStack(spacing: 8) {
-                        Image(systemName: "clock").font(.system(size: 14 * scale, weight: .light)).foregroundStyle(Ov.text2)
+                        Glyph("clock", size: 14 * scale).foregroundStyle(Ov.text2)
                         Text(Format.sendTime).ov(15.5, .regular).foregroundStyle(Ov.text)
                     }
                 }
@@ -656,7 +656,7 @@ private struct FlowPanel: View {
         }
         .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
         .frame(maxHeight: .infinity, alignment: .top)
-        .ovPanel([Color(hex: 0x202226), Color(hex: 0x1B1D22), Color(hex: 0x1A1E26)])
+        .ovPanel([Ov.card, Ov.card])
     }
 
     /// Each line of the flow keeps one colour: waiting for approval is the app's blue, as everywhere else.
@@ -695,9 +695,9 @@ private struct DotField: View {
                 }
                 y += pitch
             }
-            ctx.fill(dots, with: .color(.white.opacity(0.075)))
+            ctx.fill(dots, with: .color(Color.fg.opacity(0.075)))
         }
-        .mask(RadialGradient(colors: [.white, .white.opacity(0)], center: .center, startRadius: 40, endRadius: 330))
+        .mask(RadialGradient(colors: [.white, Color.fg.opacity(0)], center: .center, startRadius: 40, endRadius: 330))
         .accessibilityHidden(true)
     }
 }
@@ -719,7 +719,7 @@ private struct DayCell: View {
                 Text("\(calendar.component(.day, from: date))").ov(15, on ? .medium : .regular).foregroundStyle(on ? .white : Color(hex: 0xD0D3D8))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? Color(hex: 0x2A2D34) : .white.opacity(hover && enabled ? 0.06 : 0)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? Color(hex: 0x2A2D34) : Color.fg.opacity(hover && enabled ? 0.06 : 0)))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Color(hex: 0x4A4E57) : .clear))
             .overlay(alignment: .bottom) {
                 if isToday { Circle().fill(Ov.accent).frame(width: 4, height: 4).padding(.bottom, 4) }
@@ -744,10 +744,10 @@ private struct StripArrow: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .regular))
+            Glyph(symbol, size: 13)
                 .foregroundStyle(hover && enabled ? Ov.text : Ov.text3)
                 .frame(minWidth: 34, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(hover && enabled ? 0.07 : 0)))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.fg.opacity(hover && enabled ? 0.07 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -797,7 +797,7 @@ private struct FlowRibbons: View {
                 var edge = Path()
                 edge.move(to: CGPoint(x: x0, y: sT))
                 edge.addCurve(to: CGPoint(x: x1, y: tT), control1: CGPoint(x: cx, y: sT), control2: CGPoint(x: cx, y: tT))
-                ctx.stroke(edge, with: .linearGradient(Gradient(colors: [.white.opacity(0.0), c.opacity(on ? 0.75 : 0.25)]), startPoint: CGPoint(x: x0, y: 0), endPoint: CGPoint(x: x1, y: 0)), lineWidth: 0.8)
+                ctx.stroke(edge, with: .linearGradient(Gradient(colors: [Color.fg.opacity(0.0), c.opacity(on ? 0.75 : 0.25)]), startPoint: CGPoint(x: x0, y: 0), endPoint: CGPoint(x: x1, y: 0)), lineWidth: 0.8)
                 ctx.fill(Path(roundedRect: CGRect(x: x1, y: tT, width: 4, height: max(2.5, w)), cornerRadius: 2), with: .color(c.opacity(on ? 1 : 0.45)))
                 top = sB
             }
@@ -907,11 +907,11 @@ private struct ProgramsTable: View {
                 Button { model.go(.programs) } label: {
                     HStack(spacing: 9) {
                         Text("View programs").ov(14)
-                        Image(systemName: "arrow.right").font(.system(size: 13 * scale, weight: .regular)).offset(x: hoverMore ? 2 : 0)
+                        Glyph("arrow.right", size: 13 * scale).offset(x: hoverMore ? 2 : 0)
                     }
                     .foregroundStyle(hoverMore ? Ov.text : Ov.text2)
                     .padding(.horizontal, 8).frame(height: 32)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(hoverMore ? 0.05 : 0)))
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.fg.opacity(hoverMore ? 0.05 : 0)))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -926,7 +926,7 @@ private struct ProgramsTable: View {
                     .frame(height: 42 * min(scale, 1.2))
                 ForEach(progs) { prog in ProgramRow(ws: ws, prog: prog) }
             }
-            .ovPanel([Color(hex: 0x222326), Color(hex: 0x1B1C20), Color(hex: 0x191A1D)], radius: 12)
+            .ovPanel([Ov.card, Ov.card], radius: 12)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }
@@ -951,7 +951,7 @@ private struct ProgramRow: View {
                         .frame(width: 19 * min(scale, 1.2), height: 19 * min(scale, 1.2))
                         .foregroundStyle(Color(hex: 0xF2F3F5))
                         .frame(width: 34 * min(scale, 1.2), height: 34 * min(scale, 1.2))
-                        .background(Color.white.opacity(0.012), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(Color.fg.opacity(0.012), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color(hex: 0x424650)))
                 },
                 name: Text(prog.name).foregroundStyle(Ov.text),
@@ -962,7 +962,7 @@ private struct ProgramRow: View {
                 chevron: true, header: false, stageColor: Ov.stage(stage), hover: hover,
                 trend: estimate == nil ? [] : Array(ws.series(prog).suffix(30).map(\.estimate.diff)))
             .frame(minHeight: 58 * min(scale, 1.2))
-            .background(.white.opacity(hover ? 0.035 : 0))
+            .background(Color.fg.opacity(hover ? 0.035 : 0))
             .overlay(alignment: .top) { Rectangle().fill(Ov.rule).frame(height: 1) }
             .contentShape(Rectangle())
         }
@@ -1029,7 +1029,7 @@ private struct ProgramRowLayout<Icon: View>: View {
                 gain.ov(18, .regular, tracking: -0.35).frame(width: 110 * s, alignment: .trailing)
                 unit.font(.ig(13 * scale)).frame(width: 120 * s, alignment: .leading).padding(.leading, 11)
             }
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .regular))
+            Glyph("chevron.right", size: 13)
                 .foregroundStyle(hover ? Ov.text : Color(hex: 0x8E9299))
                 .offset(x: hover ? 3 : 0)
                 .opacity(chevron ? 1 : 0)
@@ -1091,36 +1091,10 @@ private struct PinGlyph: View {
 struct ProgramGlyph: View {
     let id: String
 
+    /// Each program's own drawing: a new person joining, a life ring, a turn-back arrow.
     var body: some View {
-        Canvas { ctx, size in
-            let k = min(size.width, size.height) / 24
-            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
-            var path = Path()
-            func line(_ pts: [(CGFloat, CGFloat)]) {
-                guard let first = pts.first else { return }
-                path.move(to: p(first.0, first.1))
-                for q in pts.dropFirst() { path.addLine(to: p(q.0, q.1)) }
-            }
-            switch id {
-            case "intro":
-                // M4 18l6-6 3 3 7-9  M14 6h6v6
-                line([(4, 18), (10, 12), (13, 15), (20, 6)])
-                line([(14, 6), (20, 6), (20, 12)])
-            case "saves":
-                // M4 11h5l2-6 3 13 2-7h4
-                line([(4, 11), (9, 11), (11, 5), (14, 18), (16, 11), (20, 11)])
-            case "winback":
-                // M19 7h-9a6 6 0 0 0 0 12h7  M15 3l4 4-4 4
-                line([(19, 7), (10, 7)])
-                // a6 6 0 0 0 0 12: the left half of a circle of radius 6 about (10, 13), drawn from the top down.
-                path.addArc(center: p(10, 13), radius: 6 * k, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: true)
-                path.addLine(to: p(17, 19))
-                line([(15, 3), (19, 7), (15, 11)])
-            default:
-                path.addRoundedRect(in: CGRect(origin: p(4, 4), size: CGSize(width: 16 * k, height: 16 * k)), cornerSize: CGSize(width: 3 * k, height: 3 * k))
-            }
-            ctx.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round, lineJoin: .round))
+        GeometryReader { g in
+            IgIcon(name: ["intro": "intro", "saves": "saves", "winback": "winback"][id] ?? "programs", size: min(g.size.width, g.size.height))
         }
-        .accessibilityHidden(true)
     }
 }

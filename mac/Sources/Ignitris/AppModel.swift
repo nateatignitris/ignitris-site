@@ -74,6 +74,14 @@ final class AppModel {
         didSet { if !Self.isSnapshot { UserDefaults.standard.set(textSize.rawValue, forKey: "textSize") } }
     }
 
+    /// Dark, light, or whatever the Mac is set to.
+    var appearance: Appearance {
+        didSet {
+            if !Self.isSnapshot { UserDefaults.standard.set(appearance.rawValue, forKey: "appearance") }
+            NSApp?.appearance = appearance.nsAppearance
+        }
+    }
+
     private(set) var store: Store?
     private(set) var record: WorkspaceRecord?
     private(set) var workspace: Workspace?
@@ -147,6 +155,7 @@ final class AppModel {
 
     init() {
         textSize = Self.isSnapshot ? .standard : TextSize(rawValue: UserDefaults.standard.integer(forKey: "textSize")) ?? .standard
+        appearance = Self.isSnapshot ? .dark : Appearance(rawValue: UserDefaults.standard.integer(forKey: "appearance")) ?? .system
         draftExists = SetupDrafts.exists
         // Setup answers are saved a moment after each change; make sure the last one lands when the app quits.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in

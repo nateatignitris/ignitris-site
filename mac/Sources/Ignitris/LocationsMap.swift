@@ -58,13 +58,13 @@ struct MapButton: View {
     var body: some View {
         Button { open = true } label: {
             HStack(spacing: 5) {
-                Image(systemName: "map").font(.system(size: 10.5, weight: .regular))
+                Glyph("map", size: 10.5)
                 Text("Map").ov(12)
             }
             .foregroundStyle(hover ? Ov.text : Ov.text2)
             .padding(.horizontal, 9).frame(height: 24)
-            .background(Capsule().fill(.white.opacity(hover ? 0.09 : 0.05)))
-            .overlay(Capsule().strokeBorder(.white.opacity(0.09)))
+            .background(Capsule().fill(Color.fg.opacity(hover ? 0.09 : 0.05)))
+            .overlay(Capsule().strokeBorder(Color.fg.opacity(0.09)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -138,13 +138,13 @@ struct LocationsMap: View {
                 ForEach(MapLook.allCases) { l in
                     Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { look = l } } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: l.icon).font(.system(size: 11.5))
+                            Glyph(l.icon, size: 11.5)
                             Text(l.rawValue).ov(12.5, look == l ? .medium : .regular)
                         }
                         .foregroundStyle(look == l ? Ov.text : Ov.text2)
                         .padding(.horizontal, 12).frame(height: 28)
                         .background {
-                            if look == l { Capsule().fill(.white.opacity(0.14)).overlay(Capsule().strokeBorder(.white.opacity(0.14))) }
+                            if look == l { Capsule().fill(Color.fg.opacity(0.14)).overlay(Capsule().strokeBorder(Color.fg.opacity(0.14))) }
                         }
                         .contentShape(Capsule())
                     }
@@ -153,7 +153,7 @@ struct LocationsMap: View {
             }
             .padding(3)
             .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
+            .overlay(Capsule().strokeBorder(Color.fg.opacity(0.1)))
             Button("Done", action: close)
                 .keyboardShortcut(.cancelAction)
                 .buttonStyle(OvButtonStyle(primary: false))
@@ -168,7 +168,7 @@ struct LocationsMap: View {
                 Text("\(places.count) locations · \(places.reduce(0) { $0 + $1.n }) in all").ov(12).foregroundStyle(Ov.text3)
             }
             .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 10)
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            Rectangle().fill(Color.fg.opacity(0.08)).frame(height: 1)
             ScrollView {
                 VStack(spacing: 1) {
                     ForEach(places.sorted { $0.n > $1.n || $0.n == $1.n && $0.name < $1.name }) { p in
@@ -177,14 +177,14 @@ struct LocationsMap: View {
                                 Circle().fill(p.n > 0 ? ChartInk.color(0) : Ov.text3.opacity(0.6)).frame(width: 6, height: 6)
                                 Text(p.name).ov(13).foregroundStyle(Ov.text).lineLimit(1)
                                 Spacer(minLength: 8)
-                                Capsule().fill(.white.opacity(0.08)).frame(width: 46, height: 4)
+                                Capsule().fill(Color.fg.opacity(0.08)).frame(width: 46, height: 4)
                                     .overlay(alignment: .leading) {
                                         Capsule().fill(ChartInk.color(0)).frame(width: 46 * CGFloat(p.n) / CGFloat(top), height: 4)
                                     }
                                 Text("\(p.n)").ov(12.5, .medium, mono: true).foregroundStyle(Ov.text).frame(minWidth: 18, alignment: .trailing)
                             }
                             .padding(.horizontal, 10).frame(height: 32)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(picked == p.name ? 0.09 : 0)))
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.fg.opacity(picked == p.name ? 0.09 : 0)))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -197,8 +197,8 @@ struct LocationsMap: View {
         .frame(width: 260)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .background(Color(hex: 0x15161A, opacity: 0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.1)))
-        .shadow(color: .black.opacity(0.4), radius: 20, y: 10)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.fg.opacity(0.1)))
+        .shadow(color: Color.shade.opacity(0.4), radius: 20, y: 10)
         .padding(.top, 44)
     }
 
@@ -240,13 +240,13 @@ private struct Pin: View {
             }
             .padding(.leading, 9).padding(.trailing, place.n > 0 ? 4 : 9).frame(height: 25)
             .background(Capsule().fill(Color(hex: 0x17181C, opacity: 0.92)))
-            .overlay(Capsule().strokeBorder(on ? ChartInk.color(0) : .white.opacity(0.16), lineWidth: on ? 1.5 : 1))
-            .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
+            .overlay(Capsule().strokeBorder(on ? ChartInk.color(0) : Color.fg.opacity(0.16), lineWidth: on ? 1.5 : 1))
+            .shadow(color: Color.shade.opacity(0.5), radius: 6, y: 3)
             .scaleEffect(on ? 1.08 : 1, anchor: .bottom)
             ZStack {
                 Circle().fill(ChartInk.color(0).opacity(place.n > 0 ? 0.25 + 0.3 * Double(place.n) / Double(top) : 0.12)).frame(width: 18, height: 18)
                 Circle().fill(place.n > 0 ? ChartInk.color(0) : Ov.text3).frame(width: 7, height: 7)
-                    .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.2))
+                    .overlay(Circle().strokeBorder(Color.fg.opacity(0.9), lineWidth: 1.2))
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: on)

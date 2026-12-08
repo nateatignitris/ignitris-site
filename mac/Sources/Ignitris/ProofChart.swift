@@ -105,7 +105,7 @@ struct ProofChart: View {
             }
             band(rows)
             RuleMark(y: .value("Zero", 0))
-                .foregroundStyle(.white.opacity(0.42))
+                .foregroundStyle(Color.fg.opacity(0.42))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 .annotation(position: .bottom, alignment: .leading, spacing: 4) {
                     Text("No gain").eyebrow(Theme.muted).fixedSize().padding(.leading, 8).environment(\.textScale, scale)
@@ -168,11 +168,11 @@ struct ProofChart: View {
         .chartYScale(domain: ruler.lo...ruler.hi)
         .chartYAxis {
             AxisMarks(position: .leading, values: ruler.minor) { _ in
-                AxisTick(length: 3, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.2))
+                AxisTick(length: 3, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.fg.opacity(0.2))
             }
             AxisMarks(position: .leading, values: ruler.major) { v in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [0.01, 4])).foregroundStyle(ChartInk.grid)
-                AxisTick(length: 7, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.42))
+                AxisTick(length: 7, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.fg.opacity(0.42))
                 AxisValueLabel {
                     if let d = v.as(Double.self) { Text(Format.usdSigned(d, 0)).textStyle(.small).foregroundStyle(Theme.muted).fixedSize().environment(\.textScale, scale) }
                 }
@@ -181,14 +181,14 @@ struct ProofChart: View {
         .chartXAxis {
             // The ruler: every morning, every week, and the mornings that are named.
             AxisMarks(values: days.small) { _ in
-                AxisTick(length: 3, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.2))
+                AxisTick(length: 3, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.fg.opacity(0.2))
             }
             AxisMarks(values: days.weeks) { _ in
-                AxisTick(length: 6, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.3))
+                AxisTick(length: 6, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.fg.opacity(0.3))
             }
             AxisMarks(values: days.named) { v in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [0.01, 4])).foregroundStyle(ChartInk.grid.opacity(0.6))
-                AxisTick(length: 9, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.42))
+                AxisTick(length: 9, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.fg.opacity(0.42))
                 AxisValueLabel(anchor: .top) {
                     if let d = v.as(Date.self) { Text(Format.day(d)).textStyle(.small).foregroundStyle(Theme.muted).fixedSize().environment(\.textScale, scale) }
                 }
@@ -291,13 +291,13 @@ private struct PlotEdges: View {
             var base = Path()
             base.move(to: CGPoint(x: 0.5, y: 0)); base.addLine(to: CGPoint(x: 0.5, y: size.height - 0.5))
             base.addLine(to: CGPoint(x: size.width, y: size.height - 0.5))
-            ctx.stroke(base, with: .color(.white.opacity(0.3)), lineWidth: 1)
+            ctx.stroke(base, with: .color(Color.fg.opacity(0.3)), lineWidth: 1)
             var corners = Path()
             let k: CGFloat = 7
             corners.move(to: CGPoint(x: size.width - k, y: 0.5)); corners.addLine(to: CGPoint(x: size.width - 0.5, y: 0.5))
             corners.addLine(to: CGPoint(x: size.width - 0.5, y: k))
             corners.move(to: CGPoint(x: size.width - 0.5, y: size.height - k)); corners.addLine(to: CGPoint(x: size.width - 0.5, y: size.height - 0.5))
-            ctx.stroke(corners, with: .color(.white.opacity(0.3)), lineWidth: 1)
+            ctx.stroke(corners, with: .color(Color.fg.opacity(0.3)), lineWidth: 1)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -330,7 +330,7 @@ private struct Readout: View {
             var bracket = Path()
             bracket.move(to: CGPoint(x: bx - 4, y: top)); bracket.addLine(to: CGPoint(x: bx, y: top))
             bracket.addLine(to: CGPoint(x: bx, y: foot)); bracket.addLine(to: CGPoint(x: bx - 4, y: foot))
-            ctx.stroke(bracket, with: .color(.white.opacity(0.5)), lineWidth: 1)
+            ctx.stroke(bracket, with: .color(Color.fg.opacity(0.5)), lineWidth: 1)
 
             // The flag: a small tag pointing at the newest point.
             let fh = fs.height + 6, fw = fs.width + 13

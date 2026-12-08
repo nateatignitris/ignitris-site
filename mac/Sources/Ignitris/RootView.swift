@@ -336,7 +336,7 @@ private struct ToastPill: View {
             Text(text.keepAmountsTogether).textStyle(.body).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             if let undo {
-                Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 18).accessibilityHidden(true)
+                Rectangle().fill(Color.fg.opacity(0.14)).frame(width: 1, height: 18).accessibilityHidden(true)
                 Button("Undo", action: undo)
                     .buttonStyle(.plain)
                     .textStyle(.bodyStrong).foregroundStyle(Color(hex: 0x8CC2FF))
@@ -349,14 +349,14 @@ private struct ToastPill: View {
         .fixedSize(horizontal: true, vertical: false)
         .overlay(alignment: .bottom) {
             if !reduceMotion && !AppModel.isSnapshot {
-                Capsule().fill(.white.opacity(0.34)).frame(height: 1.5)
+                Capsule().fill(Color.fg.opacity(0.34)).frame(height: 1.5)
                     .scaleEffect(x: left, y: 1, anchor: .leading)
                     .padding(.horizontal, 24).padding(.bottom, 3)
                     .accessibilityHidden(true)
             }
         }
         .glass(radius: 24, tint: Theme.raised.opacity(0.6))
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
+        .shadow(color: Color.shade.opacity(0.35), radius: 18, y: 10)
         .onAppear {
             guard !reduceMotion, !AppModel.isSnapshot else { return }
             withAnimation(.linear(duration: stay)) { left = 0 }

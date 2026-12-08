@@ -238,9 +238,9 @@ private struct PartTabs: View {
             ChipFlow(spacing: 4) { ForEach(0..<n, id: \.self) { tab($0) } }
         }
         .padding(4)
-        .background(.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color.shade.opacity(0.24), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .strokeBorder(LinearGradient(colors: [.white.opacity(0.06), .white.opacity(0.13)], startPoint: .top, endPoint: .bottom)))
+            .strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.06), Color.fg.opacity(0.13)], startPoint: .top, endPoint: .bottom)))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Parts of this step")
     }
@@ -261,7 +261,7 @@ private struct PartTabs: View {
                     if program.on { StatusDot(color: Theme.positive, size: 6) }
                     else { Text("Off").eyebrow(Theme.muted) }
                 } else {
-                    Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.positive)
+                    Glyph("checkmark", size: 9.5).foregroundStyle(Theme.positive)
                 }
             }
             .fixedSize()
@@ -270,8 +270,8 @@ private struct PartTabs: View {
             .background {
                 if on {
                     Capsule().fill(Theme.lift)
-                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.36), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom)))
-                        .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.36), Color.fg.opacity(0.08)], startPoint: .top, endPoint: .bottom)))
+                        .shadow(color: Color.shade.opacity(0.35), radius: 5, y: 2)
                 }
             }
             .contentShape(Capsule())
@@ -318,14 +318,14 @@ private struct StageScroll<Content: View>: View {
                         Button { withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("foot", anchor: .bottom) } } label: {
                             HStack(spacing: 7) {
                                 Text("More Below")
-                                Image(systemName: "arrow.down").font(.system(size: 9.5 * scale, weight: .medium))
+                                Glyph("arrow.down", size: 9.5 * scale)
                             }
                         }
                         .buttonStyle(MorePillStyle())
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
                         .overlay(alignment: .top) {
-                            Rectangle().fill(.white.opacity(0.09)).frame(height: 1).padding(.leading, leading).padding(.trailing, trailing)
+                            Rectangle().fill(Color.fg.opacity(0.09)).frame(height: 1).padding(.leading, leading).padding(.trailing, trailing)
                         }
                         .accessibilityLabel("More below. Scroll to the end of this step.")
                     }
@@ -343,8 +343,8 @@ private struct MorePillStyle: ButtonStyle {
             .font(.ig(12 * scale, .medium))
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 13).padding(.vertical, 5.5)
-            .background(Capsule().fill(.white.opacity(0.06)))
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.36), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
+            .background(Capsule().fill(Color.fg.opacity(0.06)))
+            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.36), Color.fg.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
             .opacity(configuration.isPressed ? 0.7 : 1)
             .contentShape(Capsule())
     }
@@ -423,8 +423,8 @@ struct SetupTopBar: View {
                         Text("Saved on this Mac").eyebrow(Theme.muted)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(.white.opacity(0.05), in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
+                    .background(Color.fg.opacity(0.05), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.fg.opacity(0.1)))
                     .padding(.leading, 4)
                 }
             }
@@ -454,10 +454,10 @@ struct SetupTopBar: View {
                                 Circle().fill(LinearGradient(colors: [.white, Color(hex: 0xDDDDE1)], startPoint: .top, endPoint: .bottom))
                             } else {
                                 Circle().fill(done ? Theme.positive.opacity(0.14) : .clear)
-                                Circle().strokeBorder(done ? Theme.positive.opacity(0.65) : .white.opacity(0.3), lineWidth: 1)
+                                Circle().strokeBorder(done ? Theme.positive.opacity(0.65) : Color.fg.opacity(0.3), lineWidth: 1)
                             }
                             if done {
-                                Image(systemName: "checkmark").font(.system(size: disc * 0.43, weight: .bold)).foregroundStyle(Theme.positive)
+                                Glyph("checkmark", size: disc * 0.43).foregroundStyle(Theme.positive)
                             } else {
                                 Text("\(s.rawValue + 1)").font(.ig(disc * 0.54, .medium)).monospacedDigit()
                                     .foregroundStyle(current ? Theme.ink : Theme.muted)
@@ -473,10 +473,10 @@ struct SetupTopBar: View {
                     .background {
                         // One pill that slides from step to step.
                         if current {
-                            Capsule().fill(.white.opacity(0.11))
-                                .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.3), .white.opacity(0.07)],
+                            Capsule().fill(Color.fg.opacity(0.11))
+                                .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.3), Color.fg.opacity(0.07)],
                                                                                startPoint: .top, endPoint: .bottom)))
-                                .shadow(color: .black.opacity(0.3), radius: 5, y: 2)
+                                .shadow(color: Color.shade.opacity(0.3), radius: 5, y: 2)
                                 .matchedGeometryEffect(id: "pill", in: pill)
                         }
                     }
@@ -492,8 +492,8 @@ struct SetupTopBar: View {
             }
         }
         .padding(4)
-        .background(.black.opacity(0.26), in: Capsule())
-        .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.06), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
+        .background(Color.shade.opacity(0.26), in: Capsule())
+        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.06), Color.fg.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
     }
 }
 
@@ -504,7 +504,7 @@ private struct ProgressRule: View {
         GeometryReader { g in
             let w = g.size.width * min(max(progress, 0), 1)
             ZStack(alignment: .leading) {
-                Rectangle().fill(.white.opacity(0.09)).frame(height: 1)
+                Rectangle().fill(Color.fg.opacity(0.09)).frame(height: 1)
                 Capsule()
                     .fill(LinearGradient(colors: [Color(hex: 0x2679FC, opacity: 0.25), Color(hex: 0x2679FC), Color(hex: 0x9CCBFF)],
                                          startPoint: .leading, endPoint: .trailing))
@@ -536,7 +536,7 @@ struct SetupBottomBar: View {
         let s = model.setup ?? GymSetup()
         let missing = s.step == .offers ? OfferParts.missing(s, part: part) : s.problems(s.step)
         VStack(spacing: 0) {
-            Rectangle().fill(.white.opacity(0.09)).frame(height: 1)
+            Rectangle().fill(Color.fg.opacity(0.09)).frame(height: 1)
             Group {
                 if showMissing && !missing.isEmpty {
                     HStack(alignment: .center, spacing: 12) {
@@ -583,7 +583,7 @@ struct SetupBottomBar: View {
             if next, let name = nextName(s) {
                 HStack(spacing: 7) {
                     Text("Next").eyebrow(Theme.muted)
-                    Rectangle().fill(.white.opacity(0.3)).frame(width: 12, height: 1)
+                    Rectangle().fill(Color.fg.opacity(0.3)).frame(width: 12, height: 1)
                     Text(name).eyebrow(Theme.text.opacity(0.86))
                 }
                 .fixedSize()
@@ -615,7 +615,7 @@ struct SetupBottomBar: View {
         Button { goOn(s) } label: {
             HStack(spacing: 8) {
                 Text(s.step == .review ? "Start Ignitris" : "Continue")
-                Image(systemName: "arrow.right").font(.system(size: 11 * scale, weight: .medium))
+                Glyph("arrow.right", size: 11 * scale)
             }
             .frame(minWidth: 104)
         }
@@ -660,7 +660,7 @@ private struct IndexMark: View {
         Text(text).eyebrow(Theme.text.opacity(0.9))
             .frame(minWidth: 9 * scale)
             .padding(.horizontal, 5).padding(.vertical, 2)
-            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(.white.opacity(0.3), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.fg.opacity(0.3), lineWidth: 1))
             .accessibilityHidden(true)
     }
 }
@@ -827,11 +827,11 @@ struct StepperField: View {
 
     private func step(_ icon: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11 * scale, weight: .medium))
+            Glyph(icon, size: 11 * scale)
                 .foregroundStyle(enabled ? Theme.text : Theme.muted.opacity(0.6))
                 .frame(width: 30 * scale, height: 11 + 17 * scale)
-                .background(.white.opacity(enabled ? 0.09 : 0.04), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(enabled ? 0.12 : 0.05)))
+                .background(Color.fg.opacity(enabled ? 0.09 : 0.04), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.fg.opacity(enabled ? 0.12 : 0.05)))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -859,9 +859,9 @@ private struct ChoicePills<Value: Hashable>: View {
                         .background {
                             if on {
                                 Capsule().fill(Theme.lift)
-                                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.24), .white.opacity(0.06)],
+                                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.24), Color.fg.opacity(0.06)],
                                                                                    startPoint: .top, endPoint: .bottom)))
-                                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                                    .shadow(color: Color.shade.opacity(0.35), radius: 4, y: 2)
                                     .matchedGeometryEffect(id: "pill", in: pill)
                             }
                         }
@@ -881,7 +881,7 @@ private struct ChoicePills<Value: Hashable>: View {
 
 /// The small flat slab that marks a location in a list, as in the drawing beside it.
 private struct SlabMark: View {
-    var color: Color = .white.opacity(0.6)
+    var color: Color = Color.fg.opacity(0.6)
     var size: CGFloat = 8
     var body: some View {
         RoundedRectangle(cornerRadius: 1.5, style: .continuous).fill(color)
@@ -910,7 +910,7 @@ struct LocationsEditor: View {
                     Text(name).textStyle(.body).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button { locations.removeAll { $0 == name } } label: {
-                        Image(systemName: "xmark").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Theme.muted)
+                        Glyph("xmark", size: 10 * scale).foregroundStyle(Theme.muted)
                             .frame(width: 24 * scale, height: 24 * scale).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -918,7 +918,7 @@ struct LocationsEditor: View {
                     .accessibilityLabel("Remove \(name)")
                 }
                 .padding(.leading, 12).padding(.trailing, 5).padding(.vertical, 5)
-                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Color.fg.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
             }
             HStack(spacing: 8) {
@@ -954,15 +954,15 @@ private struct CheckMark: View {
         let size = (18 * min(scale, 1.25)).rounded()
         ZStack {
             if locked {
-                RoundedRectangle(cornerRadius: 5.5, style: .continuous).fill(.white.opacity(0.14))
-                RoundedRectangle(cornerRadius: 5.5, style: .continuous).strokeBorder(.white.opacity(0.34), lineWidth: 1)
-                Image(systemName: "lock.fill").font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                RoundedRectangle(cornerRadius: 5.5, style: .continuous).fill(Color.fg.opacity(0.14))
+                RoundedRectangle(cornerRadius: 5.5, style: .continuous).strokeBorder(Color.fg.opacity(0.34), lineWidth: 1)
+                Glyph("lock.fill", size: size * 0.5).foregroundStyle(Color.fg.opacity(0.8))
             } else {
                 RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                     .fill(on ? AnyShapeStyle(LinearGradient(colors: [.white, Color(hex: 0xD9D9DE)], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Theme.well))
                 RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                    .strokeBorder(.white.opacity(on ? 0.6 : 0.45), lineWidth: on ? 1 : 1.3)
-                if on { Image(systemName: "checkmark").font(.system(size: size * 0.55, weight: .heavy)).foregroundStyle(Theme.ink) }
+                    .strokeBorder(Color.fg.opacity(on ? 0.6 : 0.45), lineWidth: on ? 1 : 1.3)
+                if on { Glyph("checkmark", size: size * 0.55).foregroundStyle(Theme.ink) }
             }
         }
         .frame(width: size, height: size)
@@ -1012,9 +1012,9 @@ private struct LampSwitch: View {
                 Text(on ? "On" : "Off").eyebrow(on ? Theme.positive : Theme.muted)
                 ZStack(alignment: on ? .trailing : .leading) {
                     Capsule().fill(on ? Theme.positive.opacity(0.26) : Theme.well)
-                    Capsule().strokeBorder(on ? Theme.positive.opacity(0.7) : .white.opacity(0.3), lineWidth: 1)
+                    Capsule().strokeBorder(on ? Theme.positive.opacity(0.7) : Color.fg.opacity(0.3), lineWidth: 1)
                     Circle().fill(on ? Color.white : Theme.muted)
-                        .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
+                        .shadow(color: Color.shade.opacity(0.4), radius: 2, y: 1)
                         .padding(3)
                 }
                 .frame(width: h * 1.75, height: h)
@@ -1049,7 +1049,7 @@ private struct ChoiceMenu<Value: Hashable>: View {
                 Text(current).textStyle(.body).foregroundStyle(empty ? Theme.muted : Theme.text)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9.5 * scale, weight: .regular)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+                Glyph("chevron.up.chevron.down", size: 9.5 * scale).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
             .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1260,13 +1260,13 @@ struct DropZone: View {
         }
         .padding(16)
         .background(Theme.well.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.26), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.fg.opacity(0.26), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
     }
 
     private var icon: some View {
-        Image(systemName: "tablecells").font(.system(size: 18 * scale, weight: .light)).foregroundStyle(Theme.text.opacity(0.85))
+        Glyph("tablecells", size: 18 * scale).foregroundStyle(Theme.text.opacity(0.85))
             .frame(width: 46, height: 46)
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.fg.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.lineStrong))
             .accessibilityHidden(true)
     }
@@ -1286,9 +1286,9 @@ struct SystemChoice: View {
         Button(action: choose) {
             HStack(spacing: 10) {
                 ZStack {
-                    Circle().fill(selected ? AnyShapeStyle(LinearGradient(colors: [.white, Color(hex: 0xD9D9DE)], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Color.black.opacity(0.25)))
-                    Circle().strokeBorder(.white.opacity(selected ? 0.6 : 0.42), lineWidth: 1.2)
-                    if selected { Image(systemName: "checkmark").font(.system(size: disc * 0.48, weight: .heavy)).foregroundStyle(Theme.ink) }
+                    Circle().fill(selected ? AnyShapeStyle(LinearGradient(colors: [.white, Color(hex: 0xD9D9DE)], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Color.shade.opacity(0.25)))
+                    Circle().strokeBorder(Color.fg.opacity(selected ? 0.6 : 0.42), lineWidth: 1.2)
+                    if selected { Glyph("checkmark", size: disc * 0.48).foregroundStyle(Theme.ink) }
                 }
                 .frame(width: disc, height: disc)
                 Text(system.name).textStyle(.heading).foregroundStyle(Theme.text)
@@ -1297,12 +1297,12 @@ struct SystemChoice: View {
             }
             .padding(.horizontal, 13).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-            .background(selected ? Theme.lift : hover ? Theme.raised : Color.white.opacity(0.045),
+            .background(selected ? Theme.lift : hover ? Theme.raised : Color.fg.opacity(0.045),
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(selected ? AnyShapeStyle(LinearGradient(colors: [.white.opacity(0.62), .white.opacity(0.24)], startPoint: .top, endPoint: .bottom))
+                .strokeBorder(selected ? AnyShapeStyle(LinearGradient(colors: [Color.fg.opacity(0.62), Color.fg.opacity(0.24)], startPoint: .top, endPoint: .bottom))
                               : AnyShapeStyle(Theme.lineStrong), lineWidth: 1))
-            .shadow(color: .black.opacity(selected ? 0.4 : 0), radius: 8, y: 4)
+            .shadow(color: Color.shade.opacity(selected ? 0.4 : 0), radius: 8, y: 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1322,12 +1322,12 @@ private struct MatchLine: View {
             var p = Path()
             p.move(to: CGPoint(x: on ? 5 : 0, y: y)); p.addLine(to: CGPoint(x: size.width - (on ? 5 : 0), y: y))
             if on {
-                ctx.stroke(p, with: .color(.white.opacity(0.42)), lineWidth: 1)
+                ctx.stroke(p, with: .color(Color.fg.opacity(0.42)), lineWidth: 1)
                 for x in [0.5, size.width - 5.5] {
-                    ctx.stroke(Path(CGRect(x: x, y: y - 2.5, width: 5, height: 5)), with: .color(.white.opacity(0.7)), lineWidth: 1)
+                    ctx.stroke(Path(CGRect(x: x, y: y - 2.5, width: 5, height: 5)), with: .color(Color.fg.opacity(0.7)), lineWidth: 1)
                 }
             } else {
-                ctx.stroke(p, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                ctx.stroke(p, with: .color(Color.fg.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
             }
         }
         .frame(height: 12)
@@ -1372,9 +1372,9 @@ struct MemberFileCard: View {
 
     private var fileRow: some View {
         let name = HStack(spacing: 12) {
-            Image(systemName: "doc.text").font(.system(size: 15 * scale)).foregroundStyle(Theme.text.opacity(0.85))
+            Glyph("doc.text", size: 15 * scale).foregroundStyle(Theme.text.opacity(0.85))
                 .frame(width: 38, height: 38)
-                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Color.fg.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.lineStrong))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
@@ -1486,7 +1486,7 @@ struct MemberFileCard: View {
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 11).padding(.vertical, 6).frame(width: fieldWidth).frame(minHeight: 34)
-                        .background(.white.opacity(on ? 0.06 : 0.025), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Color.fg.opacity(on ? 0.06 : 0.025), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(on ? Theme.lineStrong : Theme.line))
                         MatchLine(on: on).frame(width: lineWidth)
                         ChoiceMenu(label: f.label,
@@ -1711,7 +1711,7 @@ struct ProgramSetupCard: View {
                                 Numeral(o.cost > 0 ? Format.price(o.cost) : "Free", style: .label, tone: Theme.muted)
                             }
                             .padding(.horizontal, 11).padding(.vertical, 6)
-                            .overlay(Capsule().strokeBorder(.white.opacity(0.16)))
+                            .overlay(Capsule().strokeBorder(Color.fg.opacity(0.16)))
                             .accessibilityElement(children: .combine)
                         }
                     }
@@ -1833,9 +1833,9 @@ private struct OfferRow: View {
         }
         .padding(.horizontal, 11).padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(.white.opacity(on ? (hover ? 0.085 : 0.05) : hover ? 0.04 : 0.015), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(Color.fg.opacity(on ? (hover ? 0.085 : 0.05) : hover ? 0.04 : 0.015), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
-            .strokeBorder(on ? (hover ? Color.white.opacity(0.34) : Theme.lineStrong) : Theme.line, style: StrokeStyle(lineWidth: 1, dash: on ? [] : [3, 3])))
+            .strokeBorder(on ? (hover ? Color.fg.opacity(0.34) : Theme.lineStrong) : Theme.line, style: StrokeStyle(lineWidth: 1, dash: on ? [] : [3, 3])))
         .contentShape(Rectangle())
     }
 }
@@ -2092,7 +2092,7 @@ struct ReviewStep: View {
                 let ticks = ForEach(rules, id: \.0) { rule in
                     HStack(spacing: 8) {
                         if rule.1 {
-                            Image(systemName: "checkmark").font(.system(size: 10 * scale, weight: .bold)).foregroundStyle(Theme.positive)
+                            Glyph("checkmark", size: 10 * scale).foregroundStyle(Theme.positive)
                         } else {
                             StatusDot(color: Theme.caution, size: 6)
                         }
@@ -2196,9 +2196,9 @@ private struct Missing: View {
                 .accessibilityLabel("\(button): \(label)")
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(.white.opacity(0.02), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.fg.opacity(0.02), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(.white.opacity(0.24), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+            .strokeBorder(Color.fg.opacity(0.24), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
     }
 }
 
@@ -2245,13 +2245,13 @@ private struct SheetFrame: View {
             var p = Path()
             p.move(to: CGPoint(x: x0, y: b)); p.addLine(to: CGPoint(x: x0, y: t))
             p.addLine(to: CGPoint(x: r, y: t)); p.addLine(to: CGPoint(x: r, y: b)); p.addLine(to: CGPoint(x: x0, y: b))
-            ctx.stroke(p, with: .color(.white.opacity(0.1)), lineWidth: 1)
+            ctx.stroke(p, with: .color(Color.fg.opacity(0.1)), lineWidth: 1)
             var ticks = Path()
             for k in 0...8 {
                 let y = (t + (b - t) * CGFloat(k) / 8).rounded() + 0.5
                 ticks.move(to: CGPoint(x: x0 - 4, y: y)); ticks.addLine(to: CGPoint(x: x0 + 4, y: y))
             }
-            ctx.stroke(ticks, with: .color(.white.opacity(0.24)), lineWidth: 1)
+            ctx.stroke(ticks, with: .color(Color.fg.opacity(0.24)), lineWidth: 1)
         }
         .padding(.leading, -5)
         .allowsHitTesting(false)
@@ -2266,13 +2266,13 @@ private struct SheetRule: View {
             let y = (size.height / 2).rounded() + 0.5
             var line = Path()
             line.move(to: CGPoint(x: 6, y: y)); line.addLine(to: CGPoint(x: size.width - 6, y: y))
-            ctx.stroke(line, with: .color(.white.opacity(0.085)), lineWidth: 1)
+            ctx.stroke(line, with: .color(Color.fg.opacity(0.085)), lineWidth: 1)
             var ticks = Path()
             for x in [6.5, size.width - 6.5] {
                 ticks.move(to: CGPoint(x: x - 5, y: y)); ticks.addLine(to: CGPoint(x: x + 5, y: y))
                 ticks.move(to: CGPoint(x: x, y: y - 5)); ticks.addLine(to: CGPoint(x: x, y: y + 5))
             }
-            ctx.stroke(ticks, with: .color(.white.opacity(0.24)), lineWidth: 1)
+            ctx.stroke(ticks, with: .color(Color.fg.opacity(0.24)), lineWidth: 1)
         }
         .frame(height: 11)
         .padding(.vertical, -5).padding(.horizontal, -6)
@@ -2328,8 +2328,8 @@ private struct SheetChip: View {
             Text(label).textStyle(.label).foregroundStyle(lit ? Theme.text : Theme.muted)
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(.white.opacity(lit ? 0.1 : 0.055), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.white.opacity(lit ? 0.6 : 0.12)))
+        .background(Color.fg.opacity(lit ? 0.1 : 0.055), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.fg.opacity(lit ? 0.6 : 0.12)))
         .fixedSize()
         .accessibilityElement(children: .combine)
     }
@@ -2366,14 +2366,14 @@ private func drawFloor(_ ctx: inout GraphicsContext, origin: CGPoint, pitch p: C
         lines.move(to: Iso.point(-far, t, origin: origin)); lines.addLine(to: Iso.point(far, t, origin: origin))
         lines.move(to: Iso.point(t, -far, origin: origin)); lines.addLine(to: Iso.point(t, far, origin: origin))
     }
-    ctx.stroke(lines, with: .radialGradient(Gradient(colors: [.white.opacity(0.11), .white.opacity(0.05), .clear]),
+    ctx.stroke(lines, with: .radialGradient(Gradient(colors: [Color.fg.opacity(0.11), Color.fg.opacity(0.05), .clear]),
                                             center: origin, startRadius: 0, endRadius: fade), lineWidth: 1)
     if let glow, glowRadius > 0 {
         var lit = ctx
         lit.opacity = 0.6
         lit.clipToLayer { layer in
             layer.fill(Path(ellipseIn: CGRect(x: glow.x - glowRadius, y: glow.y - glowRadius * 0.6, width: glowRadius * 2, height: glowRadius * 1.2)),
-                       with: .radialGradient(Gradient(colors: [.white, .white.opacity(0.45), .clear]), center: glow, startRadius: 0, endRadius: glowRadius))
+                       with: .radialGradient(Gradient(colors: [.white, Color.fg.opacity(0.45), .clear]), center: glow, startRadius: 0, endRadius: glowRadius))
         }
         lit.stroke(lines, with: .linearGradient(Gradient(colors: Theme.sheenColors), startPoint: CGPoint(x: glow.x - glowRadius, y: glow.y),
                                                 endPoint: CGPoint(x: glow.x + glowRadius, y: glow.y)), lineWidth: 1)
@@ -2534,20 +2534,20 @@ private struct LocationField: View {
                                   glow: hub.center, glowRadius: p * 1.5)
                         var links = Path()
                         for s in spots where s.kind == .location { links.move(to: hub.center); links.addLine(to: s.center) }
-                        ctx.stroke(links, with: .color(.white.opacity(bright ? 0.4 : 0.18)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
+                        ctx.stroke(links, with: .color(Color.fg.opacity(bright ? 0.4 : 0.18)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
                         for s in spots {
                             let pad = Iso.footprint(side: side * 1.42, corner: side * 0.34, at: s.center)
                             switch s.kind {
-                            case .hub: ctx.stroke(pad, with: .color(.white.opacity(0.2)), lineWidth: 1)
-                            case .location: ctx.stroke(pad, with: .color(.white.opacity(bright ? 0.26 : 0.09)), lineWidth: 1)
+                            case .hub: ctx.stroke(pad, with: .color(Color.fg.opacity(0.2)), lineWidth: 1)
+                            case .location: ctx.stroke(pad, with: .color(Color.fg.opacity(bright ? 0.26 : 0.09)), lineWidth: 1)
                             case .next:
-                                ctx.stroke(pad, with: .color(.white.opacity(bright ? 0.6 : 0.3)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                                ctx.stroke(pad, with: .color(Color.fg.opacity(bright ? 0.6 : 0.3)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                                 if s.name.isEmpty {
                                     var plus = Path()
                                     let k = side * 0.16
                                     plus.move(to: CGPoint(x: s.center.x - k, y: s.center.y)); plus.addLine(to: CGPoint(x: s.center.x + k, y: s.center.y))
                                     plus.move(to: CGPoint(x: s.center.x, y: s.center.y - k * 0.6)); plus.addLine(to: CGPoint(x: s.center.x, y: s.center.y + k * 0.6))
-                                    ctx.stroke(plus, with: .color(.white.opacity(bright ? 0.8 : 0.45)), lineWidth: 1)
+                                    ctx.stroke(plus, with: .color(Color.fg.opacity(bright ? 0.8 : 0.45)), lineWidth: 1)
                                 }
                             }
                         }
@@ -2633,7 +2633,7 @@ private struct ValueBar: View {
                 let total = fee + dues * Double(months)
                 guard dues > 0, total > 0, months > 0 else {
                     ctx.stroke(Path(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: 3),
-                               with: .color(.white.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                               with: .color(Color.fg.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     return
                 }
                 let gap: CGFloat = months > 36 ? 1 : 2
@@ -2642,12 +2642,12 @@ private struct ValueBar: View {
                 var x: CGFloat = 0
                 if fee > 0 {
                     let w = max(2, usable * CGFloat(fee / total))
-                    ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: w, height: size.height), cornerRadius: 2), with: .color(.white.opacity(alpha(.fee))))
+                    ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: w, height: size.height), cornerRadius: 2), with: .color(Color.fg.opacity(alpha(.fee))))
                     x += w + gap
                 }
                 let w = (size.width - x - gap * CGFloat(months - 1)) / CGFloat(months)
                 for _ in 0..<months {
-                    ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: max(1, w), height: size.height), cornerRadius: 2), with: .color(.white.opacity(alpha(.months))))
+                    ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: max(1, w), height: size.height), cornerRadius: 2), with: .color(Color.fg.opacity(alpha(.months))))
                     x += w + gap
                 }
             }
@@ -2672,7 +2672,7 @@ private struct ValueBar: View {
 
     private func key(_ part: Part, _ text: String) -> some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 2).fill(.white.opacity(alpha(part))).frame(width: 8, height: 8)
+            RoundedRectangle(cornerRadius: 2).fill(Color.fg.opacity(alpha(part))).frame(width: 8, height: 8)
             Text(text).textStyle(.small).foregroundStyle(lit == part ? Theme.text : Theme.muted).lineLimit(1)
         }
         .fixedSize()
@@ -2839,16 +2839,16 @@ private struct SourceLink: View {
                         drawFloor(&ctx, origin: pl.file, pitch: Self.reach * s, tiles: 2, fade: max(geo.size.width, geo.size.height) * 0.62,
                                   glow: pl.ignitris, glowRadius: s * 2.2)
                         for (c, k, a) in [(pl.system, 1.0, spot == .system ? 0.3 : 0.1), (pl.file, 0.86, spot == .file ? 0.3 : 0.11), (pl.ignitris, 1.12, 0.2)] {
-                            ctx.stroke(Iso.footprint(side: s * k * 1.36, corner: s * k * 0.3, at: c), with: .color(.white.opacity(a)), lineWidth: 1)
+                            ctx.stroke(Iso.footprint(side: s * k * 1.36, corner: s * k * 0.3, at: c), with: .color(Color.fg.opacity(a)), lineWidth: 1)
                         }
                         var hand = Path(); hand.move(to: pl.system); hand.addLine(to: pl.file)
-                        ctx.stroke(hand, with: .color(.white.opacity(chosen ? 0.5 : 0.22)), style: StrokeStyle(lineWidth: 1.2, dash: [3, 5]))
+                        ctx.stroke(hand, with: .color(Color.fg.opacity(chosen ? 0.5 : 0.22)), style: StrokeStyle(lineWidth: 1.2, dash: [3, 5]))
                         var wire = Path(); wire.move(to: pl.file); wire.addLine(to: pl.ignitris)
                         if read {
                             // Plain white: the sheen is kept for Ignitris itself.
-                            ctx.stroke(wire, with: .color(.white.opacity(0.6)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                            ctx.stroke(wire, with: .color(Color.fg.opacity(0.6)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
                         } else {
-                            ctx.stroke(wire, with: .color(.white.opacity(0.22)), style: StrokeStyle(lineWidth: 1.2, dash: [3, 5]))
+                            ctx.stroke(wire, with: .color(Color.fg.opacity(0.22)), style: StrokeStyle(lineWidth: 1.2, dash: [3, 5]))
                         }
                         Iso.draw(IsoSlab(center: pl.system, side: s, height: s * 0.3, look: chosen ? .solid : .wire,
                                          glyph: .symbol("cylinder.split.1x2"), edge: spot == .system ? .white : nil), in: &ctx)
@@ -2859,7 +2859,7 @@ private struct SourceLink: View {
                             // A point of light on its way in.
                             let dot = along(pl.file, pl.ignitris, 0.3 + 0.34 * phase)
                             ctx.fill(Path(ellipseIn: CGRect(x: dot.x - 8, y: dot.y - 8, width: 16, height: 16)),
-                                     with: .radialGradient(Gradient(colors: [.white.opacity(0.5), .clear]), center: dot, startRadius: 0, endRadius: 8))
+                                     with: .radialGradient(Gradient(colors: [Color.fg.opacity(0.5), .clear]), center: dot, startRadius: 0, endRadius: 8))
                             ctx.fill(Path(ellipseIn: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6)), with: .color(.white))
                         }
                         Iso.leader(from: CGPoint(x: systemX, y: systemPlate.y), to: systemLand, in: &ctx)
@@ -2879,7 +2879,7 @@ private struct SourceLink: View {
                 }
                 .padding(.horizontal, 9).padding(.vertical, 5)
                 .background(Color(hex: 0x0C0D0E, opacity: 0.9), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.white.opacity(0.3)))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.fg.opacity(0.3)))
                 .fixedSize()
                 .frame(height: pl.plate, alignment: .bottom)
                 .position(x: hubX, y: hubPlate.y - pl.plate / 2)
@@ -2916,8 +2916,8 @@ private struct StatusSplit: View {
     let read: MemberRead
 
     private var parts: [(label: String, count: Int, color: Color)] {
-        [("active", read.count(.active), Theme.positive), ("frozen", read.count(.frozen), .white.opacity(0.55)),
-         ("cancelled", read.count(.ended), .white.opacity(0.24)), ("not sure", read.count(.unknown), Theme.caution)]
+        [("active", read.count(.active), Theme.positive), ("frozen", read.count(.frozen), Color.fg.opacity(0.55)),
+         ("cancelled", read.count(.ended), Color.fg.opacity(0.24)), ("not sure", read.count(.unknown), Theme.caution)]
     }
 
     var body: some View {
@@ -2970,7 +2970,7 @@ private struct LocationBars: View {
                         .frame(width: 104 * scale, alignment: .leading)
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(.white.opacity(0.08))
+                            Capsule().fill(Color.fg.opacity(0.08))
                             if let n = row.count {
                                 Capsule().fill(strange ? AnyShapeStyle(Theme.caution.opacity(0.8))
                                                : AnyShapeStyle(LinearGradient(colors: [ChartInk.color(0).opacity(0.55), Color(hex: 0x8CC2FF)], startPoint: .leading, endPoint: .trailing)))
@@ -3020,8 +3020,8 @@ private struct MembersPicture: View {
                             }
                         }
                         .padding(.leading, 8).padding(.trailing, 13).padding(.vertical, 5)
-                        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.white.opacity(0.12)))
+                        .background(Color.fg.opacity(0.055), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.fg.opacity(0.12)))
                         .fixedSize()
                         .accessibilityElement(children: .combine)
                     }
@@ -3177,11 +3177,11 @@ private func drawOfferRow(_ ctx: inout GraphicsContext, _ g: OfferRowGeometry, _
     guard n > 0 else { return }
     var link = Path()
     link.move(to: g.centre(0)); link.addLine(to: g.centre(n - 1))
-    ctx.stroke(link, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+    ctx.stroke(link, with: .color(Color.fg.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
     for j in 0..<n {
         let m = marks[j]
         let pad = Iso.footprint(side: g.side * 1.3, corner: g.side * 0.3, at: g.centre(j))
-        ctx.stroke(pad, with: .color(.white.opacity(m.offer.id == style.pointed ? 0.45 : m.today && style.on ? 0.22 : 0.08)), lineWidth: 1)
+        ctx.stroke(pad, with: .color(Color.fg.opacity(m.offer.id == style.pointed ? 0.45 : m.today && style.on ? 0.22 : 0.08)), lineWidth: 1)
     }
     let level = style.on ? g.level(style.limit) : nil
     if let y = level {
@@ -3519,12 +3519,12 @@ private struct OfferBoard: View {
                 var line = Path()
                 line.move(to: plan.hub); line.addLine(to: row.g.centre(j))
                 if pointed(row) == m.offer.id {
-                    ctx.stroke(line, with: .color(.white.opacity(0.85)), lineWidth: 1.2)
+                    ctx.stroke(line, with: .color(Color.fg.opacity(0.85)), lineWidth: 1.2)
                 } else {
-                    ctx.stroke(line, with: .color(.white.opacity(0.24)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
+                    ctx.stroke(line, with: .color(Color.fg.opacity(0.24)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
                 }
             }
-            ctx.stroke(Iso.footprint(side: plan.hubSide * 1.3, corner: plan.hubSide * 0.3, at: plan.hub), with: .color(.white.opacity(0.2)), lineWidth: 1)
+            ctx.stroke(Iso.footprint(side: plan.hubSide * 1.3, corner: plan.hubSide * 0.3, at: plan.hub), with: .color(Color.fg.opacity(0.2)), lineWidth: 1)
             Iso.draw(hubSlab, in: &ctx)
         } else {
             // One line up and down from Ignitris, and a branch along the floor of each row.
@@ -3535,7 +3535,7 @@ private struct OfferBoard: View {
             for row in plan.rows where row.program.on {
                 bus.move(to: CGPoint(x: plan.hub.x, y: row.g.base)); bus.addLine(to: row.g.centre(0))
             }
-            ctx.stroke(bus, with: .color(.white.opacity(0.24)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
+            ctx.stroke(bus, with: .color(Color.fg.opacity(0.24)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
         }
         for row in plan.rows {
             let width = row.g.colW * CGFloat(plan.mode == .stack ? plan.columns : row.marks.count)
@@ -3590,7 +3590,7 @@ private struct ShareMarks: View {
             }
             // Those Ignitris decides for in its blue, as on every chart; the comparison group as plain rings.
             ctx.fill(dots, with: .color(Color(hex: 0x8CC2FF).opacity(bright ? 0.95 : 0.75)))
-            ctx.stroke(rings, with: .color(.white.opacity(bright ? 1 : 0.78)), lineWidth: 1.2)
+            ctx.stroke(rings, with: .color(Color.fg.opacity(bright ? 1 : 0.78)), lineWidth: 1.2)
         }
         .aspectRatio(CGFloat(columns) / CGFloat(rows), contentMode: .fit)
         .accessibilityElement()
@@ -3643,7 +3643,7 @@ private struct ShareReading: View {
     private func key(ring: Bool, _ text: String) -> some View {
         HStack(spacing: 6) {
             Group {
-                if ring { Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1.2) } else { Circle().fill(Color(hex: 0x8CC2FF).opacity(0.85)) }
+                if ring { Circle().strokeBorder(Color.fg.opacity(0.8), lineWidth: 1.2) } else { Circle().fill(Color(hex: 0x8CC2FF).opacity(0.85)) }
             }
             .frame(width: 8 * scale, height: 8 * scale)
             Text(text).textStyle(.small).foregroundStyle(Theme.text.opacity(0.86)).fixedSize(horizontal: false, vertical: true)
@@ -3676,8 +3676,8 @@ private struct OffersPicture: View {
                                 .textStyle(.label).foregroundStyle(Theme.text).lineLimit(1)
                         }
                         .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(.white.opacity(spot == .limit ? 0.1 : 0.055), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.white.opacity(spot == .limit ? 0.6 : 0.12)))
+                        .background(Color.fg.opacity(spot == .limit ? 0.1 : 0.055), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.fg.opacity(spot == .limit ? 0.6 : 0.12)))
                         .fixedSize()
                     }
                 }

@@ -93,11 +93,23 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 4)
             // The four steps in four equal columns, and under each one its "Aa" at that size.
-            SizePills(selection: $model.textSize)
+            ChoicePills(options: TextSize.allCases, label: \.label, name: "Text size", selection: $model.textSize)
             TypeSpecimen(selection: $model.textSize)
                 .frame(height: Specimen.height)
                 .padding(.horizontal, Specimen.inset)
                 .well(radius: 14)
+            // Dark or light: Zinc either way.
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Appearance").textStyle(.bodyStrong).foregroundStyle(Theme.text)
+                    Text("Dark, light, or the same as your Mac.")
+                        .textStyle(.label).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+            }
+            .padding(.horizontal, 4).padding(.top, 8)
+            ChoicePills(options: Appearance.allCases, label: \.label, name: "Appearance", selection: $model.appearance)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,7 +167,7 @@ struct SettingsView: View {
                 Row(label: "Sample gym") {
                     Button { confirmReset = true } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "arrow.counterclockwise").font(.system(size: 11 * scale, weight: .medium))
+                            Glyph("arrow.counterclockwise", size: 11 * scale)
                             Text("Start Over…")
                         }
                     }
@@ -206,11 +218,11 @@ struct SettingsView: View {
         } label: {
             HStack(spacing: 8) {
                 Text(title).textStyle(.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+                Glyph("chevron.up.chevron.down", size: 10 * scale).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
             .padding(.leading, 13).padding(.trailing, 11).padding(.vertical, 6)
-            .background(.white.opacity(0.075), in: Capsule())
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
+            .background(Color.fg.opacity(0.075), in: Capsule())
+            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.16), Color.fg.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
             .contentShape(Capsule())
         }
         .menuStyle(.button)
@@ -305,12 +317,12 @@ private struct Switch: View {
                 ZStack(alignment: isOn ? .trailing : .leading) {
                     Capsule().fill(isOn ? AnyShapeStyle(LinearGradient(colors: [.white, Color(hex: 0xDCDCE0)], startPoint: .top, endPoint: .bottom))
                                         : AnyShapeStyle(Theme.well))
-                    Capsule().strokeBorder(isOn ? .white.opacity(0.5) : Theme.lineStrong, lineWidth: 1)
+                    Capsule().strokeBorder(isOn ? Color.fg.opacity(0.5) : Theme.lineStrong, lineWidth: 1)
                     Circle().fill(isOn ? Theme.ink : Theme.muted)
-                        .overlay(Circle().strokeBorder(.white.opacity(isOn ? 0.14 : 0.3), lineWidth: 1))
+                        .overlay(Circle().strokeBorder(Color.fg.opacity(isOn ? 0.14 : 0.3), lineWidth: 1))
                         .frame(width: 20 * k, height: 20 * k)
                         .padding(3)
-                        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                        .shadow(color: Color.shade.opacity(0.35), radius: 2, y: 1)
                 }
                 .frame(width: 46 * k, height: 26 * k)
             }
@@ -335,7 +347,7 @@ private struct GuardSlab: View {
         Canvas { ctx, size in
             let side: CGFloat = 50
             let c = CGPoint(x: size.width / 2, y: size.height - side * Iso.cy - 10)
-            ctx.stroke(Iso.footprint(side: side * 1.3, corner: side * 0.3, at: c), with: .color(.white.opacity(0.13)), lineWidth: 1)
+            ctx.stroke(Iso.footprint(side: side * 1.3, corner: side * 0.3, at: c), with: .color(Color.fg.opacity(0.13)), lineWidth: 1)
             Iso.draw(IsoSlab(center: c, side: side, height: 20, look: on ? .lit : .solid,
                              glyph: .symbol(on ? "lock.fill" : "lock.open.fill")), in: &ctx)
         }
@@ -346,17 +358,21 @@ private struct GuardSlab: View {
 
 /// The four text sizes as pill tabs in four equal columns, so whatever is drawn under them in the same columns
 /// lines up at every text size. The chosen one is the raised pill with a plain white edge.
-private struct SizePills: View {
-    @Binding var selection: TextSize
+/// A row of choices in one capsule, the chosen one raised: text size, and dark or light.
+private struct ChoicePills<Value: Hashable>: View {
+    let options: [Value]
+    let label: (Value) -> String
+    let name: String
+    @Binding var selection: Value
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(TextSize.allCases) { s in
+            ForEach(options, id: \.self) { s in
                 let on = s == selection
                 Button { selection = s } label: {
-                    Text(s.label).textStyle(on ? .bodyStrong : .body)
+                    Text(label(s)).textStyle(on ? .bodyStrong : .body)
                         .foregroundStyle(on ? Theme.text : Theme.muted)
                         .lineLimit(1).minimumScaleFactor(0.8)
                         .padding(.horizontal, 6).padding(.vertical, 7.5)
@@ -364,9 +380,9 @@ private struct SizePills: View {
                         .background {
                             if on {
                                 Capsule().fill(Theme.lift)
-                                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.14)],
+                                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.42), Color.fg.opacity(0.14)],
                                                                                    startPoint: .top, endPoint: .bottom)))
-                                    .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+                                    .shadow(color: Color.shade.opacity(0.35), radius: 5, y: 2)
                                     .matchedGeometryEffect(id: "pill", in: pill)
                             }
                         }
@@ -377,11 +393,11 @@ private struct SizePills: View {
             }
         }
         .padding(Specimen.inset)
-        .background(.white.opacity(0.055), in: Capsule())
+        .background(Color.fg.opacity(0.055), in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.line))
         .animation(reduceMotion || AppModel.isSnapshot ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: selection)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Text size")
+        .accessibilityLabel(name)
     }
 }
 
@@ -419,11 +435,11 @@ private struct TypeSpecimen: View {
                     // The line the type stands on, and the cap height of the chosen size carried across the sheet.
                     var line = Path()
                     line.move(to: CGPoint(x: 8, y: baseline + 0.5)); line.addLine(to: CGPoint(x: size.width - 8, y: baseline + 0.5))
-                    ctx.stroke(line, with: .color(.white.opacity(0.18)), lineWidth: 1)
+                    ctx.stroke(line, with: .color(Color.fg.opacity(0.18)), lineWidth: 1)
                     let cap = (baseline - base * selection.scale * 0.715).rounded() + 0.5
                     var capLine = Path()
                     capLine.move(to: CGPoint(x: 8, y: cap)); capLine.addLine(to: CGPoint(x: size.width - 8, y: cap))
-                    ctx.stroke(capLine, with: .color(.white.opacity(0.26)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                    ctx.stroke(capLine, with: .color(Color.fg.opacity(0.26)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
 
                     for (i, s) in TextSize.allCases.enumerated() {
                         let on = s == selection, near = s == hover
@@ -435,7 +451,7 @@ private struct TypeSpecimen: View {
                         // Where each size stands on the line, and what it is.
                         var tick = Path()
                         tick.move(to: CGPoint(x: x + 0.5, y: baseline + 1)); tick.addLine(to: CGPoint(x: x + 0.5, y: baseline + 6))
-                        ctx.stroke(tick, with: .color(.white.opacity(on ? 0.7 : 0.3)), lineWidth: 1)
+                        ctx.stroke(tick, with: .color(Color.fg.opacity(on ? 0.7 : 0.3)), lineWidth: 1)
                         let mark = ctx.resolve(Text(Format.pct(Double(s.scale), 0))
                             .font(.ig(TextStyle.small.size * min(scale, 1.2), mono: true))
                             .foregroundColor(on || near ? Theme.text : Theme.muted))

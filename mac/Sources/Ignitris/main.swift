@@ -39,11 +39,11 @@ struct IgnitrisApp: App {
                 .frame(minWidth: 1080, minHeight: 700)
                 .tint(Theme.signal)
                 .buttonStyle(.secondaryAction)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(model.appearance.scheme)
                 .background(Theme.page)
                 .task {
-                    // Ignitris has one look: the dark console.
-                    NSApp.appearance = NSAppearance(named: .darkAqua)
+                    // Zinc, dark or light: the person's choice, or the Mac's.
+                    NSApp.appearance = model.appearance.nsAppearance
                     delegate.model = model
                     if case .loading = model.phase { model.load() }
                 }
@@ -59,7 +59,7 @@ struct IgnitrisApp: App {
                 .environment(model)
                 .environment(\.textScale, model.textSize.scale)
                 .tint(Theme.signal)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(model.appearance.scheme)
         }
     }
 }
@@ -106,6 +106,10 @@ struct IgnitrisCommands: Commands {
             Button("Bigger Text") { model.biggerText() }.keyboardShortcut("+", modifiers: .command)
             Button("Smaller Text") { model.smallerText() }.keyboardShortcut("-", modifiers: .command)
             Button("Standard Text Size") { model.textSize = .standard }.keyboardShortcut("0", modifiers: .command)
+            Divider()
+            Picker("Appearance", selection: Binding(get: { model.appearance }, set: { model.appearance = $0 })) {
+                ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+            }
             Divider()
         }
         CommandMenu("Go") {

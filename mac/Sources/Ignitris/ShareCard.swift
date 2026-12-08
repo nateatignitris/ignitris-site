@@ -36,7 +36,7 @@ struct ShareCardView: View {
         ZStack {
             // A hatched ground behind the card, as in the reference.
             Canvas { ctx, size in
-                ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: 0x0E0F12)))
+                ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(fixed: 0x0E0F12)))
                 var x: CGFloat = -size.height
                 while x < size.width {
                     var p = Path(); p.move(to: CGPoint(x: x, y: size.height)); p.addLine(to: CGPoint(x: x + size.height, y: 0))
@@ -71,7 +71,7 @@ struct ShareCardView: View {
             .padding(24)
             .background(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(hex: 0x202226), Color(hex: 0x17181C)], startPoint: .top, endPoint: .bottom))
+                    .fill(LinearGradient(colors: [Color(fixed: 0x202226), Color(fixed: 0x17181C)], startPoint: .top, endPoint: .bottom))
             )
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.09)))
             .overlay(alignment: .top) {

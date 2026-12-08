@@ -594,7 +594,7 @@ private struct GoesCell: View {
         } else {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 7) {
-                    Image(systemName: Dest.icon(dest)).textStyle(.small).foregroundStyle(Theme.muted)
+                    Glyph(Dest.icon(dest), size: 11.5).foregroundStyle(Theme.muted)
                         .frame(width: 17)
                         .accessibilityHidden(true)
                     Text(Dest.label(dest, done: done)).textStyle(.label).foregroundStyle(Theme.text.opacity(0.9))
@@ -695,7 +695,7 @@ private struct Bench: View {
                 .padding(.vertical, pad)
             // The bar the hairline runs to: lit when the words beside it are about the lit slab alone.
             ZStack {
-                RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.16))
+                RoundedRectangle(cornerRadius: 1.5).fill(Color.fg.opacity(0.16))
                 if plan.pointed { SheenBar(width: 3) }
             }
             .frame(width: 3)
@@ -735,7 +735,7 @@ private struct Bench: View {
     private var band: some View {
         HStack(spacing: 14) {
             ZStack {
-                RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.16))
+                RoundedRectangle(cornerRadius: 1.5).fill(Color.fg.opacity(0.16))
                 if plan.pointed { SheenBar(width: 3) }
             }
             .frame(width: 3)
@@ -1065,8 +1065,8 @@ private struct OfferBench: View {
                 link.move(to: CGPoint(x: slot.x - row.pitch, y: base)); link.addLine(to: centre(slot))
             }
         }
-        ctx.stroke(pads, with: .color(.white.opacity(0.08)), lineWidth: 1)
-        ctx.stroke(link, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+        ctx.stroke(pads, with: .color(Color.fg.opacity(0.08)), lineWidth: 1)
+        ctx.stroke(link, with: .color(Color.fg.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
 
         // The slabs, left to right. The hairline from the lit one is laid down before the slabs to its right, so
         // it passes behind them.
@@ -1107,11 +1107,11 @@ private struct OfferBench: View {
                 path.addLine(to: CGPoint(x: from.x, y: y + 7))
                 path.addLine(to: CGPoint(x: to.x, y: y + 7))
                 path.addLine(to: CGPoint(x: to.x, y: y + 2))
-                ctx.stroke(path, with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                ctx.stroke(path, with: .color(Color.fg.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 var tip = Path()
                 tip.move(to: CGPoint(x: to.x, y: y - 1)); tip.addLine(to: CGPoint(x: to.x - 4, y: y + 5)); tip.addLine(to: CGPoint(x: to.x + 4, y: y + 5))
                 tip.closeSubpath()
-                ctx.fill(tip, with: .color(.white.opacity(0.8)))
+                ctx.fill(tip, with: .color(Color.fg.opacity(0.8)))
             }
         }
     }
@@ -1157,12 +1157,12 @@ private struct Figure: View {
                 ChipFlow(spacing: 6) {
                     ForEach(ways) { w in
                         HStack(spacing: 5) {
-                            Image(systemName: Dest.icon(w.dest)).textStyle(.small).foregroundStyle(Theme.muted).accessibilityHidden(true)
+                            Glyph(Dest.icon(w.dest), size: 11.5).foregroundStyle(Theme.muted).accessibilityHidden(true)
                             Text("\(w.n)").textStyle(.label).fontWeight(.semibold).foregroundStyle(Theme.text)
                             Text(Dest.way(w.dest)).textStyle(.small).foregroundStyle(Theme.muted)
                         }
                         .padding(.horizontal, 9).padding(.vertical, 5)
-                        .background(.white.opacity(0.06), in: Capsule())
+                        .background(Color.fg.opacity(0.06), in: Capsule())
                         .overlay(Capsule().strokeBorder(Theme.line))
                         .fixedSize()
                         .accessibilityElement(children: .combine)
@@ -1239,12 +1239,12 @@ private struct UnitBar: View {
                 HStack(spacing: 2) {
                     ForEach(0..<top, id: \.self) { i in
                         RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                            .fill(i < n ? AnyShapeStyle(ChartInk.color(0).opacity(0.85)) : AnyShapeStyle(.white.opacity(0.08)))
+                            .fill(i < n ? AnyShapeStyle(ChartInk.color(0).opacity(0.85)) : AnyShapeStyle(Color.fg.opacity(0.08)))
                     }
                 }
             } else {
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.08))
+                    Capsule().fill(Color.fg.opacity(0.08))
                     Capsule().fill(LinearGradient(colors: [ChartInk.color(0).opacity(0.55), Color(hex: 0x8CC2FF)], startPoint: .leading, endPoint: .trailing))
                         .frame(width: max(4, geo.size.width * CGFloat(n) / CGFloat(top)))
                 }
@@ -1312,7 +1312,7 @@ private struct PersonCallout: View {
             .accessibilityElement(children: .combine)
             if way {
                 HStack(spacing: 7) {
-                    Image(systemName: Dest.icon(line.row.action.dest)).textStyle(.small).foregroundStyle(Theme.muted).frame(width: 17)
+                    Glyph(Dest.icon(line.row.action.dest), size: 11.5).foregroundStyle(Theme.muted).frame(width: 17)
                         .accessibilityHidden(true)
                     Text(line.goes).textStyle(.label).foregroundStyle(Theme.text.opacity(0.9))
                 }
@@ -1397,7 +1397,7 @@ private struct DecideButtons: View {
             Button { open(line.row) } label: {
                 HStack(spacing: 5) {
                     Text("Open in People")
-                    Image(systemName: "arrow.up.right").imageScale(.small)
+                    Glyph("arrow.up.right", size: 10.5)
                 }
             }
             .buttonStyle(.quietAction)
@@ -1411,9 +1411,9 @@ private struct CloseButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark").textStyle(.small).fontWeight(.medium).foregroundStyle(Theme.muted)
+            Glyph("xmark", size: 11.5).foregroundStyle(Theme.muted)
                 .frame(width: 24, height: 24)
-                .background(.white.opacity(0.06), in: Circle())
+                .background(Color.fg.opacity(0.06), in: Circle())
                 .overlay(Circle().strokeBorder(Theme.line))
                 // Drawn at 24, clicked at 40: the click area reaches 8 points past the circle on every side
                 // without moving anything around it.
@@ -1473,9 +1473,9 @@ private struct EmptyDesk: View {
                 let xs = [size.width / 2 - side * 1.9, size.width / 2 + side * 1.9, size.width / 2]
                 var link = Path()
                 link.move(to: CGPoint(x: xs[0], y: y)); link.addLine(to: CGPoint(x: xs[1], y: y))
-                ctx.stroke(link, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                ctx.stroke(link, with: .color(Color.fg.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
                 for x in xs {
-                    ctx.stroke(Iso.footprint(side: side * 1.3, corner: side * 0.28, at: CGPoint(x: x, y: y)), with: .color(.white.opacity(0.08)), lineWidth: 1)
+                    ctx.stroke(Iso.footprint(side: side * 1.3, corner: side * 0.28, at: CGPoint(x: x, y: y)), with: .color(Color.fg.opacity(0.08)), lineWidth: 1)
                 }
                 Iso.draw(IsoSlab(center: CGPoint(x: xs[0], y: y), side: side, height: 6, look: .wire, vents: false), in: &ctx)
                 Iso.draw(IsoSlab(center: CGPoint(x: xs[1], y: y), side: side, height: 6, look: .wire, vents: false), in: &ctx)

@@ -313,12 +313,12 @@ private struct MenuChip<Content: View>: View {
                 if on { Circle().fill(Theme.text).frame(width: 5, height: 5) }
                 if icon != nil { Text(title).textStyle(.label).foregroundStyle(Theme.muted) }
                 Text(value).textStyle(.label).foregroundStyle(on || icon != nil ? Theme.text : Theme.text.opacity(0.82)).lineLimit(1)
-                Image(systemName: icon ?? "chevron.down").font(.system(size: icon == nil ? 10 : 10.5, weight: .regular)).accessibilityHidden(true)
+                Glyph(icon ?? "chevron.down", size: icon == nil ? 10 : 10.5).accessibilityHidden(true)
                     .foregroundStyle(icon == nil ? Theme.muted : Theme.text)
             }
             .padding(.horizontal, 12).padding(.vertical, 7.5)
-            .background(Capsule().fill(.white.opacity(on ? 0.14 : hover ? 0.1 : 0.055)))
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(on ? 0.34 : 0.17), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
+            .background(Capsule().fill(Color.fg.opacity(on ? 0.14 : hover ? 0.1 : 0.055)))
+            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(on ? 0.34 : 0.17), Color.fg.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
             .contentShape(Capsule())
         }
         .menuStyle(.button)
@@ -413,10 +413,10 @@ private struct NoOneMatches: View {
     var body: some View {
         VStack(spacing: 8) {
             ZStack {
-                Circle().strokeBorder(.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [3, 4])).frame(width: 64, height: 64)
-                Circle().strokeBorder(.white.opacity(0.28), lineWidth: 1).frame(width: 30, height: 30)
-                Rectangle().fill(.white.opacity(0.28)).frame(width: 84, height: 1)
-                Rectangle().fill(.white.opacity(0.28)).frame(width: 1, height: 84)
+                Circle().strokeBorder(Color.fg.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [3, 4])).frame(width: 64, height: 64)
+                Circle().strokeBorder(Color.fg.opacity(0.28), lineWidth: 1).frame(width: 30, height: 30)
+                Rectangle().fill(Color.fg.opacity(0.28)).frame(width: 84, height: 1)
+                Rectangle().fill(Color.fg.opacity(0.28)).frame(width: 1, height: 84)
             }
             .frame(height: 92)
             .accessibilityHidden(true)
@@ -544,7 +544,7 @@ private struct Scope: View {
         var helps = Path()
         helps.move(to: CGPoint(x: r.minX, y: r.maxY)); helps.addLine(to: CGPoint(x: r.minX, y: r.minY))
         helps.addLine(to: CGPoint(x: r.maxX, y: r.minY)); helps.closeSubpath()
-        ctx.fill(helps, with: .linearGradient(Gradient(colors: [.white.opacity(0.07), .white.opacity(0.012)]),
+        ctx.fill(helps, with: .linearGradient(Gradient(colors: [Color.fg.opacity(0.07), Color.fg.opacity(0.012)]),
                                               startPoint: CGPoint(x: r.minX, y: r.minY), endPoint: CGPoint(x: r.midX, y: r.midY)))
 
         // The grid, a small cross where the lines meet, and the scales. A number on a scale steps aside for
@@ -577,15 +577,15 @@ private struct Scope: View {
             t += 20
         }
         ctx.stroke(grid, with: .color(ChartInk.grid), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [0.01, 4]))
-        ctx.stroke(crosses, with: .color(.white.opacity(0.16)), lineWidth: 1)
+        ctx.stroke(crosses, with: .color(Color.fg.opacity(0.16)), lineWidth: 1)
         var axes = Path()
         axes.move(to: CGPoint(x: r.minX, y: r.minY)); axes.addLine(to: CGPoint(x: r.minX, y: r.maxY)); axes.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
-        ctx.stroke(axes, with: .color(.white.opacity(0.26)), lineWidth: 1)
+        ctx.stroke(axes, with: .color(Color.fg.opacity(0.26)), lineWidth: 1)
 
         // The line of no difference, with its name set along it where nobody is.
         var line = Path()
         line.move(to: CGPoint(x: r.minX, y: r.maxY)); line.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        ctx.stroke(line, with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+        ctx.stroke(line, with: .color(Color.fg.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
         // The name sits as far along the line as it can without running past the end of the plot.
         let name = ctx.resolve(Text("No difference").font(caps).foregroundColor(Theme.muted))
         let nameWidth = name.measure(in: CGSize(width: 1000, height: 100)).width
@@ -605,7 +605,7 @@ private struct Scope: View {
             let p = f.point(d)
             if d.control {
                 ctx.stroke(Path(ellipseIn: CGRect(x: p.x - rad - 0.4, y: p.y - rad - 0.4, width: rad * 2 + 0.8, height: rad * 2 + 0.8)),
-                           with: .color(.white.opacity(min(alpha * 1.25, 1))), lineWidth: 1.1)
+                           with: .color(Color.fg.opacity(min(alpha * 1.25, 1))), lineWidth: 1.1)
             } else {
                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - rad, y: p.y - rad, width: rad * 2, height: rad * 2)), with: .color(Color(hex: 0x8CC2FF).opacity(min(1, alpha * 1.3))))
             }
@@ -624,7 +624,7 @@ private struct Scope: View {
         if let h = dots.first(where: { $0.id == hover }) {
             let p = f.point(h)
             ctx.fill(Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)), with: .color(.white))
-            ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)), with: .color(.white.opacity(0.6)), lineWidth: 1)
+            ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)), with: .color(Color.fg.opacity(0.6)), lineWidth: 1)
         }
 
         // The marked person: lines out to both scales, a ring, and their two numbers on the scales.
@@ -633,9 +633,9 @@ private struct Scope: View {
             var cross = Path()
             cross.move(to: CGPoint(x: p.x, y: p.y)); cross.addLine(to: CGPoint(x: p.x, y: r.maxY))
             cross.move(to: CGPoint(x: p.x, y: p.y)); cross.addLine(to: CGPoint(x: r.minX, y: p.y))
-            ctx.stroke(cross, with: .color(.white.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            ctx.stroke(cross, with: .color(Color.fg.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             ctx.fill(Path(ellipseIn: CGRect(x: p.x - 13, y: p.y - 13, width: 26, height: 26)), with: .color(ChartInk.color(0).opacity(0.18)))
-            ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 7.5, y: p.y - 7.5, width: 15, height: 15)), with: .color(.white.opacity(0.92)), lineWidth: 1.4)
+            ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 7.5, y: p.y - 7.5, width: 15, height: 15)), with: .color(Color.fg.opacity(0.92)), lineWidth: 1.4)
             if m.control {
                 ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 3.2, y: p.y - 3.2, width: 6.4, height: 6.4)), with: .color(.white), lineWidth: 1.4)
             } else {
@@ -668,8 +668,8 @@ private struct ScopeTag: View {
         .padding(.horizontal, 10).padding(.vertical, 6)
         // Solid, so the marks and the key under it can't show through the words.
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.raised))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.2)))
-        .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.fg.opacity(0.2)))
+        .shadow(color: Color.shade.opacity(0.45), radius: 10, y: 4)
         .fixedSize()
     }
 }
@@ -685,7 +685,7 @@ private struct ScopeLegend: View {
                 Text("Decided by Ignitris").textStyle(.small).foregroundStyle(Theme.muted)
             }
             HStack(spacing: 7) {
-                Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1.1).frame(width: 8, height: 8)
+                Circle().strokeBorder(Color.fg.opacity(0.8), lineWidth: 1.1).frame(width: 8, height: 8)
                 Text("Kept on today’s offer").textStyle(.small).foregroundStyle(Theme.muted)
             }
         }
@@ -701,9 +701,9 @@ private struct AxisName: View {
     let up: Bool
     var body: some View {
         HStack(spacing: 6) {
-            if up { Image(systemName: "arrow.up").font(.system(size: 9.5, weight: .regular)).foregroundStyle(Theme.muted) }
+            if up { Glyph("arrow.up", size: 9.5).foregroundStyle(Theme.muted) }
             Text(text).eyebrow(Theme.muted).lineLimit(1)
-            if !up { Image(systemName: "arrow.right").font(.system(size: 9.5, weight: .regular)).foregroundStyle(Theme.muted) }
+            if !up { Glyph("arrow.right", size: 9.5).foregroundStyle(Theme.muted) }
         }
         .accessibilityHidden(true)
     }
@@ -988,7 +988,7 @@ struct OfferBlock: View {
                 }
                 if let dest = ws.actionByPerson[person.id]?.dest {
                     HStack(spacing: 7) {
-                        Image(systemName: Self.icons[dest] ?? "arrow.up.right").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.muted)
+                        Glyph(Self.icons[dest] ?? "arrow.up.right", size: 11).foregroundStyle(Theme.muted)
                             .frame(width: 16)
                         Text(where_(dest)).textStyle(.label).foregroundStyle(Theme.muted)
                     }
@@ -1137,7 +1137,7 @@ struct Reasons: View {
             }
             // One centre line through every row.
             .overlay(alignment: .trailing) {
-                Rectangle().fill(.white.opacity(0.3)).frame(width: 1).padding(.vertical, -3)
+                Rectangle().fill(Color.fg.opacity(0.3)).frame(width: 1).padding(.vertical, -3)
                     .padding(.trailing, number + 10 + bar / 2 - 0.5)
             }
             .padding(.top, 2)
@@ -1191,7 +1191,7 @@ private struct PriceSense: View {
                     HStack(spacing: 4) {
                         ForEach(0..<3, id: \.self) { i in
                             RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                .fill(i <= at ? ChartInk.color(0).opacity(0.55 + 0.2 * Double(i)) : .white.opacity(0.1))
+                                .fill(i <= at ? ChartInk.color(0).opacity(0.55 + 0.2 * Double(i)) : Color.fg.opacity(0.1))
                                 .frame(height: 5)
                         }
                     }
@@ -1203,7 +1203,7 @@ private struct PriceSense: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(sens.why, id: \.self) { why in
                     HStack(alignment: .firstTextBaseline, spacing: 9) {
-                        RoundedRectangle(cornerRadius: 1).strokeBorder(.white.opacity(0.55), lineWidth: 1).frame(width: 6, height: 6)
+                        RoundedRectangle(cornerRadius: 1).strokeBorder(Color.fg.opacity(0.55), lineWidth: 1).frame(width: 6, height: 6)
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
                         Text(why).textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
@@ -1346,7 +1346,7 @@ private struct OfferChoice: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity)
-            .background(.white.opacity(on ? 0.075 : hover ? 0.05 : 0.025), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Color.fg.opacity(on ? 0.075 : hover ? 0.05 : 0.025), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.line).opacity(on ? 0 : 1))
             .litEdge(on, radius: 16)
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))

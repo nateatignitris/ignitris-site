@@ -353,7 +353,7 @@ private struct ProgramTabs: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) { tabs(outlined: false) }
                 .padding(4)
-                .background(.white.opacity(0.055), in: Capsule())
+                .background(Color.fg.opacity(0.055), in: Capsule())
                 .overlay(Capsule().strokeBorder(Theme.line))
                 .fixedSize()
             // No room for one row: each tab is its own pill and they wrap.
@@ -390,15 +390,15 @@ private struct ProgramTab: View {
             .padding(.horizontal, 14).padding(.vertical, 7.5)
             .background {
                 if on {
-                    Capsule().fill(Theme.lift).shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+                    Capsule().fill(Theme.lift).shadow(color: Color.shade.opacity(0.35), radius: 5, y: 2)
                 } else if outlined {
-                    Capsule().fill(.white.opacity(0.045))
+                    Capsule().fill(Color.fg.opacity(0.045))
                 }
             }
             .overlay {
                 // What the reader chose is edged in plain white. The sheen is kept for what Ignitris chose.
                 if on {
-                    Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.62), .white.opacity(0.3)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                    Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.62), Color.fg.opacity(0.3)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 } else if outlined {
                     Capsule().strokeBorder(Theme.line)
                 }
@@ -500,11 +500,11 @@ private struct StageSlabs: View {
 
                 var pads = Path()
                 for i in all.indices { pads.addPath(Iso.footprint(side: side * 1.32, corner: side * 0.3, at: centre(i))) }
-                ctx.stroke(pads, with: .color(.white.opacity(0.075)), lineWidth: 1)
+                ctx.stroke(pads, with: .color(Color.fg.opacity(0.075)), lineWidth: 1)
                 for i in all.indices.dropFirst() {
                     var link = Path()
                     link.move(to: centre(i - 1)); link.addLine(to: centre(i))
-                    ctx.stroke(link, with: .color(i <= stage.step ? tone.opacity(0.8) : .white.opacity(0.22)),
+                    ctx.stroke(link, with: .color(i <= stage.step ? tone.opacity(0.8) : Color.fg.opacity(0.22)),
                                style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                 }
                 for i in all.indices {
@@ -866,7 +866,7 @@ private struct SplitBar: View {
             let k = max(3, w * min(max(kept, 0), 1))
             let s = max(0, min(w - k, w * max(spent, 0)))
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.06))
+                Capsule().fill(Color.fg.opacity(0.06))
                 HStack(spacing: 2) {
                     // Ignitris in blue, today's offer in slate, as in every chart.
                     let ink = strong ? ChartInk.color(0) : ChartInk.color(2)
@@ -1227,7 +1227,7 @@ private struct GivenBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.08))
+                Capsule().fill(Color.fg.opacity(0.08))
                 if given > 0 { Capsule().fill(ChartInk.color(0).opacity(0.3)).frame(width: max(4, geo.size.width * min(given, 1))) }
                 if taken > 0 {
                     Capsule().fill(LinearGradient(colors: [ChartInk.color(0), Color(hex: 0x8CC2FF)], startPoint: .leading, endPoint: .trailing))
@@ -1430,11 +1430,11 @@ private struct OfferMenu: View {
                 Text(current).textStyle(.body).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10 * scale, weight: .regular)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+                Glyph("chevron.up.chevron.down", size: 10 * scale).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
             .background(Theme.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(hover ? Color.white.opacity(0.28) : Theme.lineStrong, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(hover ? Color.fg.opacity(0.28) : Theme.lineStrong, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
@@ -1464,7 +1464,7 @@ private struct ShareStepper: View {
             HStack(spacing: 3) {
                 ForEach(0..<marks, id: \.self) { i in
                     RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(i < lit ? Theme.text : Color.white.opacity(0.14))
+                        .fill(i < lit ? Theme.text : Color.fg.opacity(0.14))
                         .frame(width: 5, height: 14)
                 }
             }
@@ -1490,10 +1490,10 @@ private struct ShareStepper: View {
 
     private func round(_ symbol: String, on: Bool, says: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11 * min(scale, 1.25), weight: .medium)).foregroundStyle(Theme.text)
+            Glyph(symbol, size: 11 * min(scale, 1.25)).foregroundStyle(Theme.text)
                 .frame(width: 28 * min(scale, 1.25), height: 28 * min(scale, 1.25))
-                .background(.white.opacity(0.1), in: Circle())
-                .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.2), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
+                .background(Color.fg.opacity(0.1), in: Circle())
+                .overlay(Circle().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.2), Color.fg.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -1690,7 +1690,7 @@ private struct MixBar: View {
                 ForEach(Array(zip(labels, values).enumerated()), id: \.offset) { k, pair in
                     HStack(alignment: .firstTextBaseline, spacing: 9) {
                         RoundedRectangle(cornerRadius: 2, style: .continuous).fill(shade(k)).frame(width: 9, height: 9)
-                            .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+                            .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.fg.opacity(0.18), lineWidth: 0.5))
                         Text(pair.0).textStyle(.label).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         Text(pair.1).textStyle(.label).foregroundStyle(Theme.muted).fixedSize()
@@ -1782,13 +1782,13 @@ private struct CalibrationCard: View {
                 // On this line the chance given was exactly what happened.
                 ForEach([0.0, top], id: \.self) { v in
                     LineMark(x: .value("Given", v), y: .value("Happened", v), series: .value("Line", "right"))
-                        .foregroundStyle(.white.opacity(0.42))
+                        .foregroundStyle(Color.fg.opacity(0.42))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 }
                 ForEach(Array(points.enumerated()), id: \.offset) { _, p in
                     // How far off each group was.
                     RuleMark(x: .value("Given", p.predicted), yStart: .value("Happened", p.predicted), yEnd: .value("Happened", p.actual))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(Color.fg.opacity(0.45))
                         .lineStyle(StrokeStyle(lineWidth: 1))
                     PointMark(x: .value("Given", p.predicted), y: .value("Happened", p.actual))
                         .symbol {
@@ -1803,15 +1803,15 @@ private struct CalibrationCard: View {
             .chartYScale(domain: 0...top)
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 5)) { v in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.055))
-                    AxisTick(length: 4, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.28))
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.fg.opacity(0.055))
+                    AxisTick(length: 4, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.fg.opacity(0.28))
                     AxisValueLabel(anchor: .top) { if let d = v.as(Double.self) { Text(Format.num(d)).textStyle(.small).foregroundStyle(Theme.muted).fixedSize().environment(\.textScale, scale) } }
                 }
             }
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 5)) { v in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.055))
-                    AxisTick(length: 4, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.28))
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.fg.opacity(0.055))
+                    AxisTick(length: 4, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.fg.opacity(0.28))
                     AxisValueLabel { if let d = v.as(Double.self) { Text(Format.num(d)).textStyle(.small).foregroundStyle(Theme.muted).fixedSize().environment(\.textScale, scale) } }
                 }
             }
@@ -1934,12 +1934,12 @@ private struct GapRule: View {
             let mid = size.width / 2, y = size.height / 2, half = max(size.width / 2 - 6, 1)
             var line = Path()
             line.move(to: CGPoint(x: mid - half, y: y)); line.addLine(to: CGPoint(x: mid + half, y: y))
-            ctx.stroke(line, with: .color(.white.opacity(0.14)), lineWidth: 1)
+            ctx.stroke(line, with: .color(Color.fg.opacity(0.14)), lineWidth: 1)
             for p in stride(from: -span, through: span, by: 1) {
                 let x = mid + CGFloat(p / span) * half
                 let tall: CGFloat = p == 0 ? size.height / 2 : abs(p) == span ? 4 : 2.5
                 var t = Path(); t.move(to: CGPoint(x: x, y: y - tall)); t.addLine(to: CGPoint(x: x, y: y + tall))
-                ctx.stroke(t, with: .color(.white.opacity(p == 0 ? 0.5 : 0.24)), lineWidth: 1)
+                ctx.stroke(t, with: .color(Color.fg.opacity(p == 0 ? 0.5 : 0.24)), lineWidth: 1)
             }
             let c = CGPoint(x: mid + CGFloat(max(-1, min(1, gap / span))) * half, y: y)
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - 6.5, y: c.y - 6.5, width: 13, height: 13)), with: .color(Theme.card))
@@ -1993,10 +1993,10 @@ private struct ClubsCard: View {
                         let plotH = CGFloat(rows.count) * rowH
                         for t in ticks where t != 0 {
                             var g = Path(); g.move(to: CGPoint(x: x(t), y: 0)); g.addLine(to: CGPoint(x: x(t), y: plotH))
-                            ctx.stroke(g, with: .color(.white.opacity(0.055)), lineWidth: 1)
+                            ctx.stroke(g, with: .color(Color.fg.opacity(0.055)), lineWidth: 1)
                         }
                         var zero = Path(); zero.move(to: CGPoint(x: x(0), y: 0)); zero.addLine(to: CGPoint(x: x(0), y: plotH))
-                        ctx.stroke(zero, with: .color(.white.opacity(0.42)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        ctx.stroke(zero, with: .color(Color.fg.opacity(0.42)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                         for (k, row) in rows.enumerated() {
                             let y = (CGFloat(k) + 0.5) * rowH
                             let a = x(row.1.lo), b = x(row.1.hi)
@@ -2013,7 +2013,7 @@ private struct ClubsCard: View {
                         }
                         for t in ticks {
                             var tick = Path(); tick.move(to: CGPoint(x: x(t), y: plotH)); tick.addLine(to: CGPoint(x: x(t), y: plotH + 4))
-                            ctx.stroke(tick, with: .color(.white.opacity(0.28)), lineWidth: 1)
+                            ctx.stroke(tick, with: .color(Color.fg.opacity(0.28)), lineWidth: 1)
                             ctx.draw(Text(Format.usdSigned(t)).font(.ig(TextStyle.small.size * scale)).foregroundColor(Theme.muted),
                                      at: CGPoint(x: x(t), y: plotH + 7), anchor: .top)
                         }
