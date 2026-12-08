@@ -813,18 +813,11 @@ struct Tick: View {
     }
 }
 
-/// The brand mark: the Ignitris eyes and the name.
+/// The brand mark: the Ignitris eyes, with no wordmark beside them.
 struct BrandMark: View {
     var size: CGFloat = 24
-    var showName = true
-    @Environment(\.textScale) private var scale
     var body: some View {
-        HStack(spacing: 9) {
-            EyesMark(size: size, glow: 0)
-            if showName {
-                Text("Ignitris").font(Typeface.font(size * 0.78 * min(scale, 1.25), weight: 550)).tracking(-0.4).foregroundStyle(Theme.text)
-            }
-        }
+        EyesMark(size: size, glow: 0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ignitris")
     }

@@ -987,10 +987,9 @@ private struct PageFrame<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center) {
-                HStack(spacing: 6) {
-                    PrintedMark(size: 13)
-                    Text("Ignitris").font(.ig(11, .medium))
-                }
+                // The mark alone: no wordmark beside it.
+                PrintedMark(size: 13)
+                    .accessibilityLabel("Ignitris")
                 Spacer()
                 Text("\(ws.meta.workspace) · as of \(Format.dateFull(ws.asOf))").paperCaption()
             }

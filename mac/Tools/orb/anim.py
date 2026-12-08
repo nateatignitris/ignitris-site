@@ -159,7 +159,8 @@ def eye_geo(s, side, det):
         below_top = Polygon(top + [(X, 400), (-X, 400)]).buffer(0)
         above_bot = Polygon(bot + [(X, -400), (-X, -400)]).buffer(0)
         opening = ellipse(0, 0, rx, ry).intersection(below_top).intersection(above_bot)
-        rf = min(orb.FILLET, gmax * .3)
+        # Rounded corners, but never rounder than the oval's own tips, so an eye with its lids clear stays a true oval.
+        rf = min(orb.FILLET, gmax * .3, .9 * min(rx, ry) ** 2 / max(rx, ry, 1e-6))
         if rf > .05 and not opening.is_empty:
             f = fillet(opening, rf)
             opening = f if not f.is_empty else opening
@@ -255,7 +256,7 @@ def face_layers(s):
     oR, wR, linesR, foldsR = eye_geo(s, "R", det)
     mh, inside, mlines = mouth_geo(s)
     soft = lambda g: body_tf(g, s, soft=True)
-    holes, frames = [], []
+    holes, cuts, frames = [], [], []
     for o, w in ((oL, wL), (oR, wR), (mh, FRAME_W * det)):
         if o.is_empty:
             continue
@@ -265,8 +266,13 @@ def face_layers(s):
         holes.append(ow)
         if w > .02:
             frames.append(ow.buffer(w, **ROUND).difference(ow))
+            # The face is cut back under its outline, so the only edge round the opening is the outline's own:
+            # two shapes meeting on one edge let the background show through as a thin light seam.
+            cuts.append(ow.buffer(w * .5, **ROUND))
+        else:
+            cuts.append(ow)
     openings = unary_union(holes) if holes else Polygon()
-    face = disc.difference(openings) if not openings.is_empty else disc
+    face = disc.difference(unary_union(cuts)) if cuts else disc
     frames = unary_union(frames).difference(openings).intersection(disc) if frames else Polygon()
     lines = soft(unary_union(linesL + linesR + mlines)).intersection(disc) if (linesL or linesR or mlines) else Polygon()
     folds = soft(unary_union(foldsL + foldsR)).intersection(disc) if (foldsL or foldsR) else Polygon()

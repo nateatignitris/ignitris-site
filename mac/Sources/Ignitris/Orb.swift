@@ -157,14 +157,21 @@ struct OrbView: View {
     var blinkAt: Date? = nil
 
     var body: some View {
-        ZStack {
-            if glow > 0 {
-                Circle().fill(MarkShape.blue).blur(radius: size * 0.28).opacity(glow * 0.5)
+        // Drawn to fill whatever square it is given, not a fixed size, so when it flies from one page to the next
+        // (the opening's big character to the sign-in page's smaller one) it is one character shrinking on the way,
+        // not a big one fading out as a small one fades in.
+        GeometryReader { g in
+            let side = min(g.size.width, g.size.height)
+            ZStack {
+                if glow > 0 {
+                    Circle().fill(MarkShape.blue).frame(width: side, height: side).blur(radius: side * 0.28).opacity(glow * 0.5)
+                }
+                OrbCanvas(size: side, gx: gaze.width, gy: gaze.height, act: act, blinkAt: blinkAt)
+                    .animation(.spring(response: 0.3, dampingFraction: 0.78), value: gaze)
             }
-            OrbCanvas(size: size, gx: gaze.width, gy: gaze.height, act: act, blinkAt: blinkAt)
-                .animation(.spring(response: 0.3, dampingFraction: 0.78), value: gaze)
+            .frame(width: g.size.width, height: g.size.height)
         }
-        .frame(width: size, height: size)
+        .frame(idealWidth: size, idealHeight: size)
         .accessibilityHidden(true)
     }
 }
@@ -250,6 +257,9 @@ enum Orb {
     private struct Lids {
         var ul = -0.35, uc = -1.15, ur = -0.35, ll = 0.35, lc = 1.15, lr = 0.35
         var wf = 0.95, ct = 2.6
+        /// How softly a lid meets the oval, in the eye's half-heights: none while the lids are parked, so the logo
+        /// stays a true oval, and rounder as they close, as in the animations.
+        var soft = 0.0
     }
 
     private struct Eye {
@@ -310,11 +320,12 @@ enum Orb {
         var shut = Lids()
         let y = 0.1, c = 0.1 + 2.5 / ry
         (shut.ul, shut.uc, shut.ur, shut.ll, shut.lc, shut.lr, shut.wf, shut.ct) = (y, c, y, y, c, y, 0.92, 2.5)
+        shut.soft = 0.2
         func blend(_ a: Lids, _ b: Lids, _ mid: Double, _ ends: Double) -> Lids {
             func m(_ x: Double, _ y: Double, _ t: Double) -> Double { x + (y - x) * t }
             return Lids(ul: m(a.ul, b.ul, ends), uc: m(a.uc, b.uc, mid), ur: m(a.ur, b.ur, ends),
                         ll: m(a.ll, b.ll, ends), lc: m(a.lc, b.lc, mid), lr: m(a.lr, b.lr, ends),
-                        wf: m(a.wf, b.wf, mid), ct: m(a.ct, b.ct, mid))
+                        wf: m(a.wf, b.wf, mid), ct: m(a.ct, b.ct, mid), soft: m(a.soft, b.soft, mid))
         }
         if f < 6 { let e = cubicIn(max(0, f) / 6); return blend(open, shut, e, e) }
         if f < 8 { return shut }
@@ -323,6 +334,13 @@ enum Orb {
             return blend(shut, open, cubicOut(t), cubicOut(pow(t, 1.9)))
         }
         return open
+    }
+
+    /// The larger of two heights, with the corner where they cross rounded over a width of `k`.
+    private static func smoothMax(_ a: Double, _ b: Double, _ k: Double) -> Double {
+        guard k > 1e-6 else { return max(a, b) }
+        let h = max(k - abs(a - b), 0) / k
+        return max(a, b) + h * h * k / 4
     }
 
     private static func lidY(_ l: Double, _ c: Double, _ r: Double, _ u: Double) -> Double {
@@ -344,8 +362,8 @@ enum Orb {
             // Closer together towards the ends, where the oval turns fastest.
             let u = -cos(Double.pi * Double(i) / Double(n))
             let half = sqrt(max(0, 1 - u * u))
-            let a = max(lidY(k.ul, k.uc, k.ur, u), -half)
-            let b = min(lidY(k.ll, k.lc, k.lr, u), half)
+            let a = smoothMax(lidY(k.ul, k.uc, k.ur, u), -half, k.soft)
+            let b = -smoothMax(-lidY(k.ll, k.lc, k.lr, u), -half, k.soft)
             let gap = (b - a) * e.ry
             gmax = max(gmax, gap)
             if gap > 0 {

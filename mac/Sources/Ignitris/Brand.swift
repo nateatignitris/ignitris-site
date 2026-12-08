@@ -39,6 +39,7 @@ struct EyesMark: View {
         OrbView(size: size, gaze: act == nil ? gaze : .zero, glow: glow, act: act, blinkAt: blinkAt)
             .brandMatched(match)
             .frame(width: size, height: size)
+            .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }

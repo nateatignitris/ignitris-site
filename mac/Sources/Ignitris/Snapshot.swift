@@ -103,6 +103,13 @@ enum ScreenShots {
             case "orb-live", "orb-baked":
                 view = AnyView(OrbStill(size: 600, clip: scene == "orb-live" ? nil : .lookAround, frame: 0).frame(width: 900, height: 900).background(.black))
                 size = CGSize(width: 900, height: 900)
+            case "orb-frame":
+                // One packed frame at the size the app shows it: --clip charges --frame 120 --size 148
+                let clip = argument("--clip").flatMap(OrbClip.init(rawValue:)) ?? .charges
+                let side = CGFloat(Double(argument("--size") ?? "") ?? 148)
+                view = AnyView(OrbStill(size: side, clip: clip, frame: Int(argument("--frame") ?? "") ?? 0)
+                    .frame(width: side * 2, height: side * 2).background(Color(white: 0.16)))
+                size = CGSize(width: side * 2, height: side * 2)
             case "failure":
                 view = AnyView(FailureView(message: "The file “Ignitris.sqlite” couldn’t be opened: the disk image is malformed (11)."))
             case "settings":

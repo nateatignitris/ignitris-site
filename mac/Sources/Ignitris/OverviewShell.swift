@@ -212,11 +212,8 @@ private struct TopBar<Status: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 11) {
-                TopBarMark(size: 28)
-                Text("Ignitris").font(Typeface.font(21, weight: 560)).tracking(-0.5).foregroundStyle(Ov.text)
-                    .fixedSize()
-            }
+            // The mark alone: no wordmark beside it.
+            TopBarMark(size: 28)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Ignitris")
             Rectangle().fill(Ov.hair).frame(width: 1, height: 26).padding(.leading, 22).padding(.trailing, 12)

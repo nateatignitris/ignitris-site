@@ -25,7 +25,7 @@ CAP = dict(cap_style="round", join_style="round", quad_segs=48)
 CX, CY, R = 80.0, 80.0, 50.0
 FACE_IN = 46.6        # openings stop this far from the centre, so a blue rim always remains
 FRAME_W = 2.3         # outline thickness round openings
-FILLET = 1.5          # corner rounding on openings
+FILLET = 6.0          # corner rounding where a lid meets the oval: soft, never a kink
 FEATURE_STRETCH = .5  # how much of the body's squash and stretch the face follows
 OPEN = dict(l=-1.5, c=-1.5, r=-1.5)
 OPENLO = dict(l=1.5, c=1.5, r=1.5)
@@ -128,7 +128,7 @@ def eye(e):
     top = lid_curve(up, rx, ry, X)
     bot = lid_curve(lo, rx, ry, X)
     band = Polygon(top + bot[::-1]).buffer(0)
-    opening = fillet(ellipse(0, 0, rx, ry).intersection(band))
+    opening = fillet(ellipse(0, 0, rx, ry).intersection(band), min(FILLET, .9 * min(rx, ry) ** 2 / max(rx, ry, 1e-6)))
     folds = []
     if up["c"] > -.75:
         k = (2 * up["c"] - (up["l"] + up["r"]) / 2) * ry
