@@ -151,8 +151,10 @@ struct LivingEyes: View {
         .brandSpot(spot)
         .accessibilityHidden(true)
         .onChange(of: cue) { _, c in
-            if let c, !reduceMotion { player.play(c.clip) }
+            if let c, !reduceMotion { player.play(c) }
         }
+        .playsCues(player, spot: spot)
+        .giggles(player)
         .task {
             var quiet = 0
             while !Task.isCancelled {
@@ -176,6 +178,83 @@ struct LivingEyes: View {
     }
 }
 
+/// Plays the app's cues (an offer approved, setup finished…) on this character, once it is the one showing: a cue
+/// sent while the character is still flying in waits for it to land.
+private struct PlaysCues: ViewModifier {
+    let player: OrbPlayer
+    let spot: BrandSpot?
+    @Environment(AppModel.self) private var model
+    @Environment(\.brandOnly) private var only
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var waiting: OrbCue?
+
+    private var showing: Bool { spot == nil || only == nil || only == spot }
+
+    private func take(_ c: OrbCue?) {
+        guard let c, !reduceMotion, c.spot == nil || c.spot == spot else { return }
+        if showing { player.play(c) } else { waiting = c }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: model.orbCue) { _, c in take(c) }
+            // A cue sent as this page came in (locking, setup finished) is this character's to play.
+            .onAppear {
+                if let c = model.orbCue, Date.now.timeIntervalSince(c.at) < 1 { take(c) }
+            }
+            .onChange(of: showing) { _, now in
+                guard now, let c = waiting else { return }
+                waiting = nil
+                guard Date.now.timeIntervalSince(c.at) < 4 else { return }
+                Task { @MainActor in
+                    // A breath after landing, so the character arrives before it reacts.
+                    try? await Task.sleep(for: .seconds(0.15))
+                    player.play(c)
+                }
+            }
+    }
+}
+
+/// Click the character and it laughs. The drawing itself lets clicks through, so a round target sits over it.
+private struct Giggles: ViewModifier {
+    let player: OrbPlayer
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            Button {
+                if !reduceMotion && player.act == nil { player.play(.giggle) }
+            } label: {
+                Circle().fill(.clear).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    fileprivate func playsCues(_ player: OrbPlayer, spot: BrandSpot?) -> some View {
+        modifier(PlaysCues(player: player, spot: spot))
+    }
+
+    fileprivate func giggles(_ player: OrbPlayer) -> some View {
+        modifier(Giggles(player: player))
+    }
+}
+
+/// The small character beside the setup steps. It reads the member file when one is chosen.
+struct SetupMark: View {
+    var size: CGFloat
+    @State private var player = OrbPlayer()
+
+    var body: some View {
+        EyesMark(size: size, glow: 0.35, act: player.act, spot: .setup)
+            .playsCues(player, spot: .setup)
+    }
+}
+
 /// Plays the character's animations and blinks, one at a time, and says when each is over.
 @MainActor @Observable
 final class OrbPlayer {
@@ -196,6 +275,13 @@ final class OrbPlayer {
             guard let self, self.token == mine else { return }
             self.act = nil
             done?()
+        }
+    }
+
+    /// Plays a cue: from where it says, then its next clip once, if it has one.
+    func play(_ cue: OrbCue) {
+        play(cue.clip, from: cue.from) { [weak self] in
+            if let n = cue.next { self?.play(n) }
         }
     }
 
@@ -223,6 +309,8 @@ struct TopBarMark: View {
 
     var body: some View {
         EyesMark(size: size, glow: 0, act: player.act, spot: .topBar)
+            .playsCues(player, spot: .topBar)
+            .giggles(player)
             .task {
                 guard !reduceMotion else { return }
                 while !Task.isCancelled {

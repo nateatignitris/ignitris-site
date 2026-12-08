@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shapely.geometry import Polygon
 import anim
 import moments
+import expressions
 from anim import face_layers, body_point, tapered, smooth, R, WHITE, BLUE
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Resources", "Brand", "orb.bin")
@@ -131,6 +132,9 @@ def clips():
     out.append(("asleep", sl, 240, 144))
     tl = launch_in_place()
     out.append(("launch", tl, 0, tl.n))
+    for name, (_, make) in expressions.CLIPS.items():
+        tl = make()
+        out.append((name, tl, 0, tl.n))
     return out
 
 

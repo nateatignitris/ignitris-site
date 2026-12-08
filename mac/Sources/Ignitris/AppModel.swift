@@ -105,6 +105,10 @@ final class AppModel {
     // until the person has signed in with the Mac's Touch ID or password.
     var signedIn = false
     var signingIn = false
+    /// When the character started leaning toward the Touch ID key, so a quick yes can let it straighten up first.
+    private var touchSince: Date?
+    /// The latest thing the character should react to; whichever character is showing plays it.
+    private(set) var orbCue: OrbCue?
     var signInMessage: String?
     @ObservationIgnored private var authContext: LAContext?
     /// True while a workspace is open but the person hasn't signed in yet.
@@ -185,6 +189,8 @@ final class AppModel {
         guard signInMethod != .open else { enter(); return }
         signingIn = true
         signInMessage = nil
+        touchSince = .now
+        orb(.touchID, at: .signIn)
         let ctx = LAContext()
         ctx.localizedCancelTitle = "Not Now"
         authContext = ctx
@@ -198,7 +204,16 @@ final class AppModel {
     private func signInFinished(_ ok: Bool, cancelled: Bool) {
         signingIn = false
         authContext = nil
-        if ok { enter() }
+        let since = touchSince.map { Date.now.timeIntervalSince($0) } ?? 99
+        touchSince = nil
+        if ok && since < 3.2 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            // Still leaning toward the key: it straightens up, then the door opens.
+            orb(.touchID, from: 3.3, at: .signIn)
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(0.42))
+                enter()
+            }
+        } else if ok { enter() }
         else if !cancelled { signInMessage = "That didn’t work. Try again, or use your Mac’s password." }
     }
 
@@ -217,6 +232,12 @@ final class AppModel {
         guard case .ready = phase, setup == nil else { return }
         personID = nil
         withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) { signedIn = false }
+        orb(.goodbye, at: .signIn)
+    }
+
+    /// The character reacts: `clip` (then `next`), on the character at `spot`, or any that is showing.
+    func orb(_ clip: OrbClip, next: OrbClip? = nil, from: Double = 0, at spot: BrandSpot? = nil) {
+        orbCue = OrbCue(clip: clip, from: from, next: next, spot: spot)
     }
 
     func load(sampleIfEmpty: Bool = false) {
@@ -341,12 +362,13 @@ final class AppModel {
     }
 
     func approve(_ p: Person) {
-        if commit([.approvalDecided(person: p.id, approved: true)]) { say("Approved. \(firstName(p))’s offer goes out at \(Format.sendTime).") }
+        if commit([.approvalDecided(person: p.id, approved: true)]) { orb(.gotIt, at: .topBar); say("Approved. \(firstName(p))’s offer goes out at \(Format.sendTime).") }
     }
 
     func decline(_ p: Person) {
         guard commit([.approvalDecided(person: p.id, approved: false)]), let ws = workspace, let prog = ws.programs[p.program] else { return }
         let offer = prog.rungs[safe: ws.fallbackRung(p)]?.label.lowercased() ?? "no offer"
+        orb(.understand, at: .topBar)
         say("Declined. \(firstName(p)) will get \(offer) instead.")
     }
 
@@ -355,12 +377,13 @@ final class AppModel {
         let rows = ws.actionRows.filter { $0.status == .approval }
         guard !rows.isEmpty else { return }
         if commit(rows.map { .approvalDecided(person: $0.person.id, approved: true) }) {
+            orb(.proud, at: .topBar)
             say("Approved \(Format.plural(rows.count, "offer", "offers")). They go out at \(Format.sendTime).")
         }
     }
 
     func changeOffer(_ p: Person, to given: Int, reason: String) {
-        if commit([.offerChanged(person: p.id, given: given, reason: reason)]) { say("Changed \(firstName(p))’s offer.") }
+        if commit([.offerChanged(person: p.id, given: given, reason: reason)]) { orb(.noted, at: .topBar); say("Changed \(firstName(p))’s offer.") }
     }
 
     func setStage(_ prog: Program, to stage: Stage) {
@@ -368,7 +391,7 @@ final class AppModel {
     }
 
     func saveSettings(_ prog: Program, _ s: PolicySettings) {
-        if commit([.settingsSaved(program: prog.id, settings: s)]) { say("Saved. \(prog.name) uses the new settings from the next decision.") }
+        if commit([.settingsSaved(program: prog.id, settings: s)]) { orb(.noted, at: .topBar); say("Saved. \(prog.name) uses the new settings from the next decision.") }
     }
 
     // MARK: Navigation and messages

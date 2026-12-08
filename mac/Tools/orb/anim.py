@@ -55,12 +55,12 @@ LO0 = dict(l=.35, c=1.15, r=.35)
 EYE_KEYS = ["cx", "cy", "rx", "ry", "rot", "ul", "uc", "ur", "ll", "lc", "lr", "wf", "ct", "fold"]
 LID_KEYS = ["ul", "uc", "ur", "ll", "lc", "lr", "wf", "ct", "fold"]
 MOUTH_GEO = ["mcx", "mcy", "mrx", "mry", "mD", "mt"]
-LINE_GEO = ["mx0", "mx1", "my", "mbend", "mwave", "mwaves", "mw"]
+LINE_GEO = ["mx0", "mx1", "my", "mbend", "mwave", "mwaves", "mw", "mtilt"]
 BODY_KEYS = ["bx", "by", "bsx", "bsy", "bdir", "brot", "bs", "boy"]
 
 BASE = dict(bx=0, by=0, bsx=1, bsy=1, bdir=0, brot=0, bs=1, boy=130, det=1, blush=0, fx=0, fy=0,
             mh=0, mcx=80, mcy=112, mrx=6, mry=6, mD=0, mt=0,
-            ml=0, mx0=70, mx1=90, my=114, mbend=0, mwave=0, mwaves=1.5, mw=3.2)
+            ml=0, mx0=70, mx1=90, my=114, mbend=0, mwave=0, mwaves=1.5, mw=3.2, mtilt=0)
 for _s, _cx in (("L", 57), ("R", 103)):
     BASE.update({_s + "cx": _cx, _s + "cy": 80, _s + "rx": 16.75, _s + "ry": 29.3, _s + "rot": 0,
                  _s + "ul": UP0["l"], _s + "uc": UP0["c"], _s + "ur": UP0["r"],
@@ -217,7 +217,7 @@ def mouth_geo(s):
         for i in range(201):
             u = i / 200
             x = c - half + 2 * half * u
-            y = s["my"] + s["mbend"] * 4 * u * (1 - u) * clamp(L, 0, 1.2) + s["mwave"] * math.sin(2 * math.pi * s["mwaves"] * u) * clamp(L, 0, 1)
+            y = s["my"] + s["mtilt"] * (u - .5) * clamp(L, 0, 1) + s["mbend"] * 4 * u * (1 - u) * clamp(L, 0, 1.2) + s["mwave"] * math.sin(2 * math.pi * s["mwaves"] * u) * clamp(L, 0, 1)
             pts.append((x, y))
         if half > .15:
             lines.append(tapered(pts, max(.3, s["mw"] * clamp(L, 0, 1.2) ** .7), wend=max(.25, 1.0 * min(1, L))))

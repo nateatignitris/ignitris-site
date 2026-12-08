@@ -1402,6 +1402,7 @@ struct TrustCard: View {
                     if !l.isIntact {
                         Text("Entry \(l.brokenAt ?? 0) doesn’t match its seal. Something changed the data outside Ignitris.")
                             .foregroundStyle(Theme.negative)
+                            .onAppear { model.orb(.suspicious, at: .topBar) }
                     } else if l.entries == 0 {
                         Text("No changes made yet. Each one will be sealed to the one before, so none can be edited or removed without it showing.")
                             .foregroundStyle(Theme.muted)

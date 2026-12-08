@@ -177,10 +177,12 @@ extension AppModel {
                 setup?.importFile = name
                 setup?.setMapping(t.guessMapping())
                 refreshSetupPreview()
+                orb(.reading, next: .found, at: .setup)
             case .success(let t):
                 reimportTable = t
                 reimportMapping = mapping(like: members, for: t)
                 refreshReimportPreview()
+                orb(.reading, next: .found, at: .topBar)
             }
         }
     }
@@ -265,6 +267,7 @@ extension AppModel {
             liveScreen = .start
             personID = nil
             try open(rec, in: store)
+            orb(.celebrate, at: .topBar)
             say("Ignitris is set up for \(name).")
         } catch {
             problem = Problem(title: "Setup wasn’t saved", message: "Nothing was changed and your answers are still here. \(error)")

@@ -126,6 +126,7 @@ enum Exporter {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try data.write(to: url, options: .atomic)
+            model.orb(.proud, at: .topBar)
             model.say(done)
         } catch {
             model.problem = Problem(title: "Couldn’t save the file", message: String(describing: error))

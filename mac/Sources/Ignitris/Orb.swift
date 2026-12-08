@@ -19,6 +19,28 @@ enum OrbClip: String, CaseIterable, Sendable {
     case wake
     case lookAround = "look-around", delighted, worried, surprised
     case fallsAsleep = "falls-asleep", asleep, launch
+    /// Signing in: leans toward the Touch ID key and waits.
+    case touchID = "touch-id"
+    /// A member file being read: the eyes hop along the lines.
+    case reading
+    /// Members found in the file: a little gasp of pleasure.
+    case found
+    /// Setup finished: hops, happy arches, confetti.
+    case celebrate
+    /// An offer approved: a small nod.
+    case gotIt = "got-it"
+    /// Approve all, or a report saved: chin up, eyes shut, a half smile.
+    case proud
+    /// An offer declined: softly sympathetic.
+    case understand
+    /// A change saved: one firm blink.
+    case noted
+    /// Clicked: laughs.
+    case giggle
+    /// The audit trail doesn't add up: a slow side-eye.
+    case suspicious
+    /// Locking: a wink.
+    case goodbye
 }
 
 /// An animation playing since `start`. `from` skips into it; `then` follows it, round and round.
@@ -32,6 +54,13 @@ struct OrbAct: Equatable {
 /// A request to play an animation once, for views that are handed one (a failed sign in, say).
 struct OrbCue: Equatable {
     let clip: OrbClip
+    /// Seconds into the clip to start from.
+    var from: Double = 0
+    /// Played once after it.
+    var next: OrbClip? = nil
+    /// Which character plays it; any that is showing when nil.
+    var spot: BrandSpot? = nil
+    var at = Date.now
     let id = UUID()
 }
 
