@@ -229,18 +229,28 @@ struct TrendBadge: View {
     }
 }
 
+/// True where charts must be drawn whole at once: pictures made for sharing, printing and snapshots.
+private struct ChartsStillKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var chartsStill: Bool {
+        get { self[ChartsStillKey.self] }
+        set { self[ChartsStillKey.self] = newValue }
+    }
+}
+
 /// Draws a chart in from the left the first time it shows, and again when its data changes.
 struct DrawIn: ViewModifier {
     let key: AnyHashable
     var duration: Double = 0.9
-    @State private var shown: CGFloat = 0
+    @State private var shown: CGFloat = AppModel.isSnapshot ? 1 : 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.chartsStill) private var still
 
     func body(content: Content) -> some View {
         content
             .mask(alignment: .leading) {
                 GeometryReader { g in
-                    Rectangle().frame(width: g.size.width * shown + 24).offset(x: -12)
+                    Rectangle().frame(width: g.size.width * (still ? 1 : shown) + 24).offset(x: -12)
                 }
             }
             .onAppear { run() }

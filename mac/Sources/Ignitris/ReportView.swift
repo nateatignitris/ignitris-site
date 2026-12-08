@@ -542,8 +542,12 @@ private struct Glance: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Extra value from \(prog.name.lowercased())").eyebrow()
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Extra value from \(prog.name.lowercased())").eyebrow()
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+                if let f = ShareFigures.impact(ws) { ShareResultButton(figures: f).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 } }
+            }
             Numeral(Format.usdSigned(e.total), style: compact ? .bigMetric : .hero, tone: Theme.text)
                 .padding(.top, 2)
             Text("Likely between \(Format.usdSigned(e.lo * e.nt)) and \(Format.usdSigned(e.hi * e.nt))".keepAmountsTogether)

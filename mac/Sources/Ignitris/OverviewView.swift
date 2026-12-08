@@ -151,6 +151,7 @@ private struct ImpactPanel: View {
                 Text(prog.map { "\(Self.singular($0.name)) impact" } ?? "Impact").ov(19, .regular, tracking: -0.3).foregroundStyle(Ov.text)
                 Spacer(minLength: 12)
                 rangeMenu(all)
+                if let f = ShareFigures.impact(ws) { ShareResultButton(figures: f).padding(.leading, 2) }
             }
             .frame(minHeight: 32 * min(scale, 1.2))
 

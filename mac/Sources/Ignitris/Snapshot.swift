@@ -110,6 +110,14 @@ enum ScreenShots {
                 view = AnyView(OrbStill(size: side, clip: clip, frame: Int(argument("--frame") ?? "") ?? 0)
                     .frame(width: side * 2, height: side * 2).background(Color(white: 0.16)))
                 size = CGSize(width: side * 2, height: side * 2)
+            case "share":
+                sample(model)
+                // The picture exactly as the share button makes it.
+                if let ws = model.workspace, let f = ShareFigures.impact(ws), let img = ShareRender.image(f), let png = ShareRender.png(img) {
+                    try? png.write(to: folder.appendingPathComponent("share.png"))
+                    print(folder.appendingPathComponent("share.png").path)
+                }
+                continue
             case "failure":
                 view = AnyView(FailureView(message: "The file “Ignitris.sqlite” couldn’t be opened: the disk image is malformed (11)."))
             case "settings":
