@@ -135,30 +135,32 @@ struct ProofChart: View {
                 PointMark(x: .value("Day", last.date), y: .value("Gain", last.diff))
                     .symbol {
                         ZStack {
-                            Circle().fill(Theme.text.opacity(0.16)).frame(width: 19, height: 19)
-                            Circle().strokeBorder(Theme.text.opacity(0.4), lineWidth: 1).frame(width: 19, height: 19)
-                            Circle().fill(.white).frame(width: 7, height: 7)
+                            Circle().fill(ChartInk.color(0).opacity(0.18)).frame(width: 22, height: 22)
+                            Circle().fill(Color(hex: 0x15161A)).frame(width: 9, height: 9)
+                            Circle().strokeBorder(ChartInk.color(0), lineWidth: 2).frame(width: 9, height: 9)
                         }
                     }
             }
             if let h = hovered {
                 RuleMark(x: .value("Day", h.date))
-                    .foregroundStyle(.white.opacity(0.32))
-                    .lineStyle(StrokeStyle(lineWidth: 1))
+                    .foregroundStyle(ChartInk.crosshair)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     .annotation(position: .top, alignment: .center, spacing: 0, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(Format.dayYear(h.date)).eyebrow(Theme.muted)
-                            Text("\(figure(h.diff)) per \(person)").textStyle(.bodyStrong).foregroundStyle(Theme.text)
-                            Text("Likely between \(figure(h.lo)) and \(figure(h.hi))").textStyle(.small).foregroundStyle(Theme.text)
-                            Text("\(Format.int(h.n)) \(person)s counted").textStyle(.small).foregroundStyle(Theme.muted)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 9)
-                        .glass(radius: 12, tint: Theme.raised.opacity(0.7))
-                        .fixedSize()
+                        ChartReadout(title: Format.dayYear(h.date), rows: [
+                            ("Per \(person)", figure(h.diff), ChartInk.color(0)),
+                            ("Likely", "\(figure(h.lo)) to \(figure(h.hi))", nil),
+                            ("Counted", Format.int(h.n), nil),
+                        ])
                         .environment(\.textScale, scale)
                     }
                 PointMark(x: .value("Day", h.date), y: .value("Gain", h.diff))
-                    .symbol { Circle().fill(.white).frame(width: 7, height: 7) }
+                    .symbol {
+                        ZStack {
+                            Circle().fill(ChartInk.color(0).opacity(0.18)).frame(width: 22, height: 22)
+                            Circle().fill(Color(hex: 0x15161A)).frame(width: 9, height: 9)
+                            Circle().strokeBorder(ChartInk.color(0), lineWidth: 2).frame(width: 9, height: 9)
+                        }
+                    }
             }
         }
         .chartXSelection(value: $hover)
@@ -169,7 +171,7 @@ struct ProofChart: View {
                 AxisTick(length: 3, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.2))
             }
             AxisMarks(position: .leading, values: ruler.major) { v in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.055))
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [0.01, 4])).foregroundStyle(ChartInk.grid)
                 AxisTick(length: 7, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.42))
                 AxisValueLabel {
                     if let d = v.as(Double.self) { Text(Format.usdSigned(d, 0)).textStyle(.small).foregroundStyle(Theme.muted).fixedSize().environment(\.textScale, scale) }
@@ -185,7 +187,7 @@ struct ProofChart: View {
                 AxisTick(length: 6, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.3))
             }
             AxisMarks(values: days.named) { v in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.035))
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [0.01, 4])).foregroundStyle(ChartInk.grid.opacity(0.6))
                 AxisTick(length: 9, stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(.white.opacity(0.42))
                 AxisValueLabel(anchor: .top) {
                     if let d = v.as(Date.self) { Text(Format.day(d)).textStyle(.small).foregroundStyle(Theme.muted).fixedSize().environment(\.textScale, scale) }
@@ -232,20 +234,20 @@ struct ProofChart: View {
     private func band(_ rows: [Point]) -> some ChartContent {
         ForEach(rows) { p in
             AreaMark(x: .value("Day", p.date), yStart: .value("Low", p.lo), yEnd: .value("High", p.hi))
-                .foregroundStyle(.white.opacity(0.075))
-                .interpolationMethod(.linear)
+                .foregroundStyle(LinearGradient(colors: [ChartInk.color(0).opacity(0.16), ChartInk.color(0).opacity(0.06)], startPoint: .top, endPoint: .bottom))
+                .interpolationMethod(.monotone)
         }
         ForEach(rows) { p in
             LineMark(x: .value("Day", p.date), y: .value("High", p.hi), series: .value("Line", "high"))
-                .foregroundStyle(.white.opacity(0.2))
-                .lineStyle(StrokeStyle(lineWidth: 1))
-                .interpolationMethod(.linear)
+                .foregroundStyle(ChartInk.color(0).opacity(0.4))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                .interpolationMethod(.monotone)
         }
         ForEach(rows) { p in
             LineMark(x: .value("Day", p.date), y: .value("Low", p.lo), series: .value("Line", "low"))
-                .foregroundStyle(.white.opacity(0.2))
-                .lineStyle(StrokeStyle(lineWidth: 1))
-                .interpolationMethod(.linear)
+                .foregroundStyle(ChartInk.color(0).opacity(0.4))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                .interpolationMethod(.monotone)
         }
     }
 
@@ -255,28 +257,28 @@ struct ProofChart: View {
         if let clear {
             ForEach(rows.filter { $0.date <= clear.date }) { p in
                 LineMark(x: .value("Day", p.date), y: .value("Gain", p.diff), series: .value("Line", "before"))
-                    .foregroundStyle(Theme.text.opacity(0.5))
-                    .lineStyle(StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
-                    .interpolationMethod(.linear)
+                    .foregroundStyle(ChartInk.color(0).opacity(0.7))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.monotone)
             }
             ForEach(rows.filter { $0.date >= clear.date }) { p in
                 LineMark(x: .value("Day", p.date), y: .value("Gain", p.diff), series: .value("Line", "after"))
-                    .foregroundStyle(Theme.text)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    .interpolationMethod(.linear)
+                    .foregroundStyle(Color(hex: 0xBFDCFF))
+                    .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.monotone)
             }
         } else {
             ForEach(rows) { p in
                 LineMark(x: .value("Day", p.date), y: .value("Gain", p.diff), series: .value("Line", "gain"))
-                    .foregroundStyle(Theme.text)
-                    .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round, dash: sparse ? [5, 4] : []))
-                    .interpolationMethod(.linear)
+                    .foregroundStyle(Color(hex: 0xBFDCFF))
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: sparse ? [5, 4] : []))
+                    .interpolationMethod(.monotone)
             }
         }
         if sparse {
             ForEach(rows.dropLast()) { p in
                 PointMark(x: .value("Day", p.date), y: .value("Gain", p.diff))
-                    .symbol { Circle().strokeBorder(Theme.text, lineWidth: 1.4).background(Circle().fill(Theme.card)).frame(width: 7, height: 7) }
+                    .symbol { Circle().strokeBorder(ChartInk.color(0), lineWidth: 1.6).background(Circle().fill(Theme.card)).frame(width: 7, height: 7) }
             }
         }
     }

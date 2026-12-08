@@ -127,6 +127,9 @@ struct AppFrame<Status: View, Detail: View>: View {
                     .overlay(alignment: .bottom) { ToastView(text: model.toast) }
             }
         }
+        .overlay {
+            if model.searching && model.showsResults { SpotlightOverlay() }
+        }
         .background {
             LinearGradient(colors: Ov.ground, startPoint: UnitPoint(x: 0.15, y: 0), endPoint: UnitPoint(x: 0.85, y: 1))
                 .ignoresSafeArea()
@@ -207,6 +210,7 @@ private struct RailIcon: View {
 // MARK: The top bar
 
 private struct TopBar<Status: View>: View {
+    @Environment(AppModel.self) private var model
     let workspace: String
     @ViewBuilder var status: Status
 
@@ -219,6 +223,7 @@ private struct TopBar<Status: View>: View {
             Rectangle().fill(Ov.hair).frame(width: 1, height: 26).padding(.leading, 22).padding(.trailing, 12)
             GymMenu(workspace: workspace)
             Spacer(minLength: 12)
+            if model.showsResults { SpotPill().padding(.trailing, 14) }
             status
             AccountMenu().padding(.leading, 10)
         }

@@ -65,6 +65,8 @@ final class AppModel {
     var peopleFilter = PeopleFilter()
     var problem: Problem?
     var toast: String?
+    /// True while the search panel (⌘K) is open.
+    var searching = false
     var textSize: TextSize {
         // A snapshot run tries other text sizes; it must not change the size the person chose.
         didSet { if !Self.isSnapshot { UserDefaults.standard.set(textSize.rawValue, forKey: "textSize") } }

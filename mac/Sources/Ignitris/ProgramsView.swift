@@ -881,20 +881,27 @@ private struct ResultTiles: View {
     var body: some View {
         let gap = e.rateGap
         let ratio = e.control.givenPerSuccess > 0 ? e.ignitris.givenPerSuccess / e.control.givenPerSuccess : 0
+        let run = Self.thin(ws.series(prog).map(\.estimate))
         let total = StatTile(label: "Extra value so far", value: Format.usdSigned(e.total),
                              detail: "Likely between \(Format.usdSigned(e.lo * e.nt)) and \(Format.usdSigned(e.hi * e.nt))",
-                             tone: Theme.lime, icon: "arrow.up.right")
+                             tone: Theme.lime, icon: "arrow.up.right") {
+            TileSpark(values: run.map(\.total), color: Theme.lime)
+        }
         let given = StatTile(label: "Given per \(prog.successNoun)", value: Format.usd(e.ignitris.givenPerSuccess, 2),
                              detail: "Today’s offer \(Format.usd(e.control.givenPerSuccess, 2)) · \(Format.pct(abs(1 - ratio), 0)) \(ratio <= 1 ? "less" : "more")",
                              tone: Theme.butter, icon: "gift") {
-            InkBar(share: ratio).padding(.top, 10)
+            TileSpark(values: run.map(\.ignitris.givenPerSuccess), color: Theme.butter)
         }
         let rate = StatTile(label: prog.success, value: Format.pct(e.ignitris.rate),
                             detail: "Today’s offer \(Format.pct(e.control.rate)) · \(gap.withinNoise ? "too close to call" : shownPoints(e.ignitris.rate, e.control.rate))",
-                            tone: Theme.sky, icon: "person.crop.circle.badge.checkmark")
+                            tone: Theme.sky, icon: "person.crop.circle.badge.checkmark") {
+            TileSpark(values: run.map(\.ignitris.rate), color: Theme.sky)
+        }
         let fee = StatTile(label: "Ignitris fee to date", value: Format.usd(e.fee(share: ws.meta.feeShare)),
                            detail: "\(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely gain. Nothing is owed until a gain is proven.",
-                           tone: Theme.lilac, icon: "creditcard")
+                           tone: Theme.lilac, icon: "creditcard") {
+            TileSpark(values: run.map { $0.fee(share: ws.meta.feeShare) }, color: Theme.lilac)
+        }
         Group {
             if columns >= 4 {
                 HStack(spacing: 14) { total; given; rate; fee }
@@ -906,6 +913,26 @@ private struct ResultTiles: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private extension ResultTiles {
+    /// At most 48 points from a long run, the last always kept, so a small line stays smooth.
+    static func thin<T>(_ a: [T]) -> [T] {
+        guard a.count > 48 else { return a }
+        let step = Double(a.count - 1) / 47
+        return (0..<48).map { a[min(a.count - 1, Int((Double($0) * step).rounded()))] }
+    }
+}
+
+/// The shape of a tile's number since launch, under it.
+private struct TileSpark: View {
+    let values: [Double]
+    let color: Color
+    var body: some View {
+        if values.count > 2 {
+            Sparkline(values: values, color: color).frame(height: 30).padding(.top, 12)
+        }
     }
 }
 

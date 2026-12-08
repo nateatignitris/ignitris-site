@@ -109,6 +109,10 @@ struct IgnitrisCommands: Commands {
             Divider()
         }
         CommandMenu("Go") {
+            Button("Search…") { withAnimation(model.searching ? SpotlightOverlay.close : SpotlightOverlay.open) { model.searching.toggle() } }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(!model.showsResults || model.workspace == nil || model.setup != nil || model.locked)
+            Divider()
             ForEach(Screen.allCases) { s in
                 Button(s.title) { model.go(s) }.keyboardShortcut(s.key, modifiers: .command)
                     .disabled(!model.showsResults || model.workspace == nil || model.setup != nil || model.locked)
