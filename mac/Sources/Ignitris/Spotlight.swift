@@ -206,6 +206,7 @@ struct SpotlightOverlay: View {
                                 row(item, on: i == picked).id(item.id)
                                     .onTapGesture { picked = i; activate(items) }
                                     .onHover { if $0 { hoverID = item.id; picked = i } }
+                                    .accessibilityAction { picked = i; activate(items) }
                             }
                         }
                         .padding(8)
@@ -240,7 +241,10 @@ struct SpotlightOverlay: View {
                 .frame(height: 1).padding(.horizontal, 40)
         }
         .shadow(color: .black.opacity(0.55), radius: 40, y: 24)
-        .onAppear { focused = true }
+        // Focus once the panel is in the window, and again on the next turn:
+        // set mid-transition, macOS can drop it and leave the keys with the page behind.
+        .onAppear { focused = true; DispatchQueue.main.async { focused = true } }
+        .defaultFocus($focused, true)
         .onExitCommand { dismiss() }
         .accessibilityAddTraits(.isModal)
     }

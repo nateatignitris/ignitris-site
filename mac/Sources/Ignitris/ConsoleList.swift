@@ -123,6 +123,7 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
     private var banner: AnyView?
     private var empty: AnyView?
     private var footer: AnyView?
+    private var scope: AnyHashable?
 
     /// The selection, when the screen keeps none of its own: the keys still need somewhere to be.
     @State private var own: Row.ID?
@@ -163,6 +164,14 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
     func rowMenu<Menu: View>(@ViewBuilder _ menu: @escaping (Row) -> Menu) -> ConsoleList {
         var list = self
         list.menu = { AnyView(menu($0)) }
+        return list
+    }
+
+    /// What the rows were chosen by (the filters and the search). When it changes the list starts again from
+    /// the top, unless the picked row is still listed: then that row is brought into view.
+    func scope<Key: Hashable>(_ key: Key) -> ConsoleList {
+        var list = self
+        list.scope = AnyHashable(key)
         return list
     }
 
@@ -271,6 +280,10 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
             .onChange(of: picked) { _, id in
                 // Picked with the keys, or from outside the list (a plot, another screen): bring it into view.
                 if id != nil, let i = settle() { reveal(i, with: proxy) }
+            }
+            .onChange(of: scope) { _, _ in
+                if let i = settle() { reveal(i, with: proxy) }
+                else if let first = rows.first { proxy.scrollTo(first.id, anchor: .top) }
             }
             .task {
                 // Opened with someone already picked.

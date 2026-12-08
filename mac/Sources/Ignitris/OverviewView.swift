@@ -327,14 +327,14 @@ private struct ImpactChart: View {
                 Canvas { ctx, _ in pointer(ctx, f) }
                 if let k = hover, k < n {
                     let p = points[k]
-                    let px = f.x(k, n), py = f.y(p.mid)
+                    let px = f.x(k, n), py = f.y(p.mid), wide = geo.size.width
                     ChartReadout(title: Format.weekdayDay(p.date), rows: [
                         ("Gain", Format.usdSigned(p.mid), ChartInk.color(0)),
                         ("Likely", "\(ChartLabel.money(p.lo)) to \(ChartLabel.money(p.hi))", nil),
                     ])
                     .alignmentGuide(.leading) { d in
-                        let x = px > geo.size.width * 0.62 ? px - d.width - 16 : px + 16
-                        return -min(max(0, x), geo.size.width - d.width)
+                        let x = px > wide * 0.62 ? px - d.width - 16 : px + 16
+                        return -min(max(0, x), wide - d.width)
                     }
                     .alignmentGuide(.top) { _ in -max(0, min(py - 40, f.bottom - 90)) }
                     .transition(.opacity)

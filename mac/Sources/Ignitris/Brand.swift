@@ -75,7 +75,7 @@ struct EyesMark: View {
 /// The approved artwork of the mark (Resources/Brand/ignitris-mark.png): a blue disc with the eyes left clear.
 /// Wherever the mark is still it is this picture over a white circle; the drawing is only for frames that move.
 enum MarkArt {
-    nonisolated(unsafe) static let image: NSImage? = {
+    static let image: NSImage? = {
         if let u = Bundle.main.url(forResource: "ignitris-mark", withExtension: "png", subdirectory: "Brand"),
            let i = NSImage(contentsOf: u) { return i }
         #if DEBUG

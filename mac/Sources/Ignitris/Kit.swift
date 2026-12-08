@@ -608,10 +608,11 @@ struct SectionRail: View {
                             .transition(.opacity)
                             .allowsHitTesting(false)
                     }
+                    let at = pointer
                     Canvas { ctx, size in
                         func reach(_ y: CGFloat) -> CGFloat {
-                            guard let pointer else { return 0 }
-                            return max(0, 1 - abs(y - pointer) / 34)
+                            guard let at else { return 0 }
+                            return max(0, 1 - abs(y - at) / 34)
                         }
                         // Fine ticks for the body of the page.
                         var y: CGFloat = 0

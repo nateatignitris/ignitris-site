@@ -43,7 +43,7 @@ struct PeopleView: View {
                     PageHeader(title: "People", lede: "Everyone Ignitris has decided for or is about to, and the comparison group kept on today’s offer. Select a person to see their offer and why.",
                                eyebrow: "Everyone in play")
                     FilterBar(ws: ws, filter: $model.peopleFilter, count: rows.count, sort: $sort)
-                    PeopleList(rows: rows, selection: $model.personID, sort: $sort, site: model.vertical.site.upperFirst)
+                    PeopleList(rows: rows, selection: $model.personID, sort: $sort, site: model.vertical.site.upperFirst, scope: filter)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
 
@@ -340,6 +340,7 @@ private struct PeopleList: View {
     @Binding var selection: Person.ID?
     @Binding var sort: [KeyPathComparator<PersonRow>]
     let site: String
+    var scope = PeopleFilter()
     @Environment(\.textScale) private var scale
 
     var body: some View {
@@ -382,6 +383,7 @@ private struct PeopleList: View {
             }
         }
         .emptyState { NoOneMatches() }
+        .scope(scope)
     }
 
     private func columns(_ s: CGFloat) -> [ConsoleColumn<PersonRow, PeopleColumn>] {

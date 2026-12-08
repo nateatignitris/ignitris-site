@@ -315,11 +315,11 @@ struct LineChart: View {
                 Canvas { ctx, _ in plot(ctx, f) }.drawsIn(key: series.map(\.values.count).reduce(0, +))
                 Canvas { ctx, _ in pointer(ctx, f) }
                 if let k = hover, k < f.n {
-                    let x = f.x(k)
+                    let x = f.x(k), wide = geo.size.width
                     ChartReadout(title: labels[k], rows: series.map { ($0.name, format($0.values[safe: k] ?? 0), $0.color) })
                         .alignmentGuide(.leading) { d in
-                            let left = x > geo.size.width * 0.62 ? x - d.width - 16 : x + 16
-                            return -min(max(0, left), geo.size.width - d.width)
+                            let left = x > wide * 0.62 ? x - d.width - 16 : x + 16
+                            return -min(max(0, left), wide - d.width)
                         }
                         .alignmentGuide(.top) { _ in -2 }
                 }

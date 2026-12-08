@@ -308,8 +308,12 @@ struct ToastView: View {
             if let text {
                 ToastPill(text: text, undo: undo).id(text)
                     .transition(reduceMotion ? .opacity
-                                : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.94, anchor: .bottom)),
-                                              removal: .opacity.combined(with: .scale(scale: 0.97))))
+                                // The old word leaves fast and low before the new one rises,
+                                // so two glass pills never sit on top of each other.
+                                : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.94, anchor: .bottom))
+                                                .animation(.spring(response: 0.36, dampingFraction: 0.82).delay(0.06)),
+                                              removal: .opacity.combined(with: .offset(y: 6)).combined(with: .scale(scale: 0.97))
+                                                .animation(.easeOut(duration: 0.12))))
             }
         }
         .padding(.bottom, 22)

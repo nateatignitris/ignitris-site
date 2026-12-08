@@ -34,7 +34,7 @@ enum Screen: String, CaseIterable, Identifiable, Hashable {
     var key: KeyEquivalent { KeyEquivalent(Character(String((Screen.allCases.firstIndex(of: self) ?? 0) + 1))) }
 }
 
-struct PeopleFilter: Equatable {
+struct PeopleFilter: Hashable {
     var query = ""
     var program = "all"
     var group = "all"
