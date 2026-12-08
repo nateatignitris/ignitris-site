@@ -121,7 +121,7 @@ struct ReportView: View {
                 Glance(ws: ws, prog: intro, e: e, drawing: fit.drawing, compact: fit.compact)
                 HStack(spacing: 12) {
                     gainTile(intro, e, compact: fit.compact)
-                    feeTile(e, compact: fit.compact)
+                    feeTile(e, prog: intro, compact: fit.compact)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -219,19 +219,25 @@ struct ReportView: View {
             if compact {
                 CompactTile(label: label, value: value, detail: detail, tone: Theme.lime)
             } else {
-                StatTile(label: label, value: value, tone: Theme.lime) { TileDetail(text: detail) }
+                StatTile(label: label, value: value, tone: Theme.lime) {
+                    TileDetail(text: detail)
+                    TileSpark(values: ResultTiles.thin(ws.series(prog).map(\.estimate.diff)), color: Theme.lime)
+                }
             }
         }
     }
 
-    private func feeTile(_ e: Estimate, compact: Bool = false) -> some View {
+    private func feeTile(_ e: Estimate, prog: Program? = nil, compact: Bool = false) -> some View {
         let label = "Ignitris fee to date", value = Format.usd(e.fee(share: ws.meta.feeShare))
         let detail = "\(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely gain"
         return Group {
             if compact {
                 CompactTile(label: label, value: value, detail: detail, tone: Theme.lilac)
             } else {
-                StatTile(label: label, value: value, tone: Theme.lilac) { TileDetail(text: detail) }
+                StatTile(label: label, value: value, tone: Theme.lilac) {
+                    TileDetail(text: detail)
+                    if let prog { TileSpark(values: ResultTiles.thin(ws.series(prog).map { $0.estimate.fee(share: ws.meta.feeShare) }), color: Theme.lilac) }
+                }
             }
         }
     }

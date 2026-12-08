@@ -878,7 +878,7 @@ private struct SplitBar: View {
 }
 
 /// The four numbers that matter most, on colour tiles. Each is a measure that stands nowhere else on the page.
-private struct ResultTiles: View {
+struct ResultTiles: View {
     let ws: Workspace
     let prog: Program
     let e: Estimate
@@ -923,7 +923,7 @@ private struct ResultTiles: View {
     }
 }
 
-private extension ResultTiles {
+extension ResultTiles {
     /// At most 48 points from a long run, the last always kept, so a small line stays smooth.
     static func thin<T>(_ a: [T]) -> [T] {
         guard a.count > 48 else { return a }
@@ -933,7 +933,7 @@ private extension ResultTiles {
 }
 
 /// The shape of a tile's number since launch, under it.
-private struct TileSpark: View {
+struct TileSpark: View {
     let values: [Double]
     let color: Color
     var body: some View {

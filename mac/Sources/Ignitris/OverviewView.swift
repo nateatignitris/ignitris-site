@@ -1022,7 +1022,9 @@ private struct ProgramRowLayout<Icon: View>: View {
             }
             .frame(width: 110 * s, alignment: .leading)
             if header {
-                gain.frame(width: 230 * s, alignment: .trailing).padding(.trailing, 40)
+                // The same widths as a row, so the flexible columns above share out the same room and line up.
+                gain.lineLimit(1).fixedSize().frame(width: 110 * s, alignment: .trailing)
+                Color.clear.frame(width: 120 * s, height: 1).padding(.leading, 11)
             } else {
                 gain.ov(18, .regular, tracking: -0.35).frame(width: 110 * s, alignment: .trailing)
                 unit.font(.ig(13 * scale)).frame(width: 120 * s, alignment: .leading).padding(.leading, 11)

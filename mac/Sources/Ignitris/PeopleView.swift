@@ -1159,11 +1159,12 @@ private struct ReasonBar: View {
             let w = max(3, half * CGFloat(min(abs(share), 1))) * (grown ? 1 : 0.02)
             ZStack(alignment: .leading) {
                 if share >= 0 {
-                    RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(Theme.text.opacity(0.9))
+                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                        .fill(LinearGradient(colors: [ChartInk.color(0).opacity(0.6), Color(hex: 0x8CC2FF)], startPoint: .leading, endPoint: .trailing))
                         .frame(width: w, height: 8).offset(x: half)
                 } else {
-                    RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(.white.opacity(0.07))
-                        .overlay(RoundedRectangle(cornerRadius: 2.5, style: .continuous).strokeBorder(Theme.text.opacity(0.75), lineWidth: 1))
+                    RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(ChartInk.down.opacity(0.14))
+                        .overlay(RoundedRectangle(cornerRadius: 2.5, style: .continuous).strokeBorder(ChartInk.down.opacity(0.85), lineWidth: 1))
                         .frame(width: w, height: 8).offset(x: half - w)
                 }
             }
@@ -1188,7 +1189,7 @@ private struct PriceSense: View {
                     HStack(spacing: 4) {
                         ForEach(0..<3, id: \.self) { i in
                             RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                .fill(i <= at ? Theme.text.opacity(0.9) : .white.opacity(0.1))
+                                .fill(i <= at ? ChartInk.color(0).opacity(0.55 + 0.2 * Double(i)) : .white.opacity(0.1))
                                 .frame(height: 5)
                         }
                     }
