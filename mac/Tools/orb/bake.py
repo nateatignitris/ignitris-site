@@ -21,6 +21,7 @@ from shapely.geometry import Polygon
 import anim
 import moments
 import expressions
+import laugh
 from anim import face_layers, body_point, tapered, smooth, R, WHITE, BLUE
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Resources", "Brand", "orb.bin")
@@ -135,6 +136,9 @@ def clips():
     for name, (_, make) in expressions.CLIPS.items():
         tl = make()
         out.append((name, tl, 0, tl.n))
+    # Clicked, round 2: a real laugh in place of the old shake (laugh.py).
+    tl = laugh.laugh(drawn=False)
+    out.append(("laugh", tl, 0, tl.n))
     return out
 
 

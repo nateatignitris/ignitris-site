@@ -35,8 +35,10 @@ enum OrbClip: String, CaseIterable, Sendable {
     case understand
     /// A change saved: one firm blink.
     case noted
-    /// Clicked: laughs.
+    /// The first click animation, a quick shake. Kept for the sheet; clicks now play `laugh`.
     case giggle
+    /// Clicked: squints shut, bounces with a laugh, sparkles, and settles back.
+    case laugh
     /// The audit trail doesn't add up: a slow side-eye.
     case suspicious
     /// Locking: a wink.

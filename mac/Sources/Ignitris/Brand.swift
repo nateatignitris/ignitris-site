@@ -224,7 +224,7 @@ private struct Giggles: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay {
             Button {
-                if !reduceMotion && player.act == nil { player.play(.giggle) }
+                if !reduceMotion && player.act == nil { player.play(.laugh) }
             } label: {
                 Circle().fill(.clear).contentShape(Circle())
             }
