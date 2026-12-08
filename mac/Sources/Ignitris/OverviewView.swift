@@ -69,8 +69,7 @@ struct OverviewView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Overview").ov(42, .regular, tracking: -1.1).foregroundStyle(Ov.text)
             HStack(spacing: 9) {
-                PinGlyph().frame(width: 16 * scale, height: 16 * scale).foregroundStyle(Ov.text3)
-                Text(Format.plural(ws.meta.clubs.count, model.vertical.site, model.vertical.sites))
+                LocationsLink(ws: ws, label: Format.plural(ws.meta.clubs.count, model.vertical.site, model.vertical.sites), map: model.isSample)
                 Circle().fill(Ov.text3).frame(width: 3.4, height: 3.4).padding(.horizontal, 4)
                 Text("\(Format.int(Double(ws.meta.members))) \(model.vertical.customers)")
             }
@@ -178,8 +177,9 @@ private struct ImpactPanel: View {
                     Text("Gain").foregroundStyle(Ov.text2).padding(.trailing, 12)
                     HatchSwatch().frame(width: 15, height: 10)
                     Text("95% range").foregroundStyle(Ov.text2)
-                    Text("\(Format.usdSigned(end.lo)) to \(Format.usdSigned(end.hi))".keepAmountsTogether)
-                        .ov(13, mono: true).foregroundStyle(Ov.text).padding(.leading, 4)
+                    (Text(Format.usdSigned(end.lo)).font(.ig(13, mono: true)) + Text("  to  ").font(.ig(12.5)).foregroundColor(Ov.text3)
+                        + Text(Format.usdSigned(end.hi)).font(.ig(13, mono: true)))
+                        .foregroundStyle(Ov.text).padding(.leading, 4)
                 }
                 .ov(13)
                 .frame(height: 40 * min(scale, 1.2))
@@ -959,7 +959,8 @@ private struct ProgramRow: View {
                 stage: Text(stage.label).foregroundStyle(Ov.text2),
                 gain: Text(Format.usdSigned(gain, 2)).foregroundStyle(Ov.text),
                 unit: Text(estimate == nil ? "projected" : "per \(prog.person)").foregroundStyle(Ov.text3),
-                chevron: true, header: false, stageColor: Ov.stage(stage), hover: hover)
+                chevron: true, header: false, stageColor: Ov.stage(stage), hover: hover,
+                trend: estimate == nil ? [] : Array(ws.series(prog).suffix(30).map(\.estimate.diff)))
             .frame(minHeight: 58 * min(scale, 1.2))
             .background(.white.opacity(hover ? 0.035 : 0))
             .overlay(alignment: .top) { Rectangle().fill(Ov.rule).frame(height: 1) }
@@ -985,6 +986,8 @@ private struct ProgramRowLayout<Icon: View>: View {
     let header: Bool
     var stageColor: Color = .clear
     var hover = false
+    /// The gain per person over the last 30 days, for the small line in its own column.
+    var trend: [Double] = []
 
     var body: some View {
         let s = min(scale, 1.3)
@@ -1008,6 +1011,16 @@ private struct ProgramRowLayout<Icon: View>: View {
                 (header ? stage : stage.font(.ig(14 * scale)))
             }
             .frame(width: 150 * s, alignment: .leading)
+            Group {
+                if header {
+                    Text("30 days")
+                } else if trend.count > 2 {
+                    Sparkline(values: trend, color: ChartInk.color(0)).frame(height: 24)
+                } else {
+                    Text("Not measured yet").font(.ig(12.5 * scale)).foregroundStyle(Ov.text3)
+                }
+            }
+            .frame(width: 110 * s, alignment: .leading)
             if header {
                 gain.frame(width: 230 * s, alignment: .trailing).padding(.trailing, 40)
             } else {
@@ -1019,6 +1032,33 @@ private struct ProgramRowLayout<Icon: View>: View {
                 .offset(x: hover ? 3 : 0)
                 .opacity(chevron ? 1 : 0)
                 .frame(width: 60 * s)
+        }
+    }
+}
+
+/// The number of locations under the page title. For the sample it opens the map of them.
+private struct LocationsLink: View {
+    let ws: Workspace
+    let label: String
+    let map: Bool
+    @State private var open = false
+    @State private var hover = false
+    var body: some View {
+        Button { if map { open = true } } label: {
+            HStack(spacing: 9) {
+                PinGlyph().frame(width: 16, height: 16).foregroundStyle(hover && map ? Ov.text2 : Ov.text3)
+                Text(label).foregroundStyle(hover && map ? Ov.text : Ov.text2)
+                    .underline(hover && map, color: Ov.text3)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!map)
+        .onHover { hover = $0 }
+        .help(map ? "See them on a map" : "")
+        .sheet(isPresented: $open) {
+            let waiting = Dictionary(grouping: ws.snapshot.people.filter { $0.approval != nil }, by: \.club)
+            LocationsMap(title: "Locations", places: ws.meta.clubs.map { MapPlace(name: $0, n: waiting[$0]?.count ?? 0) }) { open = false }
         }
     }
 }

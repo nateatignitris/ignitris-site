@@ -265,19 +265,29 @@ struct RingGauge<Center: View>: View {
     let share: Double
     var size: CGFloat = 46
     var line: CGFloat = 4
-    /// nil draws the ring in plain white. The sheen is kept for the lit slab.
+    /// nil draws the ring in the charts' blue, like every other ring in the app.
     var tone: Color? = nil
     @ViewBuilder var center: Center
+    /// The ring fills from nothing when it first shows, and moves to a new share when it changes.
+    @State private var grown: Double = AppModel.isSnapshot ? 1 : 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.chartsStill) private var still
 
     var body: some View {
+        let ink = tone ?? ChartInk.color(0)
         ZStack {
             Circle().stroke(.white.opacity(0.1), lineWidth: line)
-            Circle().trim(from: 0, to: min(max(share, 0.004), 1))
-                .stroke(tone ?? Theme.text, style: StrokeStyle(lineWidth: line, lineCap: .round))
+            Circle().trim(from: 0, to: min(max(share, 0.004), 1) * (still ? 1 : grown))
+                .stroke(ink, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+                .shadow(color: ink.opacity(0.4), radius: line * 0.9)
             center
         }
         .frame(width: size, height: size)
+        .onAppear {
+            if reduceMotion { grown = 1 } else { withAnimation(.spring(response: 0.9, dampingFraction: 0.88).delay(0.08)) { grown = 1 } }
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.85), value: share)
         .accessibilityHidden(true)
     }
 }

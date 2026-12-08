@@ -858,9 +858,14 @@ struct Initials: View {
             .foregroundStyle(Theme.text)
             .frame(width: d, height: d)
             .background {
-                shape.fill(Color(hex: 0x25272D))
+                // People get a calm colour of their own, the same in every list, search and the team circles.
+                if round {
+                    shape.fill(LinearGradient(colors: [avatarTint(name), avatarTint(name).opacity(0.72)], startPoint: .top, endPoint: .bottom))
+                } else {
+                    shape.fill(Color(hex: 0x25272D))
+                }
             }
-            .overlay(shape.strokeBorder(Color(hex: 0x40434A), lineWidth: 1))
+            .overlay(shape.strokeBorder(round ? Color.white.opacity(0.12) : Color(hex: 0x40434A), lineWidth: 1))
             .accessibilityHidden(true)
     }
 }

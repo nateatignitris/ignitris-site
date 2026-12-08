@@ -347,12 +347,15 @@ private struct PeopleList: View {
         ConsoleList(rows, columns: columns(s), selection: $selection, sort: $sort, label: "People", rowLabel: Self.spoken) { row, cell in
             switch cell.column {
             case .name:
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.name).textStyle(.bodyStrong).foregroundStyle(Theme.text).lineLimit(2)
-                    // With the location and the offer under the name, the contact gives up its line. It is
-                    // still in the person's file, and in what VoiceOver reads.
-                    if cell.holds.isEmpty {
-                        Text(row.person.contact).textStyle(.small).foregroundStyle(Theme.muted).lineLimit(1)
+                HStack(spacing: 10) {
+                    Initials(name: row.name, size: 28, round: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.name).textStyle(.bodyStrong).foregroundStyle(Theme.text).lineLimit(2)
+                        // With the location and the offer under the name, the contact gives up its line. It is
+                        // still in the person's file, and in what VoiceOver reads.
+                        if cell.holds.isEmpty {
+                            Text(row.person.contact).textStyle(.small).foregroundStyle(Theme.muted).lineLimit(1)
+                        }
                     }
                 }
                 .help(cell.holds.isEmpty ? "" : row.person.contact)
@@ -386,7 +389,7 @@ private struct PeopleList: View {
             ConsoleColumn(c, c.title(site: site), width: width, sort: c.comparator(.forward), foldsInto: under, foldOrder: order)
         }
         return [
-            column(.name, .flexible(min: 136 * s, max: 250 * s)),
+            column(.name, .flexible(min: 168 * s, max: 280 * s)),
             column(.club, .fixed(86 * s), under: .name, order: 2),
             column(.program, .fixed(92 * s), under: .club, order: 1),
             column(.offer, .flexible(min: 124 * s), under: .name, order: 3),
@@ -571,7 +574,7 @@ private struct Scope: View {
             }
             t += 20
         }
-        ctx.stroke(grid, with: .color(.white.opacity(0.05)), lineWidth: 1)
+        ctx.stroke(grid, with: .color(ChartInk.grid), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [0.01, 4]))
         ctx.stroke(crosses, with: .color(.white.opacity(0.16)), lineWidth: 1)
         var axes = Path()
         axes.move(to: CGPoint(x: r.minX, y: r.minY)); axes.addLine(to: CGPoint(x: r.minX, y: r.maxY)); axes.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
@@ -602,7 +605,7 @@ private struct Scope: View {
                 ctx.stroke(Path(ellipseIn: CGRect(x: p.x - rad - 0.4, y: p.y - rad - 0.4, width: rad * 2 + 0.8, height: rad * 2 + 0.8)),
                            with: .color(.white.opacity(min(alpha * 1.25, 1))), lineWidth: 1.1)
             } else {
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - rad, y: p.y - rad, width: rad * 2, height: rad * 2)), with: .color(.white.opacity(alpha)))
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - rad, y: p.y - rad, width: rad * 2, height: rad * 2)), with: .color(Color(hex: 0x8CC2FF).opacity(min(1, alpha * 1.3))))
             }
         }
         var stems = Path()
@@ -610,7 +613,7 @@ private struct Scope: View {
             let p = f.point(d)
             stems.move(to: CGPoint(x: p.x, y: p.y + rad)); stems.addLine(to: CGPoint(x: p.x, y: f.y(d.base)))
         }
-        ctx.stroke(stems, with: .color(.white.opacity(quiet ? 0.06 : 0.11)), lineWidth: 1)
+        ctx.stroke(stems, with: .color(ChartInk.color(0).opacity(quiet ? 0.1 : 0.2)), lineWidth: 1)
         for d in dots where !d.listed && d.id != marked { mark(d, 0.1) }
         for d in dots where d.listed && d.control && d.id != marked { mark(d, quiet ? 0.36 : 0.62) }
         for d in dots where d.listed && !d.control && d.id != marked { mark(d, quiet ? 0.36 : 0.62) }
@@ -629,7 +632,7 @@ private struct Scope: View {
             cross.move(to: CGPoint(x: p.x, y: p.y)); cross.addLine(to: CGPoint(x: p.x, y: r.maxY))
             cross.move(to: CGPoint(x: p.x, y: p.y)); cross.addLine(to: CGPoint(x: r.minX, y: p.y))
             ctx.stroke(cross, with: .color(.white.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 13, y: p.y - 13, width: 26, height: 26)), with: .color(.white.opacity(0.07)))
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 13, y: p.y - 13, width: 26, height: 26)), with: .color(ChartInk.color(0).opacity(0.18)))
             ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 7.5, y: p.y - 7.5, width: 15, height: 15)), with: .color(.white.opacity(0.92)), lineWidth: 1.4)
             if m.control {
                 ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 3.2, y: p.y - 3.2, width: 6.4, height: 6.4)), with: .color(.white), lineWidth: 1.4)
@@ -676,7 +679,7 @@ private struct ScopeLegend: View {
         let layout = upright ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5)) : AnyLayout(HStackLayout(spacing: 16))
         layout {
             HStack(spacing: 7) {
-                Circle().fill(.white.opacity(0.7)).frame(width: 6, height: 6).frame(width: 8)
+                Circle().fill(Color(hex: 0x8CC2FF)).frame(width: 6, height: 6).frame(width: 8)
                 Text("Decided by Ignitris").textStyle(.small).foregroundStyle(Theme.muted)
             }
             HStack(spacing: 7) {

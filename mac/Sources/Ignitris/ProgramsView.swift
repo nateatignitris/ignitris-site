@@ -1539,7 +1539,7 @@ private struct Projection: View {
     private func spend(_ sim: Simulation) -> some View {
         let share = s.budget > 0 ? sim.totalSpend / s.budget : 0
         return HStack(alignment: .center, spacing: 18) {
-            RingGauge(share: share, size: 92, line: 7, tone: sim.budgetBinding ? Theme.caution : Theme.text) {
+            RingGauge(share: share, size: 92, line: 7, tone: sim.budgetBinding ? Theme.caution : nil) {
                 if s.budget > 0 { Numeral(Format.pct(min(share, 1), 0), style: .title) }
             }
             .animation(reduceMotion || AppModel.isSnapshot ? nil : .easeOut(duration: 0.35), value: share)
