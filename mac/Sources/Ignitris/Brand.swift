@@ -145,7 +145,8 @@ struct LivingEyes: View {
             // While another character is flying in to take its place it looks straight ahead, as that one does;
             // once it is showing, its eyes turn to the pointer.
             let showing = spot == nil || only == nil || only == spot
-            OrbView(size: size, gaze: player.act == nil && showing ? look : .zero, glow: 0.7, act: player.act, blinkAt: player.blinkAt)
+            OrbView(size: size, gaze: player.act == nil && !player.settling && showing ? look : .zero, glow: 0.7, act: player.act, blinkAt: player.blinkAt)
+                .onChange(of: abs(look.width) + abs(look.height) > 0.06, initial: true) { _, away in player.looking = away && showing }
         }
         .frame(width: size, height: size)
         .brandSpot(spot)
@@ -260,10 +261,30 @@ struct SetupMark: View {
 final class OrbPlayer {
     private(set) var act: OrbAct?
     private(set) var blinkAt: Date?
+    /// The eyes are gliding back to the middle before an animation starts.
+    private(set) var settling = false
+    /// The live eyes are looking somewhere other than straight ahead. Every animation starts looking ahead, so the
+    /// eyes glide there first instead of jumping.
+    var looking = false
     private var token = 0
 
     /// Plays `clip`, from `from` seconds in, then `then` round and round if given. Calls `done` when it ends.
     func play(_ clip: OrbClip, from: Double = 0, then: OrbClip? = nil, done: (() -> Void)? = nil) {
+        if looking && act == nil && from == 0 {
+            token += 1
+            let mine = token
+            settling = true
+            blinkAt = nil
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(0.22))
+                guard let self, self.token == mine else { return }
+                self.settling = false
+                self.looking = false
+                self.play(clip, from: from, then: then, done: done)
+            }
+            return
+        }
+        settling = false
         token += 1
         let mine = token
         blinkAt = nil
@@ -285,7 +306,7 @@ final class OrbPlayer {
         }
     }
 
-    func stop() { token += 1; act = nil }
+    func stop() { token += 1; act = nil; settling = false }
 
     func blink() {
         guard act == nil else { return }

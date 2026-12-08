@@ -160,16 +160,25 @@ private struct ImpactPanel: View {
                     .ov(57.5, .regular, tracking: -2.3)
                     .contentTransition(.numericText(value: end.mid))
                     .padding(.top, 12)
-                Text("Estimated gain over the existing offer rule").ov(15.5).foregroundStyle(Ov.text2).padding(.top, 1)
+                HStack(spacing: 10) {
+                    Text("Estimated gain over the existing offer rule").ov(15.5).foregroundStyle(Ov.text2)
+                    if let week = Self.weekChange(pts) {
+                        TrendBadge(change: week, label: Format.usdSigned(week))
+                        Text("this week").ov(13).foregroundStyle(Ov.text3)
+                    }
+                }
+                .padding(.top, 1)
                 ImpactChart(points: pts, calendar: ws.clock.calendar)
-                    .frame(height: 176 * min(scale, 1.2))
+                    .frame(height: 184 * min(scale, 1.2))
                     .padding(.top, 18)
                 Spacer(minLength: 4)
                 HStack(spacing: 10) {
+                    SeriesRing(color: ChartInk.color(0))
+                    Text("Gain").foregroundStyle(Ov.text2).padding(.trailing, 12)
                     HatchSwatch().frame(width: 15, height: 10)
                     Text("95% range").foregroundStyle(Ov.text2)
                     Text("\(Format.usdSigned(end.lo)) to \(Format.usdSigned(end.hi))".keepAmountsTogether)
-                        .foregroundStyle(Ov.text).padding(.leading, 8)
+                        .ov(13, mono: true).foregroundStyle(Ov.text).padding(.leading, 4)
                 }
                 .ov(13)
                 .frame(height: 40 * min(scale, 1.2))
@@ -190,6 +199,12 @@ private struct ImpactPanel: View {
         .ovPanel([Color(hex: 0x222326), Color(hex: 0x1B1C20), Color(hex: 0x191A1D)])
         // A new range slides in, unless the person has asked for less motion: then it simply appears.
         .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: range)
+    }
+
+    /// How much the gain grew over the last seven days.
+    static func weekChange(_ pts: [ImpactPoint]) -> Double? {
+        guard pts.count > 8, let end = pts.last else { return nil }
+        return end.mid - pts[pts.count - 8].mid
     }
 
     /// "Intro offers" → "Intro offer", for the panel's title.
@@ -247,13 +262,13 @@ private struct HatchSwatch: View {
     var body: some View {
         Canvas { ctx, size in
             let r = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 2)
-            ctx.fill(r, with: .color(Color(hex: 0x575B63)))
+            ctx.fill(r, with: .color(ChartInk.color(0).opacity(0.14)))
             ctx.clip(to: r)
             var x: CGFloat = -size.height
             while x < size.width {
                 var p = Path()
                 p.move(to: CGPoint(x: x, y: size.height)); p.addLine(to: CGPoint(x: x + size.height, y: 0))
-                ctx.stroke(p, with: .color(Color(hex: 0xC9CDD4).opacity(0.55)), lineWidth: 1)
+                ctx.stroke(p, with: .color(ChartInk.color(0).opacity(0.6)), lineWidth: 0.8)
                 x += 3.5
             }
         }
@@ -305,27 +320,23 @@ private struct ImpactChart: View {
             let f = frame(geo.size)
             let n = points.count
             ZStack(alignment: .topLeading) {
-                Canvas { ctx, _ in draw(ctx, f) }
+                Canvas { ctx, _ in grid(ctx, f) }
+                Canvas { ctx, _ in plot(ctx, f) }
+                    .drawsIn(key: (points.first?.date.timeIntervalSince1970 ?? 0) + Double(n), duration: 1.05)
+                Canvas { ctx, _ in pointer(ctx, f) }
                 if let k = hover, k < n {
                     let p = points[k]
                     let px = f.x(k, n), py = f.y(p.mid)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(Format.weekdayDay(p.date)).foregroundStyle(Ov.text3)
-                        Text(Format.usdSigned(p.mid)).ov(15, .regular).foregroundStyle(Ov.text)
-                        Text("\(Format.usdSigned(p.lo)) to \(Format.usdSigned(p.hi))").foregroundStyle(Ov.text3)
-                    }
-                    .ov(13)
-                    .fixedSize()
-                    .padding(.horizontal, 12).padding(.vertical, 9)
-                    .background(Ov.tile, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Ov.tileEdge))
-                    .shadow(color: .black.opacity(0.4), radius: 13, y: 10)
+                    ChartReadout(title: Format.weekdayDay(p.date), rows: [
+                        ("Gain", Format.usdSigned(p.mid), ChartInk.color(0)),
+                        ("Likely", "\(ChartLabel.money(p.lo)) to \(ChartLabel.money(p.hi))", nil),
+                    ])
                     .alignmentGuide(.leading) { d in
-                        let x = px > geo.size.width * 0.66 ? px - d.width - 14 : px + 14
+                        let x = px > geo.size.width * 0.62 ? px - d.width - 16 : px + 16
                         return -min(max(0, x), geo.size.width - d.width)
                     }
-                    .alignmentGuide(.top) { _ in -max(0, py - 76) }
-                    .allowsHitTesting(false)
+                    .alignmentGuide(.top) { _ in -max(0, min(py - 40, f.bottom - 90)) }
+                    .transition(.opacity)
                 }
             }
             .contentShape(Rectangle())
@@ -339,63 +350,74 @@ private struct ImpactChart: View {
                     hover = nil
                 }
             }
+            .animation(.easeOut(duration: 0.12), value: hover)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(points.last.map { "Gain over time, now \(Format.usdSigned($0.mid)), likely between \(Format.usdSigned($0.lo)) and \(Format.usdSigned($0.hi))" } ?? "Gain over time")
     }
 
-    private func draw(_ ctx: GraphicsContext, _ f: Frame) {
+    private func grid(_ ctx: GraphicsContext, _ f: Frame) {
         let n = points.count
         guard n > 0 else { return }
         let mono = Font.ig(11 * scale, mono: true)
         var v = f.low
         while v <= f.high + 1e-6 {
             let y = f.y(v)
-            var g = Path(); g.move(to: CGPoint(x: f.left, y: y)); g.addLine(to: CGPoint(x: f.right, y: y))
-            ctx.stroke(g, with: .color(v == 0 ? Color(hex: 0x3F4349) : Color(hex: 0x323439)),
-                       style: StrokeStyle(lineWidth: 1, dash: v == 0 ? [3, 4] : []))
-            ctx.draw(Text(Self.tick(v)).font(mono).foregroundStyle(Ov.text3), at: CGPoint(x: f.left - 14, y: y), anchor: .trailing)
+            ctx.dottedLine(from: CGPoint(x: f.left, y: y), to: CGPoint(x: f.right, y: y), strong: abs(v) < 1e-9)
+            ctx.draw(Text(Self.tick(v)).font(mono).foregroundStyle(ChartInk.axis), at: CGPoint(x: f.left - 14, y: y), anchor: .trailing)
             v += f.step
         }
-
-        var band = Path(), line = Path()
-        for k in 0..<n {
-            let x = f.x(k, n)
-            k == 0 ? band.move(to: CGPoint(x: x, y: f.y(points[k].hi))) : band.addLine(to: CGPoint(x: x, y: f.y(points[k].hi)))
-            k == 0 ? line.move(to: CGPoint(x: x, y: f.y(points[k].mid))) : line.addLine(to: CGPoint(x: x, y: f.y(points[k].mid)))
+        let marks = n < 4 ? [0, n - 1] : [0, (n - 1) / 3, (n - 1) * 2 / 3, n - 1]
+        for (j, m) in Set(marks).sorted().enumerated() {
+            let anchor: UnitPoint = j == 0 ? .leading : m == n - 1 ? .trailing : .center
+            ctx.draw(Text(Format.dayMonth(points[m].date)).font(mono).foregroundStyle(ChartInk.axis),
+                     at: CGPoint(x: f.x(m, n), y: f.bottom + 22 * min(scale, 1.2)), anchor: anchor)
         }
-        for k in stride(from: n - 1, through: 0, by: -1) { band.addLine(to: CGPoint(x: f.x(k, n), y: f.y(points[k].lo))) }
-        band.closeSubpath()
-        ctx.fill(band, with: .color(Color(hex: 0x5A5E66).opacity(0.36)))
+    }
+
+    private func plot(_ ctx: GraphicsContext, _ f: Frame) {
+        let n = points.count
+        guard n > 0 else { return }
+        let ink = ChartInk.color(0)
+        let hiPts = (0..<n).map { CGPoint(x: f.x($0, n), y: f.y(points[$0].hi)) }
+        let loPts = (0..<n).map { CGPoint(x: f.x($0, n), y: f.y(points[$0].lo)) }
+        let midPts = (0..<n).map { CGPoint(x: f.x($0, n), y: f.y(points[$0].mid)) }
+
+        // The likely range: a band between the high and low lines, hatched faintly so it reads as "could be".
+        var bandShape = Path()
+        bandShape.addPath(Curve.smooth(hiPts))
+        for p in loPts.reversed() { bandShape.addLine(to: p) }
+        bandShape.closeSubpath()
+        ctx.fill(bandShape, with: .color(ink.opacity(0.06)))
         ctx.drawLayer { layer in
-            layer.clip(to: band)
+            layer.clip(to: bandShape)
             let h = f.bottom - f.top + 40
             var x = f.left - h
             while x < f.right {
                 var p = Path(); p.move(to: CGPoint(x: x, y: f.bottom + 20)); p.addLine(to: CGPoint(x: x + h, y: f.top - 20))
-                layer.stroke(p, with: .color(Color(hex: 0xC9CDD4).opacity(0.3)), lineWidth: 0.75)
-                x += 5
+                layer.stroke(p, with: .color(ink.opacity(0.16)), lineWidth: 0.7)
+                x += 6
             }
         }
-        ctx.stroke(line, with: .color(.white), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+        ctx.stroke(Curve.smooth(hiPts), with: .color(ink.opacity(0.28)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+        ctx.stroke(Curve.smooth(loPts), with: .color(ink.opacity(0.28)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
 
-        let k = hover ?? n - 1
+        // The gain itself: a smooth line with a soft glow of colour falling to zero.
+        let line = Curve.smooth(midPts)
+        let zero = min(f.bottom, max(f.top, f.y(0)))
+        ctx.softFill(Curve.area(line, midPts, floor: zero), color: ink, top: f.top, bottom: zero, strength: 0.26)
+        ctx.stroke(line, with: .color(ink.opacity(0.35)), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+        ctx.stroke(line, with: .color(Color(hex: 0xBFDCFF)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+        if hover == nil, let end = midPts.last { ctx.marker(at: end, color: ink, radius: 4.6) }
+    }
+
+    private func pointer(_ ctx: GraphicsContext, _ f: Frame) {
+        let n = points.count
+        guard let k = hover, k < n else { return }
         let px = f.x(k, n), py = f.y(points[k].mid)
-        if hover != nil {
-            var c = Path(); c.move(to: CGPoint(x: px, y: f.top)); c.addLine(to: CGPoint(x: px, y: f.bottom))
-            ctx.stroke(c, with: .color(Color(hex: 0x6B7280)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-        }
-        ctx.fill(Path(ellipseIn: CGRect(x: px - 8, y: py - 8, width: 16, height: 16)), with: .color(Color(hex: 0x27374B)))
-        let dot = Path(ellipseIn: CGRect(x: px - 4.4, y: py - 4.4, width: 8.8, height: 8.8))
-        ctx.fill(dot, with: .color(Color(hex: 0xA3CAFF)))
-        ctx.stroke(dot, with: .color(Color(hex: 0xE1EFFF)), lineWidth: 1.5)
-
-        let marks = n < 4 ? [0, n - 1] : [0, (n - 1) / 3, (n - 1) * 2 / 3, n - 1]
-        for (j, m) in Set(marks).sorted().enumerated() {
-            let anchor: UnitPoint = j == 0 ? .leading : m == n - 1 ? .trailing : .center
-            ctx.draw(Text(Format.dayMonth(points[m].date)).font(mono).foregroundStyle(Ov.text3),
-                     at: CGPoint(x: f.x(m, n), y: f.bottom + 22 * min(scale, 1.2)), anchor: anchor)
-        }
+        var c = Path(); c.move(to: CGPoint(x: px, y: f.top)); c.addLine(to: CGPoint(x: px, y: f.bottom))
+        ctx.stroke(c, with: .color(ChartInk.crosshair), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        ctx.marker(at: CGPoint(x: px, y: py), color: ChartInk.color(0), radius: 4.6)
     }
 }
 
@@ -574,13 +596,13 @@ private struct FlowPanel: View {
             .padding(.top, 10)
 
             HStack(spacing: 0) {
-                FlowRibbons(counts: list.map(\.count), hot: hot)
+                FlowRibbons(counts: list.map(\.count), colors: list.map { Self.color($0.id, list) }, hot: hover)
                     .frame(minWidth: 80)
                 VStack(spacing: 0) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, r in
                         Button { open(r, isToday: isToday) } label: {
                             HStack(spacing: 11) {
-                                Circle().fill(i == hot ? Ov.accent : Color(hex: 0xAAAEB6)).frame(width: 6, height: 6)
+                                SeriesRing(color: Self.color(r.id, list), size: 9)
                                 Text(r.title).ov(14.5).foregroundStyle(i == hot ? Ov.text : Ov.text2).lineLimit(1).fixedSize()
                                 Spacer(minLength: 14)
                                 Text("\(r.count)").ov(17, .regular, tracking: -0.15).foregroundStyle(i == hot ? Ov.accent : Ov.text)
@@ -634,6 +656,18 @@ private struct FlowPanel: View {
         .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
         .frame(maxHeight: .infinity, alignment: .top)
         .ovPanel([Color(hex: 0x202226), Color(hex: 0x1B1D22), Color(hex: 0x1A1E26)])
+    }
+
+    /// Each line of the flow keeps one colour: waiting for approval is the app's blue, as everywhere else.
+    static func color(_ id: String, _ list: [FlowRow]) -> Color {
+        switch id {
+        case "approval": ChartInk.color(0)
+        case "scheduled": ChartInk.color(4)
+        case "delivered": ChartInk.color(3)
+        case "call": ChartInk.color(1)
+        case "kept": ChartInk.color(2)
+        default: [ChartInk.color(0), ChartInk.color(4), ChartInk.color(3), ChartInk.color(1)][(list.firstIndex { $0.id == id } ?? 0) % 4]
+        }
     }
 
     private func open(_ r: FlowRow, isToday: Bool) {
@@ -727,23 +761,27 @@ private struct StripArrow: View {
 /// Where the day's decisions went: one band from the total fans out to each line, as thick as its count.
 private struct FlowRibbons: View {
     let counts: [Int]
+    let colors: [Color]
     let hot: Int?
+    @State private var grown: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Canvas { ctx, size in
             let n = counts.count
             guard n > 0 else { return }
             let total = max(1, counts.reduce(0, +))
-            let x0: CGFloat = 5, x1 = size.width - 4, cx = (x0 + x1) / 2
-            let widths = counts.map { max(2.4, CGFloat($0) / CGFloat(total) * size.height * 0.32) }
+            let x0: CGFloat = 4, x1 = size.width - 6, cx = (x0 + x1) / 2
+            // Ribbons as wide as their share of the day; the source is one bar of all of them.
+            let gap: CGFloat = 7
+            let usable = max(20, size.height - gap * CGFloat(n - 1) - 8)
+            let widths = counts.map { max(2.5, CGFloat($0) / CGFloat(total) * usable * 0.72) }
             let sum = widths.reduce(0, +)
             var top = size.height / 2 - sum / 2
-            ctx.fill(Path(roundedRect: CGRect(x: 0, y: top, width: 3, height: sum), cornerRadius: 1.5), with: .color(Color(hex: 0xA8B0C2)))
-            let steel = Gradient(colors: [Color(hex: 0x8097BD).opacity(0.55), Color(hex: 0xB0BDD6).opacity(0.9)])
-            let ocean = Gradient(colors: [Color(hex: 0x407CCA), Color(hex: 0x9DC9FF)])
+            ctx.fill(Path(roundedRect: CGRect(x: 0, y: top, width: 4, height: sum), cornerRadius: 2), with: .color(Color(hex: 0xC4CAD6)))
             for (i, w) in widths.enumerated() {
-                let on = i == hot
-                let g = GraphicsContext.Shading.linearGradient(on ? ocean : steel, startPoint: CGPoint(x: x0, y: 0), endPoint: CGPoint(x: x1, y: 0))
+                let on = hot == nil || i == hot
+                let c = colors[safe: i] ?? ChartInk.color(i)
                 let yc = size.height * (CGFloat(i) + 0.5) / CGFloat(n)
                 let sT = top, sB = top + w, tT = yc - w / 2, tB = yc + w / 2
                 var shape = Path()
@@ -752,22 +790,20 @@ private struct FlowRibbons: View {
                 shape.addLine(to: CGPoint(x: x1, y: tB))
                 shape.addCurve(to: CGPoint(x: x0, y: sB), control1: CGPoint(x: cx, y: tB), control2: CGPoint(x: cx, y: sB))
                 shape.closeSubpath()
-                var c = ctx
-                c.opacity = on ? 0.3 : 0.14
-                c.fill(shape, with: g)
-                let strands = max(2, Int((w / 1.9).rounded()))
-                var lines = Path()
-                for j in 0..<strands {
-                    let f = (CGFloat(j) + 0.5) / CGFloat(strands)
-                    let ys = sT + w * f, yt = tT + w * f
-                    lines.move(to: CGPoint(x: x0, y: ys))
-                    lines.addCurve(to: CGPoint(x: x1, y: yt), control1: CGPoint(x: cx, y: ys), control2: CGPoint(x: cx, y: yt))
-                }
-                var l = ctx
-                l.opacity = on ? 1 : 0.8
-                l.stroke(lines, with: g, lineWidth: on ? 0.95 : 0.75)
+                let g = Gradient(colors: [Color(hex: 0xC4CAD6).opacity(on ? 0.16 : 0.06), c.opacity(on ? 0.5 : 0.14)])
+                ctx.fill(shape, with: .linearGradient(g, startPoint: CGPoint(x: x0, y: 0), endPoint: CGPoint(x: x1, y: 0)))
+                // A fine edge along the top of each ribbon, so the stacked ones stay apart.
+                var edge = Path()
+                edge.move(to: CGPoint(x: x0, y: sT))
+                edge.addCurve(to: CGPoint(x: x1, y: tT), control1: CGPoint(x: cx, y: sT), control2: CGPoint(x: cx, y: tT))
+                ctx.stroke(edge, with: .linearGradient(Gradient(colors: [.white.opacity(0.0), c.opacity(on ? 0.75 : 0.25)]), startPoint: CGPoint(x: x0, y: 0), endPoint: CGPoint(x: x1, y: 0)), lineWidth: 0.8)
+                ctx.fill(Path(roundedRect: CGRect(x: x1, y: tT, width: 4, height: max(2.5, w)), cornerRadius: 2), with: .color(c.opacity(on ? 1 : 0.45)))
                 top = sB
             }
+        }
+        .mask(alignment: .leading) { GeometryReader { g in Rectangle().frame(width: g.size.width * grown + 8) } }
+        .onAppear {
+            if reduceMotion { grown = 1 } else { withAnimation(.timingCurve(0.22, 0.8, 0.2, 1, duration: 1.0).delay(0.15)) { grown = 1 } }
         }
         .accessibilityHidden(true)
     }

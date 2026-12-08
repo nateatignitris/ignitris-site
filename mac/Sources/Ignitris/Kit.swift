@@ -288,48 +288,6 @@ extension RingGauge where Center == EmptyView {
     }
 }
 
-/// A small line chart with no axes: the shape of a number over time.
-struct Sparkline: View {
-    let values: [Double]
-    var tone: Color = Theme.text
-    var fill = true
-    /// A level to rule across the chart, such as zero.
-    var rule: Double? = nil
-
-    var body: some View {
-        Canvas { ctx, size in
-            guard values.count > 1 else { return }
-            let lo = min(values.min() ?? 0, rule ?? .infinity), hi = max(values.max() ?? 1, rule ?? -.infinity)
-            let span = max(hi - lo, 1e-9)
-            let inset: CGFloat = 3
-            func pt(_ i: Int) -> CGPoint {
-                CGPoint(x: inset + (size.width - 2 * inset) * CGFloat(i) / CGFloat(values.count - 1),
-                        y: inset + (size.height - 2 * inset) * CGFloat(1 - (values[i] - lo) / span))
-            }
-            if let rule {
-                let y = inset + (size.height - 2 * inset) * CGFloat(1 - (rule - lo) / span)
-                var r = Path(); r.move(to: CGPoint(x: 0, y: y)); r.addLine(to: CGPoint(x: size.width, y: y))
-                ctx.stroke(r, with: .color(.white.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
-            }
-            var line = Path()
-            line.move(to: pt(0))
-            for i in 1..<values.count { line.addLine(to: pt(i)) }
-            if fill {
-                var area = line
-                area.addLine(to: CGPoint(x: pt(values.count - 1).x, y: size.height))
-                area.addLine(to: CGPoint(x: pt(0).x, y: size.height))
-                area.closeSubpath()
-                ctx.fill(area, with: .linearGradient(Gradient(colors: [tone.opacity(0.28), tone.opacity(0)]),
-                                                     startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-            }
-            ctx.stroke(line, with: .color(tone), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-            let end = pt(values.count - 1)
-            ctx.fill(Path(ellipseIn: CGRect(x: end.x - 5, y: end.y - 5, width: 10, height: 10)), with: .color(tone.opacity(0.25)))
-            ctx.fill(Path(ellipseIn: CGRect(x: end.x - 2.5, y: end.y - 2.5, width: 5, height: 5)), with: .color(.white))
-        }
-        .accessibilityHidden(true)
-    }
-}
 
 /// A note in a feed: a symbol, what it says, and one thing to do about it.
 struct FeedNote<Action: View>: View {
