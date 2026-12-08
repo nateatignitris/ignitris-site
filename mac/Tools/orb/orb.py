@@ -235,7 +235,9 @@ def pose(P, uid):
     raw = [g for g in [oL, oR, mh] if not g.is_empty]
     openings = soft(unary_union(raw)).intersection(inner) if raw else Polygon()
 
-    face = disc.difference(openings) if not openings.is_empty else disc
+    # The face is cut back under the outline, so the outline's own edge is the only one round each opening.
+    cut = openings if P.get("plain") else openings.buffer(FRAME_W * .5, **ROUND)
+    face = disc.difference(cut) if not openings.is_empty else disc
     layers = []  # (geometry, fill)
     if not P.get("plain"):
         frames = ring(openings).intersection(disc) if not openings.is_empty else Polygon()
