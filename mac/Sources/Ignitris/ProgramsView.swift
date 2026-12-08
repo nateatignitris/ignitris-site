@@ -820,11 +820,11 @@ private struct NetValueCard: View {
             Hairline()
             HStack(alignment: .center, spacing: 14) {
                 HStack(spacing: 6) {
-                    Capsule().fill(Theme.text).frame(width: 14, height: 5)
+                    Capsule().fill(Color(hex: 0x8CC2FF)).frame(width: 14, height: 5)
                     Text("Kept").textStyle(.small).foregroundStyle(Theme.muted)
                 }
                 HStack(spacing: 6) {
-                    Capsule().strokeBorder(Theme.text.opacity(0.6), lineWidth: 1).frame(width: 14, height: 6)
+                    Capsule().strokeBorder(ChartInk.color(0).opacity(0.75), lineWidth: 1).frame(width: 14, height: 6)
                     Text("Went on offers").textStyle(.small).foregroundStyle(Theme.muted)
                 }
             }
@@ -865,9 +865,12 @@ private struct SplitBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.06))
                 HStack(spacing: 2) {
-                    Capsule().fill(strong ? Theme.text : Theme.text.opacity(0.42)).frame(width: k)
+                    // Ignitris in blue, today's offer in slate, as in every chart.
+                    let ink = strong ? ChartInk.color(0) : ChartInk.color(2)
+                    Capsule().fill(LinearGradient(colors: [ink.opacity(0.6), strong ? Color(hex: 0x8CC2FF) : ink], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: k)
                     if s > 3 {
-                        Capsule().strokeBorder(Theme.text.opacity(strong ? 0.7 : 0.42), lineWidth: 1).frame(width: s - 2)
+                        Capsule().strokeBorder(ink.opacity(0.75), lineWidth: 1).frame(width: s - 2)
                     }
                 }
             }
@@ -891,22 +894,22 @@ struct ResultTiles: View {
         let run = Self.thin(ws.series(prog).map(\.estimate))
         let total = StatTile(label: "Extra value so far", value: Format.usdSigned(e.total),
                              detail: "Likely between \(Format.usdSigned(e.lo * e.nt)) and \(Format.usdSigned(e.hi * e.nt))",
-                             tone: Theme.lime, icon: "arrow.up.right") {
+                             tone: Theme.lime, icon: "arrow.up.right", floor: true) {
             TileSpark(values: run.map(\.total), color: Theme.lime)
         }
         let given = StatTile(label: "Given per \(prog.successNoun)", value: Format.usd(e.ignitris.givenPerSuccess, 2),
                              detail: "Today’s offer \(Format.usd(e.control.givenPerSuccess, 2)) · \(Format.pct(abs(1 - ratio), 0)) \(ratio <= 1 ? "less" : "more")",
-                             tone: Theme.butter, icon: "gift") {
+                             tone: Theme.butter, icon: "gift", floor: true) {
             TileSpark(values: run.map(\.ignitris.givenPerSuccess), color: Theme.butter)
         }
         let rate = StatTile(label: prog.success, value: Format.pct(e.ignitris.rate),
                             detail: "Today’s offer \(Format.pct(e.control.rate)) · \(gap.withinNoise ? "too close to call" : shownPoints(e.ignitris.rate, e.control.rate))",
-                            tone: Theme.sky, icon: "person.crop.circle.badge.checkmark") {
+                            tone: Theme.sky, icon: "person.crop.circle.badge.checkmark", floor: true) {
             TileSpark(values: run.map(\.ignitris.rate), color: Theme.sky)
         }
         let fee = StatTile(label: "Ignitris fee to date", value: Format.usd(e.fee(share: ws.meta.feeShare)),
                            detail: "\(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely gain. Nothing is owed until a gain is proven.",
-                           tone: Theme.lilac, icon: "creditcard") {
+                           tone: Theme.lilac, icon: "creditcard", floor: true) {
             TileSpark(values: run.map { $0.fee(share: ws.meta.feeShare) }, color: Theme.lilac)
         }
         Group {
@@ -938,6 +941,7 @@ struct TileSpark: View {
     let color: Color
     var body: some View {
         if values.count > 2 {
+            // Sits on the tile's floor, so the lines in a row of tiles stand level whatever the words above them.
             Sparkline(values: values, color: color).frame(height: 30).padding(.top, 12)
         }
     }
@@ -1078,7 +1082,12 @@ private struct OffersCard: View {
 
     private func name(_ k: Int, _ r: Rung, off: Bool) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Text(twoDigits(k)).eyebrow(Theme.muted).padding(.top, 3.5)
+            HStack(spacing: 6) {
+                // The offer's colour, the same as on the rings and the projected mix.
+                SeriesRing(color: ChartInk.rung(k), size: 8)
+                Text(twoDigits(k)).eyebrow(Theme.muted)
+            }
+            .padding(.top, 3.5)
             // A plain white mark on today's offer. Every row keeps the room for it, so the names line up.
             Capsule().fill(k == prog.current ? Theme.text : .clear).frame(width: 3).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -1161,12 +1170,12 @@ private struct OffersCard: View {
             Hairline()
             ChipFlow(spacing: 14, lastTrailing: true) {
                 HStack(spacing: 6) {
-                    Capsule().fill(.white.opacity(0.34)).frame(width: 14, height: 5)
+                    Capsule().fill(ChartInk.color(0).opacity(0.3)).frame(width: 14, height: 5)
                     Text("Given").textStyle(.small).foregroundStyle(Theme.muted)
                 }
                 .fixedSize()
                 HStack(spacing: 6) {
-                    Capsule().fill(Theme.text).frame(width: 14, height: 5)
+                    Capsule().fill(Color(hex: 0x8CC2FF)).frame(width: 14, height: 5)
                     Text("Of those, \(prog.successVerb)").textStyle(.small).foregroundStyle(Theme.muted)
                 }
                 .fixedSize()
@@ -1216,8 +1225,11 @@ private struct GivenBar: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.08))
-                if given > 0 { Capsule().fill(.white.opacity(0.34)).frame(width: max(4, geo.size.width * min(given, 1))) }
-                if taken > 0 { Capsule().fill(Theme.text).frame(width: max(3, geo.size.width * min(taken, 1))) }
+                if given > 0 { Capsule().fill(ChartInk.color(0).opacity(0.3)).frame(width: max(4, geo.size.width * min(given, 1))) }
+                if taken > 0 {
+                    Capsule().fill(LinearGradient(colors: [ChartInk.color(0), Color(hex: 0x8CC2FF)], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(3, geo.size.width * min(taken, 1)))
+                }
             }
         }
         .frame(height: 6)
@@ -1649,15 +1661,14 @@ private struct Projection: View {
     }
 }
 
-/// The share of people given each offer: one bar cut into pieces, lightest for the costliest, and a key under it.
+/// The share of people given each offer: one bar cut into pieces, each in its offer's colour, and a key under it.
 private struct MixBar: View {
     let mix: [Double]
     let labels: [String]
     /// What stands at the end of each line of the key.
     let values: [String]
-    private let shades: [Double] = [0.16, 0.36, 0.62, 0.95]
 
-    private func shade(_ k: Int) -> Color { .white.opacity(shades[min(k, shades.count - 1)]) }
+    private func shade(_ k: Int) -> Color { ChartInk.rung(k) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {

@@ -112,6 +112,8 @@ struct StatTile<Extra: View>: View {
     var detail: String? = nil
     var tone: Color = Theme.butter
     var icon: String? = nil
+    /// Stand the extra on the tile's floor, so small lines in a row of tiles sit level whatever the words above.
+    var floor = false
     @ViewBuilder var extra: Extra
     @Environment(\.textScale) private var scale
 
@@ -132,8 +134,13 @@ struct StatTile<Extra: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
             }
-            extra
-            Spacer(minLength: 0)
+            if floor {
+                Spacer(minLength: 0)
+                extra
+            } else {
+                extra
+                Spacer(minLength: 0)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

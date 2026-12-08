@@ -66,7 +66,7 @@ struct OfferMixCard: View {
         let order = counts.indices.sorted { counts[$0] > counts[$1] }
         let rings = order.prefix(4).enumerated().map { k, i in
             RadialRings.Ring(id: "\(i)", label: prog.rungs[safe: i]?.label ?? "Offer \(i + 1)", value: counts[i] / total,
-                             text: (counts[i] / total).formatted(.percent.precision(.fractionLength(0))), color: ChartInk.color([0, 4, 3, 1][k]))
+                             text: (counts[i] / total).formatted(.percent.precision(.fractionLength(0))), color: ChartInk.rung(i))
         }
         Tile {
             Caption("How the offers were shared")

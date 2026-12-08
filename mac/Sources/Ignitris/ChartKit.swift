@@ -17,6 +17,11 @@ enum ChartInk {
     static let crosshair = Color(hex: 0x737985)
     static let up = Color(hex: 0x7FD1AE)
     static let down = Color(hex: 0xF0907E)
+    /// One colour per offer, by its place on the ladder (cheapest first), the same in every chart and table that
+    /// shows offers: slate for no offer, then blue, lilac, and amber for the costliest, which matches the
+    /// "needs a yes" mark.
+    static let rungs: [Color] = [Color(hex: 0x8E96A5), Color(hex: 0x5DA8FF), Color(hex: 0xB5A2F2), Color(hex: 0xF0A35E), Color(hex: 0x7FD1AE)]
+    static func rung(_ k: Int) -> Color { rungs[min(max(k, 0), rungs.count - 1)] }
     static func color(_ i: Int) -> Color { series[((i % series.count) + series.count) % series.count] }
 }
 
