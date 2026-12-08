@@ -5,8 +5,21 @@ import IgnitrisStore
 /// Opening → (welcome, or sign-in) → the workspace.
 struct RootView: View {
     @Environment(AppModel.self) private var model
-    @Namespace private var brand
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var introDone = false
+    /// Where each screen keeps the character, in this view's space.
+    @State private var spots: [BrandSpot: CGRect] = [:]
+    /// The screen whose own character is showing.
+    @State private var shown: BrandSpot = .intro
+    /// The character on its way from one screen to the next.
+    @State private var flight: Flight?
+
+    private struct Flight: Equatable {
+        var rect: CGRect
+        var glow: Double
+        var to: BrandSpot
+        var launched = false
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -15,14 +28,105 @@ struct RootView: View {
                 content
             } else {
                 IntroView {
-                    withAnimation(.spring(response: 0.95, dampingFraction: 0.88)) { introDone = true }
+                    withAnimation(.easeOut(duration: 0.4)) { introDone = true }
                 }
                 .transition(.opacity)
             }
         }
-        .environment(\.brandSpace, brand)
+        // Every change of page fades, however it was asked for, so nothing is ever cut away at once.
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: page)
+        .environment(\.brandOnly, flight != nil ? .inFlight : shown)
+        // The window's glass, once for every page, so fading between two glass pages never shows it twice.
+        .environment(\.glassBase, true)
+        .background { WindowGlass(tint: 0.8, base: true).ignoresSafeArea() }
+        // One character flies between screens: from where the last screen kept it to where the next one does.
+        // (The spots are read in one layer and the flyer drawn in another: what is drawn in the layer that reads
+        // them doesn't animate.)
+        .backgroundPreferenceValue(BrandSpotKey.self) { anchors in
+            GeometryReader { g in
+                Color.clear
+                    .onChange(of: anchors.mapValues { g[$0] }, initial: true) { _, rects in
+                        // Kept after a screen has gone, so the character can leave from where it last was.
+                        let before = flight.flatMap { spots[$0.to] }
+                        spots.merge(rects) { _, new in new }
+                        // If the landing spot moves while the character is on its way, it follows.
+                        if let f = flight, f.launched, let to = spots[f.to], to != before {
+                            withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) { flight?.rect = to }
+                        }
+                        launch()
+                    }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let f = flight {
+                FlyingOrb(rect: f.rect, glow: f.glow).allowsHitTesting(false)
+            }
+        }
+        .onChange(of: place) { old, new in takeOff(from: old, to: new) }
         .alert(item: $model.problem) { p in
             Alert(title: Text(p.title), message: Text(p.message), dismissButton: .default(Text("OK")))
+        }
+    }
+
+    /// The screen showing now, as far as the character is concerned.
+    private var place: BrandSpot? {
+        if !introDone { return .intro }
+        if model.setup != nil { return .setup }
+        switch model.phase {
+        case .welcome: return .welcome
+        case .ready: return model.signedIn ? .topBar : .signIn
+        default: return nil
+        }
+    }
+
+    /// Which page is up, for fading between them.
+    private var page: String {
+        if !introDone { return "intro" }
+        if model.setup != nil { return "setup" }
+        switch model.phase {
+        case .loading: return "loading"
+        case .failed: return "failed"
+        case .welcome: return "welcome"
+        case .ready: return model.signedIn ? "work" : "signIn"
+        }
+    }
+
+    /// How much blue light the character gives off in each place.
+    private func glow(_ s: BrandSpot) -> Double {
+        switch s {
+        case .intro: 0.9
+        case .welcome, .signIn: 0.7
+        case .setup: 0.35
+        case .topBar, .inFlight: 0
+        }
+    }
+
+    private func takeOff(from old: BrandSpot?, to new: BrandSpot?) {
+        guard let new else { return }
+        let from = flight?.rect ?? old.flatMap { spots[$0] }
+        guard !reduceMotion, let from, from.width > 1, let old else {
+            flight = nil
+            shown = new
+            return
+        }
+        flight = Flight(rect: from, glow: flight?.glow ?? glow(old), to: new)
+        launch()
+    }
+
+    /// Sets off once the next screen has said where its character goes.
+    private func launch() {
+        guard let f = flight, !f.launched, let to = spots[f.to], to.width > 1 else { return }
+        flight?.launched = true
+        // A frame later, so it is seen leaving from where it was.
+        DispatchQueue.main.async {
+            withAnimation(.spring(response: 0.85, dampingFraction: 0.86)) {
+                flight?.rect = to
+                flight?.glow = glow(f.to)
+            } completion: {
+                guard flight?.to == f.to else { return }
+                shown = f.to
+                flight = nil
+            }
         }
     }
 
@@ -42,21 +146,43 @@ struct RootView: View {
             case .failed(let message):
                 FailureView(message: message)
             case .welcome:
-                // The page's own parts fade in; its eyes are solid from the start, so the opening's eyes land on them.
+                // Fades in like every page; its eyes stay hidden until the flying character lands on them.
                 WelcomeView()
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                    .transition(.opacity)
             case .ready:
                 if !model.signedIn {
                     SignInView()
-                        .transition(.asymmetric(insertion: .identity, removal: .opacity.combined(with: .scale(scale: 1.06))))
+                        .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 1.06))))
                 } else if let ws = model.workspace {
                     Group {
                         if model.showsResults { MainView(ws: ws) } else { LiveMainView(ws: ws) }
                     }
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)), removal: .opacity))
+                    // Fades in without growing: the top bar must already be where the character lands.
+                    .transition(.opacity)
+                    // Always above the page it replaces or is replaced by: the pages under it are solid, so
+                    // were it below, locking would cover it at once instead of letting it fade away.
+                    .zIndex(1)
                 }
             }
         }
+    }
+}
+
+/// The character between screens. Drawn afresh at every step of the flight, so it shrinks or grows as it goes
+/// rather than taking its new size at once.
+private struct FlyingOrb: View, Animatable {
+    var rect: CGRect
+    var glow: Double
+
+    nonisolated var animatableData: AnimatablePair<CGRect.AnimatableData, Double> {
+        get { AnimatablePair(rect.animatableData, glow) }
+        set { rect.animatableData = newValue.first; glow = newValue.second }
+    }
+
+    var body: some View {
+        OrbView(size: rect.width, glow: glow)
+            .frame(width: rect.width, height: rect.height)
+            .offset(x: rect.minX, y: rect.minY)
     }
 }
 

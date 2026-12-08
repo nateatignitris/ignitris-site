@@ -4,28 +4,55 @@ import IgnitrisCore
 // The Ignitris character: a blue circle with two white eyes. Far away it reads as one eye; close up it is a face.
 // It opens the app, looks around, and then follows the pointer on the sign-in page.
 
-private struct BrandSpaceKey: EnvironmentKey {
-    nonisolated(unsafe) static let defaultValue: Namespace.ID? = nil
+/// Where a screen keeps the character. When the screen changes, one character flies from the old spot to the new
+/// one (RootView draws it), and each screen's own character shows only once it has landed.
+enum BrandSpot: Hashable {
+    case intro, welcome, signIn, topBar, setup
+    /// Not a place: while the character is flying, no screen shows its own.
+    case inFlight
+}
+
+struct BrandSpotKey: PreferenceKey {
+    static let defaultValue: [BrandSpot: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [BrandSpot: Anchor<CGRect>], nextValue: () -> [BrandSpot: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+private struct BrandOnlyKey: EnvironmentKey {
+    static let defaultValue: BrandSpot? = nil
 }
 
 extension EnvironmentValues {
-    /// Shared by the opening animation and the page it lands on, so the eyes fly from one to the other.
-    var brandSpace: Namespace.ID? {
-        get { self[BrandSpaceKey.self] }
-        set { self[BrandSpaceKey.self] = newValue }
+    /// The one spot whose character may show; nil shows them all (screens drawn on their own, as in snapshots).
+    var brandOnly: BrandSpot? {
+        get { self[BrandOnlyKey.self] }
+        set { self[BrandOnlyKey.self] = newValue }
     }
 }
 
 extension View {
-    /// Ties this view to the eyes of the opening animation, when there is one.
-    @ViewBuilder func brandMatched(_ ns: Namespace.ID?) -> some View {
-        if let ns { matchedGeometryEffect(id: "ignitris.eyes", in: ns) } else { self }
+    /// Marks this as a screen's place for the character, so it can fly here and from here.
+    @ViewBuilder func brandSpot(_ spot: BrandSpot?) -> some View {
+        if let spot { modifier(BrandSpotMark(spot: spot)) } else { self }
+    }
+}
+
+private struct BrandSpotMark: ViewModifier {
+    let spot: BrandSpot
+    @Environment(\.brandOnly) private var only
+    func body(content: Content) -> some View {
+        content
+            // Shown and hidden at once, never faded: the flying character is standing in for it.
+            .opacity(only == nil || only == spot ? 1 : 0)
+            .animation(nil, value: only)
+            .anchorPreference(key: BrandSpotKey.self, value: .bounds) { [spot: $0] }
     }
 }
 
 /// The logo, see-through eyes and all. `gaze` is where the eyes look, each axis −1…1. `act` plays one of the
-/// approved animations; `blinkAt` starts a blink. `match` ties it to the eyes on the next page, so one character
-/// flies from the opening to where it lands.
+/// approved animations; `blinkAt` starts a blink. `spot` marks it as a screen's place for the character, so it flies
+/// between screens.
 struct EyesMark: View {
     var size: CGFloat
     var gaze: CGSize = .zero
@@ -33,13 +60,12 @@ struct EyesMark: View {
     var glow: Double = 0.5
     var act: OrbAct? = nil
     var blinkAt: Date? = nil
-    var match: Namespace.ID? = nil
+    var spot: BrandSpot? = nil
 
     var body: some View {
         OrbView(size: size, gaze: act == nil ? gaze : .zero, glow: glow, act: act, blinkAt: blinkAt)
-            .brandMatched(match)
             .frame(width: size, height: size)
-            .frame(width: size, height: size)
+            .brandSpot(spot)
             .accessibilityHidden(true)
     }
 }
@@ -103,11 +129,12 @@ struct LivingEyes: View {
     var size: CGFloat
     var pointer: CGPoint? = nil
     var space = "entrance"
-    var match: Namespace.ID? = nil
+    var spot: BrandSpot? = nil
     var cue: OrbCue? = nil
     @State private var idle: CGSize = .zero
     @State private var player = OrbPlayer()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.brandOnly) private var only
 
     var body: some View {
         GeometryReader { geo in
@@ -115,10 +142,13 @@ struct LivingEyes: View {
             let look = pointer.map { p in
                 CGSize(width: max(-1, min(1, (p.x - f.midX) / 340)), height: max(-1, min(1, (p.y - f.midY) / 280)))
             } ?? idle
-            OrbView(size: size, gaze: player.act == nil ? look : .zero, glow: 0.7, act: player.act, blinkAt: player.blinkAt)
+            // While another character is flying in to take its place it looks straight ahead, as that one does;
+            // once it is showing, its eyes turn to the pointer.
+            let showing = spot == nil || only == nil || only == spot
+            OrbView(size: size, gaze: player.act == nil && showing ? look : .zero, glow: 0.7, act: player.act, blinkAt: player.blinkAt)
         }
-        .brandMatched(match)
         .frame(width: size, height: size)
+        .brandSpot(spot)
         .accessibilityHidden(true)
         .onChange(of: cue) { _, c in
             if let c, !reduceMotion { player.play(c.clip) }
@@ -183,23 +213,16 @@ final class OrbPlayer {
 }
 
 /// The mark in the top bar. It stays the still logo while someone is working; after a few minutes with no one at
-/// the Mac it falls asleep, and wakes when they come back. Arriving from sign in, it lands.
+/// the Mac it falls asleep, and wakes when they come back.
 struct TopBarMark: View {
     var size: CGFloat
     @Environment(AppModel.self) private var model
-    @Environment(\.brandSpace) private var ns
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var player = OrbPlayer()
     @State private var asleep = false
 
     var body: some View {
-        EyesMark(size: size, glow: 0, act: player.act, match: ns)
-            .onAppear {
-                // Just signed in: it flies up from the sign-in page, and this is the end of its launch.
-                if !reduceMotion, let t = model.enteredAt, Date.now.timeIntervalSince(t) < 1.5 {
-                    player.play(.launch, from: 0.5)
-                }
-            }
+        EyesMark(size: size, glow: 0, act: player.act, spot: .topBar)
             .task {
                 guard !reduceMotion else { return }
                 while !Task.isCancelled {
@@ -240,7 +263,6 @@ struct WorriedMark: View {
 /// skipped.
 struct IntroView: View {
     let done: () -> Void
-    @Environment(\.brandSpace) private var ns
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
     @State private var player = OrbPlayer()
@@ -253,7 +275,7 @@ struct IntroView: View {
             RadialGradient(colors: [.white.opacity(0.085), .white.opacity(0.025), .clear], center: .center, startRadius: 0, endRadius: 360)
                 .frame(width: 720, height: 720)
                 .opacity(shown ? 1 : 0)
-            EyesMark(size: 148, glow: 0.9, act: player.act, match: ns)
+            EyesMark(size: 148, glow: 0.9, act: player.act, spot: .intro)
                 .scaleEffect(shown ? 1 : 0.6)
                 .opacity(shown ? 1 : 0)
         }
@@ -327,7 +349,6 @@ enum SignInMethod {
 /// Mac's Touch ID or password, so someone else at the front desk can't open it. The eyes follow the pointer.
 struct SignInView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.brandSpace) private var ns
     @State private var pointer: CGPoint?
     @State private var shown = false
     @State private var cue: OrbCue?
@@ -339,7 +360,7 @@ struct SignInView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 40)
                 VStack(spacing: 0) {
-                    LivingEyes(size: 88, pointer: pointer, match: ns, cue: cue)
+                    LivingEyes(size: 88, pointer: pointer, spot: .signIn, cue: cue)
                         .background { ScopeRing(size: 88).opacity(shown ? 1 : 0) }
                         .padding(.top, 54)
                     VStack(spacing: 8) {

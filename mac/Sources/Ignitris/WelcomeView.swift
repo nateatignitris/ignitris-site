@@ -6,7 +6,6 @@ import IgnitrisCore
 /// ruled cell. One step is lit at a time.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.brandSpace) private var ns
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.textScale) private var scale
     @State private var shown = false
@@ -50,10 +49,10 @@ struct WelcomeView: View {
                 ZStack(alignment: .topLeading) {
                     Frame(split: split, rules: rules).opacity(shown ? 0.4 : 0)
                     HStack(spacing: 0) {
-                        ViewThatFits(in: .vertical) {
-                            intro(compact: false)
-                            intro(compact: true)
-                        }
+                        // The compact column when the full one (444 points tall at the standard text size) won't fit.
+                        // Worked out from the height, not picked by trying both: a view inside a pick-what-fits
+                        // container can't take part in the flight from the opening, and the eyes would jump.
+                        intro(compact: h - 88 < 444 * max(scale, 1))
                         .padding(.leading, w < 1200 ? 52 : 64).padding(.trailing, 36)
                         // Kept clear of the ruled border at the top and the foot.
                         .padding(.vertical, 44)
@@ -90,7 +89,7 @@ struct WelcomeView: View {
 
     private func intro(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            LivingEyes(size: compact ? 56 : 84, pointer: pointer, match: ns, cue: hello)
+            LivingEyes(size: compact ? 56 : 84, pointer: pointer, spot: .welcome, cue: hello)
                 .background { if !compact { ScopeRing(size: 84).opacity(shown ? 1 : 0) } }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 9) {

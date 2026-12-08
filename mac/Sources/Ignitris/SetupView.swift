@@ -394,7 +394,7 @@ struct SetupTopBar: View {
             HStack(spacing: 10) {
                 // The window's close, minimise and zoom buttons sit at the left of this row.
                 Spacer().frame(width: 74)
-                EyesMark(size: 24, glow: 0.35)
+                EyesMark(size: 24, glow: 0.35, spot: .setup)
                 Text("Gym setup").textStyle(.bodyStrong).foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
                 if note {

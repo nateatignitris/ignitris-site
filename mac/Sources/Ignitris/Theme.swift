@@ -256,12 +256,29 @@ private struct BehindWindow: NSViewRepresentable {
 
 /// A pane of dark glass the size of whatever it is behind. `tint` is how much graphite is laid over the blur:
 /// 0.4 for a sidebar that glows, 0.6 for a whole page that must stay easy to read.
+private struct GlassBaseKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// True under a view that already draws the window's glass once for every page in it (RootView). Pages there
+    /// add only their light: the blur of the desktop can't be faded, so two pages each drawing their own would show
+    /// it twice, washed out, while one fades into the other.
+    var glassBase: Bool {
+        get { self[GlassBaseKey.self] }
+        set { self[GlassBaseKey.self] = newValue }
+    }
+}
+
 struct WindowGlass: View {
     var tint = 0.5
+    /// Draw the glass itself even under a shared base (the base is drawn this way).
+    var base = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.glassBase) private var glassBase
     var body: some View {
         ZStack {
-            if reduceTransparency {
+            if glassBase && !base {
+                // The glass and its tint are drawn once, under every page.
+            } else if reduceTransparency {
                 // With Reduce Transparency on, the glass is plain graphite.
                 Color(hex: 0x16171A)
             } else if AppModel.isSnapshot {
@@ -270,7 +287,7 @@ struct WindowGlass: View {
             } else {
                 BehindWindow()
             }
-            Color(hex: 0x0A0B0C).opacity(tint)
+            if !glassBase || base { Color(hex: 0x0A0B0C).opacity(tint) }
             // Light of its own, so the glass has depth even over a black desktop: cool from the top left, warm
             // from the lower right. Neutral, never blue.
             GeometryReader { geo in
