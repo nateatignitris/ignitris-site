@@ -118,6 +118,7 @@ struct AppFrame<Status: View, Detail: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             SideRail(items: items, selected: selected, select: select)
+                .zIndex(2)
             VStack(spacing: 0) {
                 TopBar(workspace: workspace) { status }
                 detail
@@ -145,16 +146,28 @@ private struct SideRail: View {
     let selected: String
     let select: (String) -> Void
 
+    /// Where the pointer is over the rail, for the dock's magnification.
+    @State private var pointer: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How much an icon grows with the pointer near it: most under the pointer, nothing two icons away.
+    private func magnify(_ i: Int) -> CGFloat {
+        guard let y = pointer, !reduceMotion else { return 1 }
+        let s = min(scale, 1.4), pitch = 43 * s + 9
+        let center = 84 + CGFloat(i) * pitch + 43 * s / 2
+        let d = abs(y - center) / (pitch * 1.6)
+        return 1 + 0.2 * max(0, cos(min(d, 1) * .pi / 2))
+    }
+
     var body: some View {
         VStack(spacing: 9) {
             // The window's close, minimise and zoom buttons sit in this strip, level with the top bar.
             Color.clear.frame(height: 66 + 18)
-            ForEach(items) { item in
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                 Button { select(item.id) } label: {
-                    RailIcon(symbol: item.icon, on: item.id == selected, count: item.count)
+                    RailIcon(symbol: item.icon, on: item.id == selected, count: item.count, magnify: magnify(i), title: item.title, shortcut: item.shortcut)
                 }
                 .buttonStyle(.plain)
-                .help(item.shortcut.map { "\(item.title)  \($0)" } ?? item.title)
                 .accessibilityLabel(item.count > 0 ? "\(item.title), \(item.count) waiting" : item.title)
                 .accessibilityAddTraits(item.id == selected ? .isSelected : [])
             }
@@ -167,6 +180,13 @@ private struct SideRail: View {
         }
         .frame(width: 76 + (min(scale, 1.4) - 1) * 30)
         .frame(maxHeight: .infinity)
+        .onContinuousHover(coordinateSpace: .local) { phase in
+            switch phase {
+            case .active(let p): pointer = p.y
+            case .ended: pointer = nil
+            }
+        }
+        .animation(.spring(response: 0.26, dampingFraction: 0.78), value: pointer)
         .background(Ov.rail.ignoresSafeArea())
         .overlay(alignment: .trailing) { Rectangle().fill(Ov.hair).frame(width: 1).ignoresSafeArea() }
     }
@@ -177,12 +197,16 @@ private struct RailIcon: View {
     let symbol: String
     let on: Bool
     var count = 0
+    var magnify: CGFloat = 1
+    var title: String? = nil
+    var shortcut: String? = nil
     @State private var hover = false
 
     var body: some View {
         let s = min(scale, 1.4)
         Image(systemName: symbol)
             .font(.system(size: 17 * s, weight: .light))
+            .scaleEffect(magnify)
             .foregroundStyle(on ? Ov.text : hover ? Color(hex: 0xE3E5E9) : Color(hex: 0x969AA1))
             .frame(width: 47 * s, height: 43 * s)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Ov.tile : hover ? Color(hex: 0x1B1D21) : .clear))
@@ -200,6 +224,23 @@ private struct RailIcon: View {
             // Where you are: a short bar at the rail's edge.
             .overlay(alignment: .leading) {
                 if on { Capsule().fill(Ov.accent).frame(width: 3, height: 22).offset(x: -14.5) }
+            }
+            // The dock's name label, beside the icon under the pointer.
+            .overlay(alignment: .leading) {
+                if hover, let title {
+                    HStack(spacing: 8) {
+                        Text(title).ov(13).foregroundStyle(Ov.text)
+                        if let shortcut { Text(shortcut).ov(11, mono: true).foregroundStyle(Ov.text3) }
+                    }
+                    .padding(.horizontal, 10).frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x24262C)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.1)))
+                    .shadow(color: .black.opacity(0.4), radius: 10, y: 6)
+                    .fixedSize()
+                    .offset(x: 47 * s + 14)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: -6)), removal: .opacity))
+                    .allowsHitTesting(false)
+                }
             }
             .contentShape(Rectangle())
             .onHover { hover = $0 }
@@ -224,6 +265,10 @@ private struct TopBar<Status: View>: View {
             GymMenu(workspace: workspace)
             Spacer(minLength: 12)
             if model.showsResults { SpotPill().padding(.trailing, 14) }
+            if let team = model.workspace?.team, team.count > 1 {
+                TeamStack(team: team)
+                Rectangle().fill(Ov.hair).frame(width: 1, height: 26).padding(.horizontal, 10)
+            }
             status
             AccountMenu().padding(.leading, 10)
         }
