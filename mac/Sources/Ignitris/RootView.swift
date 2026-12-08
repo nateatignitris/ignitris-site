@@ -70,8 +70,8 @@ struct FailureView: View {
             ConsoleGround(kind: .glass, grid: 88)
             ScrollView {
                 VStack(spacing: 14) {
-                    // The mark at rest, as approved.
-                    EyesMark(size: 64, glow: 0.4)
+                    // The character, worried with you.
+                    WorriedMark(size: 64)
                         .background { ScopeRing(size: 64) }
                         .padding(.top, 14).padding(.bottom, 26)
                     HStack(spacing: 8) {

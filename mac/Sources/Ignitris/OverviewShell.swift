@@ -213,7 +213,7 @@ private struct TopBar<Status: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 11) {
-                EyesMark(size: 28, glow: 0)
+                TopBarMark(size: 28)
                 Text("Ignitris").font(Typeface.font(21, weight: 560)).tracking(-0.5).foregroundStyle(Ov.text)
                     .fixedSize()
             }

@@ -106,6 +106,8 @@ final class AppModel {
     var signedIn = false
     var signingIn = false
     var signInMessage: String?
+    /// When the person last came in through the sign-in page, so the character can land in the top bar.
+    var enteredAt: Date?
     @ObservationIgnored private var authContext: LAContext?
     /// True while a workspace is open but the person hasn't signed in yet.
     var locked: Bool {
@@ -205,6 +207,7 @@ final class AppModel {
     /// In, and anything opened from Finder while the door was shut is taken in now.
     func enter() {
         signInMessage = nil
+        enteredAt = .now
         withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { signedIn = true }
         if let url = fileFromFinder {
             fileFromFinder = nil

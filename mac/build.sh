@@ -51,6 +51,8 @@ done
 # The approved artwork of the mark, shown wherever the mark is still.
 mkdir -p "$STAGE/Contents/Resources/Brand"
 cp Resources/Brand/ignitris-mark.png "$STAGE/Contents/Resources/Brand/ignitris-mark.png"
+# The character's approved animations, packed by Tools/orb/bake.py.
+cp Resources/Brand/orb.bin "$STAGE/Contents/Resources/Brand/orb.bin"
 cp "$REPO_DIR/demo/sample_data.json" "$STAGE/Contents/Resources/sample_data.json"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Resources/Info.plist > "$STAGE/Contents/Info.plist"
 plutil -lint "$STAGE/Contents/Info.plist" >/dev/null
@@ -68,7 +70,7 @@ echo "▸ Zipping"
 ZIP="build/Ignitris-$VERSION.zip"
 ditto -c -k --norsrc --noextattr --keepParent "$STAGE" "$STAGE_DIR/Ignitris.zip"
 LISTING="$(unzip -l "$STAGE_DIR/Ignitris.zip")"
-for f in Fonts/Geist.ttf Fonts/GeistMono.ttf Fonts/OFL.txt Brand/ignitris-mark.png; do
+for f in Fonts/Geist.ttf Fonts/GeistMono.ttf Fonts/OFL.txt Brand/ignitris-mark.png Brand/orb.bin; do
     [[ "$LISTING" == *"Ignitris.app/Contents/Resources/$f"* ]] || { echo "✗ $f is not in $ZIP"; exit 1; }
 done
 

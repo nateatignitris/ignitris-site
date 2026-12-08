@@ -16,7 +16,7 @@ import IgnitrisStore
 @MainActor
 enum ScreenShots {
     static let all = ["intro", "welcome", "signin", "overview", "programs", "people", "person", "approvals", "data", "report",
-                      "setup1", "setup2", "setup3", "setup4", "start", "members-empty", "members", "yoursetup", "settings", "failure"]
+                      "setup1", "setup2", "setup3", "setup4", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb"]
 
     static func argument(_ name: String) -> String? {
         let a = CommandLine.arguments
@@ -94,6 +94,15 @@ enum ScreenShots {
                 model.liveScreen = scene == "start" ? .start : scene == "yoursetup" ? .setup : .members
                 view = AnyView(MainHost())
                 wait = 1.2
+            case "orb":
+                // Frames from every animation, as the app draws them, on dark and on white (the eyes must show
+                // whatever is behind), plus the live blink and gaze.
+                view = AnyView(OrbSheet())
+                size = CGSize(width: 1500, height: 1560)
+                wait = 2.5
+            case "orb-live", "orb-baked":
+                view = AnyView(OrbStill(size: 600, clip: scene == "orb-live" ? nil : .lookAround, frame: 0).frame(width: 900, height: 900).background(.black))
+                size = CGSize(width: 900, height: 900)
             case "failure":
                 view = AnyView(FailureView(message: "The file “Ignitris.sqlite” couldn’t be opened: the disk image is malformed (11)."))
             case "settings":
@@ -110,6 +119,60 @@ enum ScreenShots {
             if await draw(view, model: model, size: size, wait: wait, to: out) { print(out.path) }
             else { FileHandle.standardError.write(Data("Couldn’t draw \(scene)\n".utf8)) }
             if scene.hasPrefix("setup") { model.closeSetup() }
+        }
+    }
+
+    /// One frame of a clip, or the live logo when `clip` is nil, with no clock.
+    struct OrbStill: View {
+        var size: CGFloat
+        var clip: OrbClip?
+        var frame: Int
+        var gaze: CGSize = .zero
+        var blink: Double? = nil
+        var body: some View {
+            Canvas { ctx, canvas in
+                var c = ctx
+                c.translateBy(x: canvas.width / 2, y: canvas.height / 2)
+                c.scaleBy(x: size / 100, y: size / 100)
+                c.translateBy(x: -80, y: -80)
+                if let clip, OrbLibrary.frames(clip).indices.contains(frame) {
+                    Orb.draw(OrbLibrary.frames(clip)[frame], in: c)
+                } else {
+                    Orb.drawLive(gx: gaze.width, gy: gaze.height, blink: blink, in: c)
+                }
+            }
+            .frame(width: size * 1.8, height: size * 1.8)
+            .frame(width: size, height: size)
+        }
+    }
+
+    struct OrbSheet: View {
+        var body: some View {
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(OrbClip.allCases, id: \.self) { clip in
+                    let n = OrbLibrary.frames(clip).count
+                    HStack(spacing: 0) {
+                        Text("\(clip.rawValue) \(n)").font(.system(size: 12, design: .monospaced)).foregroundStyle(.white).frame(width: 130, alignment: .leading)
+                        ForEach(0..<9, id: \.self) { k in
+                            OrbStill(size: 72, clip: clip, frame: n == 0 ? 0 : min(n - 1, k * n / 9 + n / 18))
+                                .frame(width: 136, height: 150)
+                                .background(k % 3 == 2 ? Color.white : Color(white: 0.12))
+                        }
+                    }
+                }
+                HStack(spacing: 0) {
+                    Text("live").font(.system(size: 12, design: .monospaced)).foregroundStyle(.white).frame(width: 130, alignment: .leading)
+                    ForEach(0..<9, id: \.self) { k in
+                        let g: [CGSize] = [.zero, CGSize(width: -1, height: 0), CGSize(width: 1, height: 0), CGSize(width: 0, height: -1), CGSize(width: 0.5, height: 0.5)]
+                        OrbStill(size: 72, clip: nil, frame: 0, gaze: k < 5 ? g[k] : .zero, blink: k < 5 ? nil : [0.06, 0.11, 0.16, 0.22][k - 5])
+                            .frame(width: 136, height: 150)
+                            .background(k % 3 == 2 ? Color.white : Color(white: 0.12))
+                    }
+                }
+            }
+            .padding(30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color(white: 0.06))
         }
     }
 

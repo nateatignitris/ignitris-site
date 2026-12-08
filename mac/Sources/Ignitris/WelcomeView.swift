@@ -11,6 +11,8 @@ struct WelcomeView: View {
     @Environment(\.textScale) private var scale
     @State private var shown = false
     @State private var pointer: CGPoint?
+    /// Glad to meet you: it lights up once, after the page has settled.
+    @State private var hello: OrbCue?
     @State private var step = 0
     /// Set when the person points at a step, so it stays lit while they read.
     @State private var held = false
@@ -71,6 +73,10 @@ struct WelcomeView: View {
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onAppear { withAnimation(.easeOut(duration: 0.6).delay(0.3)) { shown = true } }
+        .task {
+            try? await Task.sleep(for: .seconds(1.1))
+            hello = OrbCue(clip: .delighted)
+        }
         // Starts afresh whenever the person stops pointing at a step, so the lit bar and the clock agree.
         .task(id: held) {
             guard !held, !reduceMotion, !AppModel.isSnapshot else { return }
@@ -84,7 +90,7 @@ struct WelcomeView: View {
 
     private func intro(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            LivingEyes(size: compact ? 56 : 84, pointer: pointer, match: ns)
+            LivingEyes(size: compact ? 56 : 84, pointer: pointer, match: ns, cue: hello)
                 .background { if !compact { ScopeRing(size: 84).opacity(shown ? 1 : 0) } }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 9) {

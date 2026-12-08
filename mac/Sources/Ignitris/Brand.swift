@@ -23,18 +23,20 @@ extension View {
     }
 }
 
-/// The logo. `gaze` is where the eyes look, each axis −1…1. `blink` is 0 open to 1 shut. `match` ties it to the
-/// eyes on the next page, so one character flies from the opening to where it lands.
+/// The logo, see-through eyes and all. `gaze` is where the eyes look, each axis −1…1. `act` plays one of the
+/// approved animations; `blinkAt` starts a blink. `match` ties it to the eyes on the next page, so one character
+/// flies from the opening to where it lands.
 struct EyesMark: View {
     var size: CGFloat
     var gaze: CGSize = .zero
-    var blink: CGFloat = 0
     /// How much blue light the mark gives off, 0…1.
     var glow: Double = 0.5
+    var act: OrbAct? = nil
+    var blinkAt: Date? = nil
     var match: Namespace.ID? = nil
 
     var body: some View {
-        EyesFace(gaze: gaze, blink: blink, glow: glow)
+        OrbView(size: size, gaze: act == nil ? gaze : .zero, glow: glow, act: act, blinkAt: blinkAt)
             .brandMatched(match)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
@@ -94,53 +96,16 @@ enum MarkShape {
     static var eyeGap: CGFloat { eyeCentre * 2 - eyeWidth }
 }
 
-/// The drawing itself. It fills whatever square it is given, so it can grow and shrink smoothly in flight.
-private struct EyesFace: View {
-    var gaze: CGSize
-    var blink: CGFloat
-    var glow: Double
-
-    var body: some View {
-        GeometryReader { geo in
-            let size = min(geo.size.width, geo.size.height)
-            ZStack {
-                if glow > 0 {
-                    Circle().fill(MarkShape.blue).blur(radius: size * 0.28).opacity(glow * 0.5)
-                }
-                if gaze == .zero && blink == 0 && MarkArt.image != nil {
-                    // At rest: the approved artwork itself, so the blue and the eyes are exact.
-                    MarkArtwork(size: size)
-                } else {
-                    Circle().fill(MarkShape.blue)
-                    // The eyes nearly fill the disc, so they only move a little, and a thin blue rim always stays.
-                    HStack(spacing: size * MarkShape.eyeGap) { eye(size); eye(size) }
-                        .scaleEffect(x: 1 - abs(gaze.width) * 0.06, y: 1)
-                        .offset(x: gaze.width * size * 0.06, y: gaze.height * size * 0.045)
-                        .frame(width: size, height: size)
-                        .mask(Circle().padding(size * 0.035))
-                }
-            }
-            .frame(width: size, height: size)
-            .position(x: geo.size.width / 2, y: geo.size.height / 2)
-        }
-    }
-
-    private func eye(_ size: CGFloat) -> some View {
-        Ellipse().fill(.white)
-            .frame(width: size * MarkShape.eyeWidth, height: size * MarkShape.eyeHeight)
-            .scaleEffect(x: 1, y: max(0.06, 1 - blink), anchor: .center)
-    }
-}
-
-/// The mark, alive: it glances around and blinks now and then, and follows the pointer when one is given.
-/// `pointer` is in the coordinate space named `space`.
+/// The mark, alive: it blinks and glances now and then, looks about once in a while, and follows the pointer
+/// when one is given. `pointer` is in the coordinate space named `space`. A new `cue` plays that animation once.
 struct LivingEyes: View {
     var size: CGFloat
     var pointer: CGPoint? = nil
     var space = "entrance"
     var match: Namespace.ID? = nil
+    var cue: OrbCue? = nil
     @State private var idle: CGSize = .zero
-    @State private var blink: CGFloat = 0
+    @State private var player = OrbPlayer()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -149,18 +114,27 @@ struct LivingEyes: View {
             let look = pointer.map { p in
                 CGSize(width: max(-1, min(1, (p.x - f.midX) / 340)), height: max(-1, min(1, (p.y - f.midY) / 280)))
             } ?? idle
-            EyesFace(gaze: look, blink: blink, glow: 0.7)
-                .animation(.spring(response: 0.3, dampingFraction: 0.78), value: look)
+            OrbView(size: size, gaze: player.act == nil ? look : .zero, glow: 0.7, act: player.act, blinkAt: player.blinkAt)
         }
         .brandMatched(match)
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+        .onChange(of: cue) { _, c in
+            if let c, !reduceMotion { player.play(c.clip) }
+        }
         .task {
+            var quiet = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Double.random(in: 2.4...4.8)))
                 if Task.isCancelled { break }
-                if reduceMotion || Bool.random() {
-                    await blinkOnce()
+                guard player.act == nil else { continue }
+                quiet += 1
+                if reduceMotion || Double.random(in: 0...1) < 0.6 {
+                    player.blink()
+                } else if pointer == nil && quiet > 6 && Bool.random() {
+                    // Now and then, when no one is pointing, it has a proper look round.
+                    quiet = 0
+                    player.play(.lookAround)
                 } else {
                     idle = CGSize(width: Double.random(in: -1...1), height: Double.random(in: -0.6...0.5))
                     try? await Task.sleep(for: .seconds(0.9))
@@ -169,26 +143,105 @@ struct LivingEyes: View {
             }
         }
     }
+}
 
-    private func blinkOnce() async {
-        withAnimation(.easeIn(duration: 0.07)) { blink = 1 }
-        try? await Task.sleep(for: .seconds(0.09))
-        withAnimation(.easeOut(duration: 0.13)) { blink = 0 }
+/// Plays the character's animations and blinks, one at a time, and says when each is over.
+@MainActor @Observable
+final class OrbPlayer {
+    private(set) var act: OrbAct?
+    private(set) var blinkAt: Date?
+    private var token = 0
+
+    /// Plays `clip`, from `from` seconds in, then `then` round and round if given. Calls `done` when it ends.
+    func play(_ clip: OrbClip, from: Double = 0, then: OrbClip? = nil, done: (() -> Void)? = nil) {
+        token += 1
+        let mine = token
+        blinkAt = nil
+        act = OrbAct(clip: clip, start: .now, from: from, then: then)
+        guard then == nil else { return }
+        let length = max(0, OrbLibrary.duration(clip) - from)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(length))
+            guard let self, self.token == mine else { return }
+            self.act = nil
+            done?()
+        }
+    }
+
+    func stop() { token += 1; act = nil }
+
+    func blink() {
+        guard act == nil else { return }
+        let at = Date.now
+        blinkAt = at
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(0.3))
+            if self?.blinkAt == at { self?.blinkAt = nil }
+        }
+    }
+}
+
+/// The mark in the top bar. It stays the still logo while someone is working; after a few minutes with no one at
+/// the Mac it falls asleep, and wakes when they come back. Arriving from sign in, it lands.
+struct TopBarMark: View {
+    var size: CGFloat
+    @Environment(AppModel.self) private var model
+    @Environment(\.brandSpace) private var ns
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var player = OrbPlayer()
+    @State private var asleep = false
+
+    var body: some View {
+        EyesMark(size: size, glow: 0, act: player.act, match: ns)
+            .onAppear {
+                // Just signed in: it flies up from the sign-in page, and this is the end of its launch.
+                if !reduceMotion, let t = model.enteredAt, Date.now.timeIntervalSince(t) < 1.5 {
+                    player.play(.launch, from: 0.5)
+                }
+            }
+            .task {
+                guard !reduceMotion else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    let away = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+                    if !asleep && away > 180 && player.act == nil {
+                        asleep = true
+                        player.play(.fallsAsleep, then: .asleep)
+                    } else if asleep && away < 2 {
+                        asleep = false
+                        player.play(.wakeUp)
+                    }
+                }
+            }
+    }
+}
+
+/// The character worried, once, a moment after it appears; then the still logo.
+struct WorriedMark: View {
+    var size: CGFloat
+    @State private var player = OrbPlayer()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        EyesMark(size: size, glow: 0.4, act: player.act)
+            .task {
+                guard !reduceMotion else { return }
+                try? await Task.sleep(for: .seconds(0.5))
+                player.play(.worried)
+            }
     }
 }
 
 // MARK: Opening
 
-/// Plays once when Ignitris opens: the eyes appear, look around, blink, look at you, and then fly to the page
-/// that follows. A click or any key skips it.
+/// Plays once when Ignitris opens: the character is asleep, stirs, yawns, opens its eyes and perks up, then flies
+/// to the page that follows. A click or any key skips it.
 struct IntroView: View {
     let done: () -> Void
     @Environment(\.brandSpace) private var ns
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
-    @State private var gaze: CGSize = .zero
-    @State private var blink: CGFloat = 0
-    @State private var hop: CGFloat = 0
+    @State private var player = OrbPlayer()
     /// How much of the scope around the eyes has been drawn, 0…1.
     @State private var drawn: CGFloat = 0
     /// Where the lit arc is on the scope, in degrees.
@@ -208,10 +261,9 @@ struct IntroView: View {
                 .frame(width: 520, height: 520)
                 .scaleEffect(leaving ? 1.45 : 1)
                 .opacity(leaving ? 0 : 1)
-            EyesMark(size: 148, gaze: gaze, blink: blink, glow: 0.9, match: ns)
+            EyesMark(size: 148, glow: 0.9, act: player.act, match: ns)
                 .scaleEffect(shown ? 1 : 0.35)
                 .opacity(shown ? 1 : 0)
-                .offset(y: -hop)
         }
         .contentShape(Rectangle())
         .onTapGesture { finish() }
@@ -236,23 +288,16 @@ struct IntroView: View {
             finish()
             return
         }
-        withAnimation(.spring(response: 0.62, dampingFraction: 0.6)) { shown = true }
-        // The scope draws itself around the eyes, and a lit arc goes once round it while they look about.
+        // The frames are read off the main thread first (a fraction of a second), so nothing stutters.
+        _ = await Task.detached(priority: .userInitiated) { OrbLibrary.clips.count }.value
+        // It is asleep when it appears.
+        let wake = OrbLibrary.duration(.wakeUp)
+        player.play(.wakeUp)
+        withAnimation(.spring(response: 0.62, dampingFraction: 0.8)) { shown = true }
+        // The scope draws itself around it, and a lit arc goes once round while it wakes.
         withAnimation(.easeOut(duration: 0.9).delay(0.15)) { drawn = 1 }
-        withAnimation(.easeInOut(duration: 2.3).delay(0.3)) { sweep = 270 }
-        await pause(0.7)
-        withAnimation(.easeInOut(duration: 0.3)) { gaze = CGSize(width: -1, height: 0.15) }
-        await pause(0.55)
-        withAnimation(.easeInOut(duration: 0.36)) { gaze = CGSize(width: 1, height: -0.25) }
-        await pause(0.6)
-        withAnimation(.easeIn(duration: 0.07)) { blink = 1 }
-        await pause(0.09)
-        withAnimation(.easeOut(duration: 0.13)) { blink = 0 }
-        await pause(0.22)
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.62)) { gaze = .zero; hop = 12 }
-        await pause(0.17)
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { hop = 0 }
-        await pause(0.36)
+        withAnimation(.easeInOut(duration: max(1, wake - 0.6)).delay(0.3)) { sweep = 270 }
+        await pause(max(0.5, wake - 0.15))
         // The scope opens out and lets go as the eyes leave for the next page.
         withAnimation(.easeIn(duration: 0.3)) { leaving = true }
         await pause(0.16)
@@ -354,6 +399,7 @@ struct SignInView: View {
     @Environment(\.brandSpace) private var ns
     @State private var pointer: CGPoint?
     @State private var shown = false
+    @State private var cue: OrbCue?
 
     var body: some View {
         let method = model.signInMethod
@@ -362,7 +408,7 @@ struct SignInView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 40)
                 VStack(spacing: 0) {
-                    LivingEyes(size: 88, pointer: pointer, match: ns)
+                    LivingEyes(size: 88, pointer: pointer, match: ns, cue: cue)
                         .background { ScopeRing(size: 88).opacity(shown ? 1 : 0) }
                         .padding(.top, 54)
                     VStack(spacing: 8) {
@@ -432,6 +478,8 @@ struct SignInView: View {
             }
         }
         .onAppear { withAnimation(.easeOut(duration: 0.55).delay(0.3)) { shown = true } }
+        // It didn't work: the character is worried with you.
+        .onChange(of: model.signInMessage) { _, m in if m != nil { cue = OrbCue(clip: .worried) } }
     }
 
     private var greeting: String {
