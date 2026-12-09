@@ -308,23 +308,27 @@ public struct GymSetup: Codable, Sendable, Equatable {
         }
     }
 
+    /// One program as these answers describe it: its offers priced from the gym's dues and fee, what most people
+    /// get today, and what a success is worth. It starts with no people and no results.
+    public func program(_ p: ProgramSetup) -> Program {
+        let info = Self.info(p.id)
+        let allowed = allowedOffers(p)
+        return Program(id: p.id, name: info.name, status: "draft", value: value(p.id),
+                       current: allowed.firstIndex { $0.id == todayOffer(p).id } ?? 0, B: [],
+                       rungs: allowed.map { Rung(label: $0.label, cost: $0.cost, note: $0.id == todayOffer(p).id ? "What most people get today" : "") },
+                       start: nil, mature: info.mature, controlShare: Double(control) / 100, who: info.who,
+                       success: info.success, successNoun: info.successNoun, successPlural: info.successPlural,
+                       successVerb: info.successVerb, person: info.person, people: info.people,
+                       valueLabel: info.valueLabel, valueNote: valueNote(p.id), decides: info.decides,
+                       volume: 0, volumeLabel: info.volumeLabel, population: [])
+    }
+
     /// The workspace's starting snapshot: the gym, its programs and limits, and these answers. People, offers
     /// and results arrive later from the gym's data.
     public func snapshot(now: Date, calendar: Calendar = WallClock.localCalendar) -> Snapshot {
         var budgets: [String: Double] = [:]
-        let progs: [Program] = programs.filter(\.on).map { p in
-            let info = Self.info(p.id)
-            let allowed = allowedOffers(p)
-            if let b = p.budget, b > 0 { budgets[p.id] = b }
-            return Program(id: p.id, name: info.name, status: "draft", value: value(p.id),
-                           current: allowed.firstIndex { $0.id == todayOffer(p).id } ?? 0, B: [],
-                           rungs: allowed.map { Rung(label: $0.label, cost: $0.cost, note: $0.id == todayOffer(p).id ? "What most people get today" : "") },
-                           start: nil, mature: info.mature, controlShare: Double(control) / 100, who: info.who,
-                           success: info.success, successNoun: info.successNoun, successPlural: info.successPlural,
-                           successVerb: info.successVerb, person: info.person, people: info.people,
-                           valueLabel: info.valueLabel, valueNote: valueNote(p.id), decides: info.decides,
-                           volume: 0, volumeLabel: info.volumeLabel, population: [])
-        }
+        for p in programs { if let b = p.budget, b > 0 { budgets[p.id] = b } }
+        let progs: [Program] = programs.filter(\.on).map(program)
         var answers = self
         answers.step = .review
         let meta = Meta(workspace: business.trimmed, clubs: locations, asOf: DateText.isoTime(now, calendar: calendar),

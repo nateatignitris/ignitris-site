@@ -189,6 +189,8 @@ public struct Signal: Codable, Sendable, Hashable {
     public var text: String
     public var points: Double
 
+    public init(text: String, points: Double) { self.text = text; self.points = points }
+
     public init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()
         text = try c.decode(String.self)
@@ -204,6 +206,8 @@ public struct TimelineEntry: Codable, Sendable, Hashable {
     public var t: String
     public var source: String
     public var text: String
+
+    public init(t: String, source: String, text: String) { self.t = t; self.source = source; self.text = text }
 
     public init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()

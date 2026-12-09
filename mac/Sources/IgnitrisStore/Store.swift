@@ -50,7 +50,7 @@ public struct LedgerCheck: Sendable, Hashable {
 public final class Store {
     public let url: URL
     private let db: SQLite
-    private static let schemaVersion = 2
+    private static let schemaVersion = 3
 
     public static var defaultDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -78,6 +78,9 @@ public final class Store {
         }
         if v < 1 { try createVersion1() }
         if v < 2 { try createVersion2() }
+        // Version 3 changes no table. It marks that the ledger may hold come-back lists, which an older Ignitris
+        // can't read: that version then says to update instead of failing on an entry it doesn't know.
+        if v < 3 { try db.exec("PRAGMA user_version = 3") }
     }
 
     private func createVersion1() throws {
@@ -199,10 +202,32 @@ public final class Store {
     /// Stores a read and its ledger entries in one transaction.
     @discardableResult
     public func addRead(_ data: Data, source: String, events: [Event], actor: String, at: Date, workspace ws: WorkspaceRecord) throws -> (ReadRecord, [Recorded]) {
+        let (r, recs) = try addReads([(source, data)], events: events, actor: actor, at: at, workspace: ws)
+        return (r[0], recs)
+    }
+
+    /// Stores several reads and their ledger entries in one transaction: all of them, or none.
+    @discardableResult
+    public func addReads(_ reads: [(source: String, data: Data)], events: [Event], actor: String, at: Date,
+                         workspace ws: WorkspaceRecord) throws -> ([ReadRecord], [Recorded]) {
         try db.transaction {
-            let r = try insertRead(data, source: source, at: at, workspace: ws)
+            let r = try reads.map { try insertRead($0.data, source: $0.source, at: at, workspace: ws) }
             return (r, try appendRows(events, actor: actor, at: at, workspace: ws))
         }
+    }
+
+    /// Every read from a source, oldest first, each checked against its fingerprint.
+    public func allReads(for ws: WorkspaceRecord, source: String) throws -> [(ReadRecord, Data)] {
+        let s = try db.prepare("SELECT id, t_ms, data, sha256 FROM reads WHERE workspace_id = ? AND source = ? ORDER BY id").bind(ws.id, source)
+        var out: [(ReadRecord, Data)] = []
+        while try s.step() {
+            let data = s.data(2), sha = s.string(3) ?? ""
+            guard Self.sha256(data) == sha else {
+                throw StoreError(SQLITE_CORRUPT, "The \(source) data no longer matches its fingerprint.")
+            }
+            out.append((ReadRecord(id: s.int(0), workspaceID: ws.id, at: Date(timeIntervalSince1970: s.double(1) / 1000), source: source, sha256: sha, bytes: data.count), data))
+        }
+        return out
     }
 
     /// The newest read from a source, after checking it still matches its fingerprint.

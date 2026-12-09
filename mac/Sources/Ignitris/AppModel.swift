@@ -92,9 +92,18 @@ final class AppModel {
     // A gym's own workspace
     var liveScreen: LiveScreen = .start
     var membersQuietOnly = false
-    /// The newest member list read for the open workspace, and when it was stored.
+    /// The newest member list read for the open workspace, when it was stored, and its fingerprint.
     private(set) var members: MemberRead?
     private(set) var membersStoredAt: Date?
+    private(set) var membersSHA: String?
+    /// A gym's come-back lists: each as made, as handed over, and as counted.
+    private(set) var book = WinbackBook()
+    /// Who the newest member list lets the gym ask back next, and who it leaves out.
+    private(set) var winbackPool: WinbackPool?
+    /// The list on screen on the Win-backs page. Nil: the newest.
+    var winbackRound: Int?
+    /// The open workspace's snapshot exactly as stored. What the screens read is built on it afresh.
+    private var stored: Snapshot?
 
     // Setup. `setup` is non-nil while the setup assistant is open; its answers are saved to disk as they change.
     var setup: GymSetup? { didSet { if setup != nil { draftChanged() } } }
@@ -165,15 +174,17 @@ final class AppModel {
 
     var vertical: Vertical { Vertical.named(record?.vertical ?? "fitness") }
     var isSample: Bool { record?.isSample ?? true }
-    /// True when the open workspace has people, offers and results to show (the sample, or a gym once its
-    /// daily data arrives). A gym that has just set up shows its getting-started screens instead.
-    var showsResults: Bool { isSample || !(workspace?.snapshot.people.isEmpty ?? true) }
+    /// True when the open workspace shows the full set of screens: the sample gym. A gym's own workspace has its
+    /// own screens (getting started, win-backs, members, setup) until each of the others is ready for real data.
+    var showsResults: Bool { isSample }
     /// The newest of the person's own gyms, if they have set one up.
     var newestLive: WorkspaceRecord? { allWorkspaces.last { !$0.isSample } }
 
     /// The real time. Everything written to the audit trail is stamped with it. A sample workspace's data is
     /// moved so its morning load is never later than this.
-    var now: Date { Date() }
+    var now: Date { Date().addingTimeInterval(Self.clockShift) }
+    /// Only ever moved by the development build's pictures, to draw a list a month after it was handed over.
+    nonisolated(unsafe) static var clockShift: TimeInterval = 0
 
     /// Where Ignitris keeps its data. `--preview-data <name>` uses a separate, throwaway folder instead, so the
     /// first-launch screens can be tried without touching real data.
@@ -277,29 +288,81 @@ final class AppModel {
 
     func open(_ rec: WorkspaceRecord, in store: Store) throws {
         let snap = try store.snapshot(for: rec)
-        let shift = rec.isSample ? WallClock.shift(asOf: snap.meta.asOf, now: Date()) : rec.dayShift
-        var ws = Workspace(snapshot: snap, clock: WallClock(dayShift: shift))
-        ws.replay(try store.records(for: rec))
+        let records = try store.records(for: rec)
         let latest = try store.latestRead(for: rec, source: "members")
-        let read = try latest.map { try JSONDecoder().decode(MemberRead.self, from: $0.1) }
+        let dec = JSONDecoder()
+        let read = try latest.map { try dec.decode(MemberRead.self, from: $0.1) }
+        var book = WinbackBook()
+        if !rec.isSample {
+            book.rounds = try store.allReads(for: rec, source: Winback.listSource).map { try dec.decode(WinbackRound.self, from: $0.1) }
+            book.numbered = book.rounds.map(\.round).max() ?? 0
+            // A list set aside before it was handed over stays stored, and is no longer one of the gym's lists.
+            let dropped = Set(records.compactMap { r -> Int? in
+                if case .listDropped(_, let n) = r.event { return n }
+                return nil
+            })
+            book.rounds.removeAll { dropped.contains($0.round) }
+            for (_, d) in try store.allReads(for: rec, source: Winback.sentSource) {
+                let s = try dec.decode(WinbackSent.self, from: d)
+                book.sent[s.round] = s
+            }
+            // Oldest first, so the newest count of each list is the one kept.
+            for (_, d) in try store.allReads(for: rec, source: Winback.countSource) {
+                let c = try dec.decode(WinbackCount.self, from: d)
+                book.counts[c.round] = c
+            }
+        }
         self.store = store
         record = rec
-        workspace = ws
+        stored = snap
         members = read
         membersStoredAt = latest?.0.at
+        membersSHA = latest?.0.sha256
+        self.book = book
+        winbackRound = nil
+        build(records)
         ledger = try store.verify(rec)
         allWorkspaces = try store.workspaces()
-        if ws.programs[programID] == nil { programID = snap.programs.first?.id ?? "" }
+        if workspace?.programs[programID] == nil { programID = snap.programs.first?.id ?? "" }
         phase = .ready
     }
 
-    /// Shows a member list just stored, with the ledger entries stored alongside it.
-    func adopt(_ read: MemberRead, storedAt: Date, records: [Recorded]) throws {
-        guard let store, let rec = record, var ws = workspace else { return }
-        for r in records { ws.apply(r) }
+    /// Builds what the screens read: the stored snapshot, with a gym's come-back lists added to it, and the
+    /// ledger replayed on top.
+    private func build(_ records: [Recorded]) {
+        guard let rec = record, let snap = stored else { return }
+        var ws: Workspace
+        if rec.isSample {
+            winbackPool = nil
+            ws = Workspace(snapshot: snap, clock: WallClock(dayShift: WallClock.shift(asOf: snap.meta.asOf, now: Date())))
+        } else {
+            let on = Set(records.compactMap { r -> String? in
+                if case .programTurnedOn(let p) = r.event { return p }
+                return nil
+            })
+            let pool = members.map { Winback.pool($0, today: DateText.iso(now, calendar: WallClock.localCalendar), book: book) }
+            winbackPool = pool
+            ws = Workspace(snapshot: snap.withWinbacks(book, pool: pool, turnedOn: on, now: now), clock: WallClock(dayShift: rec.dayShift))
+        }
+        ws.replay(records)
         workspace = ws
-        members = read
-        membersStoredAt = storedAt
+    }
+
+    /// Shows what was just stored: ledger entries, and with them any of a newer member list, a list just made,
+    /// its hand-over, or lists counted.
+    func adopt(records: [Recorded], members read: (MemberRead, ReadRecord)? = nil, made: WinbackRound? = nil,
+               dropped: Int? = nil, sent: WinbackSent? = nil, counts: [WinbackCount] = []) throws {
+        guard let store, let rec = record else { return }
+        if let (m, r) = read {
+            members = m
+            membersStoredAt = r.at
+            membersSHA = r.sha256
+        }
+        if let made { book = book.with(made) }
+        if let dropped { book.rounds.removeAll { $0.round == dropped } }
+        if let sent { book.sent[sent.round] = sent }
+        for c in counts { book.counts[c.round] = c }
+        build((workspace?.history ?? []) + records)
         ledger = try store.verify(rec)
     }
 
@@ -377,7 +440,8 @@ final class AppModel {
     func approve(_ p: Person) {
         if commit([.approvalDecided(person: p.id, approved: true)]) {
             orb(.gotIt, at: .topBar)
-            say("Approved. \(firstName(p))’s offer goes out at \(Format.sendTime).", undo: { [weak self] in self?.reopen([p]) })
+            say(isSample ? "Approved. \(firstName(p))’s offer goes out at \(Format.sendTime)." : "Approved. \(firstName(p))’s offer is on the list.",
+                undo: { [weak self] in self?.reopen([p]) })
         }
     }
 
@@ -402,7 +466,8 @@ final class AppModel {
         if commit(rows.map { .approvalDecided(person: $0.person.id, approved: true) }) {
             orb(.proud, at: .topBar)
             let people = rows.map(\.person)
-            say("Approved \(Format.plural(rows.count, "offer", "offers")). They go out at \(Format.sendTime).", undo: { [weak self] in self?.reopen(people) })
+            say("Approved \(Format.plural(rows.count, "offer", "offers"))." + (isSample ? " They go out at \(Format.sendTime)." : ""),
+                undo: { [weak self] in self?.reopen(people) })
         }
     }
 

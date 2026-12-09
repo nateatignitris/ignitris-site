@@ -4,12 +4,13 @@ import IgnitrisStore
 
 /// The screens of a gym that has set up but has no daily data yet.
 enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
-    case start, members, setup
+    case start, winbacks, members, setup
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .start: "Getting started"
+        case .winbacks: "Win-backs"
         case .members: "Members"
         case .setup: "Your setup"
         }
@@ -18,6 +19,7 @@ enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
     var icon: String {
         switch self {
         case .start: "flag.checkered"
+        case .winbacks: "arrow.counterclockwise"
         case .members: "person.2"
         case .setup: "list.bullet.rectangle"
         }
@@ -323,18 +325,32 @@ extension AppModel {
     /// Stores the newer list and its ledger entry together. The previous lists are kept.
     func confirmReimport() {
         guard let t = reimportTable, let store, let rec = record, let ws = workspace else { return }
-        let now = Date()
+        let now = self.now
         do {
             let enc = JSONEncoder()
             enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let mr = t.read(mapping: reimportMapping, system: ws.meta.system ?? "", now: now)
             let data = try enc.encode(mr)
-            let (r, recs) = try store.addRead(data, source: "members",
-                                              events: [.membersImported(file: t.fileName, members: mr.members.count, rows: mr.rows, sha256: Store.sha256(data))],
-                                              actor: actor, at: now, workspace: rec)
-            try adopt(mr, storedAt: r.at, records: recs)
+            let sha = Store.sha256(data)
+            // Every come-back list that has been handed over is looked up in the new member list. The list and
+            // what it shows about them are stored together: both, or neither.
+            var reads: [(source: String, data: Data)] = [("members", data)]
+            var events: [Event] = [.membersImported(file: t.fileName, members: mr.members.count, rows: mr.rows, sha256: sha)]
+            var counts: [WinbackCount] = []
+            for r in book.rounds {
+                guard let c = Winback.count(r, book: book, in: mr, sha256: sha) else { continue }
+                let counted = try enc.encode(c)
+                reads.append((Winback.countSource, counted))
+                events.append(.resultsCounted(program: Winback.programID, round: r.round, back: c.back.count, people: r.entries.count,
+                                              final: c.final, sha256: Store.sha256(counted)))
+                counts.append(c)
+            }
+            let (kept, recs) = try store.addReads(reads, events: events, actor: actor, at: now, workspace: rec)
+            try adopt(records: recs, members: (mr, kept[0]), counts: counts)
             cancelReimport()
-            say("Imported \(Format.plural(mr.members.count, "member", "members")) from \(t.fileName).")
+            let back = counts.reduce(0) { $0 + $1.back.count }
+            say("Imported \(mr.countWords) from \(t.fileName)."
+                + (counts.isEmpty ? "" : " \(Format.plural(back, "person", "people")) from your come-back \(counts.count == 1 ? "list" : "lists") \(back == 1 ? "is a member" : "are members") again."))
         } catch {
             problem = Problem(title: "That list wasn’t imported", message: "Nothing was changed. \(error)")
         }

@@ -1,0 +1,796 @@
+import Foundation
+
+// Win-backs for a gym's own data, worked from its member lists alone. No connection and no server.
+//
+// 1. A list. Every former member who can be asked back goes on a come-back list once for each time they leave.
+//    A share of the list, drawn by a fixed shuffle nobody can steer, stays on the offer the gym makes today: the
+//    comparison group. For everyone else Ignitris chooses the offer with the most value after its cost, inside the
+//    gym's limits. The list is stored whole, fingerprinted and entered in the ledger before anyone on it has been
+//    contacted, so the groups can't be redrawn once results are known.
+// 2. A hand-over. The list is saved as a file for the front desk or the gym's own email tool. What each person was
+//    finally given (after a manager's yes or no) is stored the same way, and the list's clock starts.
+// 3. A count. When a newer member list comes in, the people on each handed-over list are looked up in it. A list's
+//    result is settled by the first member list read 30 days or more after its hand-over: whoever was seen as a
+//    member again by then came back. Both groups are counted by the same list on the same day.
+//
+// The proof is the one the sample gym shows: net value per person in the Ignitris group against the comparison
+// group (see Stats.swift), from settled lists only.
+
+// MARK: Small tools
+
+/// A fixed shuffle: the same text gives the same number on every Mac and in every version.
+public enum Shuffle {
+    /// FNV-1a over the text's bytes, then the splitmix64 finish so nearby texts land far apart.
+    public static func hash(_ text: String) -> UInt64 {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for b in text.utf8 { h ^= UInt64(b); h = h &* 0x0000_0100_0000_01b3 }
+        h ^= h >> 30; h = h &* 0xbf58_476d_1ce4_e5b9
+        h ^= h >> 27; h = h &* 0x94d0_49bb_1331_11eb
+        h ^= h >> 31
+        return h
+    }
+
+    /// A number from 0 up to, not including, 1.
+    public static func unit(_ text: String) -> Double { Double(hash(text) >> 11) / 9_007_199_254_740_992 }
+}
+
+/// Calendar days as whole numbers, so two days can be told apart without a clock or a time zone.
+public enum DayNumber {
+    /// Days since 1970-01-01 for "YYYY-MM-DD" (or the day at the start of a longer time).
+    public static func of(_ text: String) -> Int? {
+        let p = text.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3, (1...12).contains(p[1]), (1...31).contains(p[2]) else { return nil }
+        let y = p[0] - (p[1] <= 2 ? 1 : 0), m = p[1], d = p[2]
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146_097 + doe - 719_468
+    }
+
+    public static func text(_ n: Int) -> String {
+        let z = n + 719_468
+        let era = (z >= 0 ? z : z - 146_096) / 146_097
+        let doe = z - era * 146_097
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        let mp = (5 * doy + 2) / 153
+        let d = doy - (153 * mp + 2) / 5 + 1
+        let m = mp < 10 ? mp + 3 : mp - 9
+        return String(format: "%04d-%02d-%02d", yoe + era * 400 + (m <= 2 ? 1 : 0), m, d)
+    }
+
+    /// Whole days from one day to a later one.
+    public static func between(_ a: String, _ b: String) -> Int? {
+        guard let x = of(a), let y = of(b) else { return nil }
+        return y - x
+    }
+}
+
+/// Telling one person from another across member lists. A row number means nothing in the next file, so a person
+/// is known by their member number, by their email with their name, or by their phone with their name.
+public enum Identity {
+    static func fold(_ s: String) -> String {
+        String(String.UnicodeScalarView(s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+            .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+    }
+
+    /// The last ten digits, so +1 (415) 555-0134 and 415.555.0134 are one number.
+    static func phone(_ s: String) -> String {
+        let digits = s.unicodeScalars.filter { ("0"..."9").contains($0) }
+        return String(String.UnicodeScalarView(digits.suffix(10)))
+    }
+
+    /// Every way this person can be recognised, surest first. Empty when the list gives no way at all.
+    public static func keys(_ m: ImportedMember) -> [String] {
+        let name = fold(m.name)
+        var out: [String] = []
+        if let n = m.number.map(fold), !n.isEmpty { out.append("#\(n)") }
+        let email = m.email.trimmed.lowercased()
+        if !email.isEmpty { out.append("e:\(email)|\(name)") }
+        let p = phone(m.phone)
+        if p.count >= 7 { out.append("p:\(p)|\(name)") }
+        return out
+    }
+}
+
+// MARK: What is stored
+
+public struct WinbackRules: Codable, Sendable, Hashable {
+    /// Gone at least this long. Sooner, and a member could cancel just to be offered a deal to return.
+    public var minDays = 30
+    /// Gone no longer than this.
+    public var maxDays = 365
+    /// Days after the hand-over before a list's result counts.
+    public var window = 30
+
+    public init() {}
+    public static let standard = WinbackRules()
+}
+
+/// One person on a come-back list, exactly as chosen when the list was made.
+public struct WinbackEntry: Codable, Sendable, Hashable, Identifiable {
+    /// "w2-17": list 2, person 17. Approvals and changes in the ledger name the person by it.
+    public var id: String
+    /// The ways to recognise them in a later member list.
+    public var keys: [String]
+    public var name: String
+    public var email: String
+    public var phone: String
+    public var club: String
+    public var plan: String
+    /// The day they left.
+    public var left: String
+    public var joined: String?
+    public var lastVisit: String?
+    /// Kept on today's offer, so the gain can be measured.
+    public var control: Bool
+    /// The chance of coming back under each offer, in %, as it stood when the list was made.
+    public var chances: [Double]
+    /// The offer with the most value after its cost.
+    public var best: Int
+    /// The offer chosen for them.
+    public var given: Int
+    /// Given to find out how well the offer works at this gym, rather than because it was expected to be best.
+    public var trying: Bool
+    public var signals: [Signal]
+}
+
+/// A come-back list as made. Stored whole as a read, never edited.
+public struct WinbackRound: Codable, Sendable, Identifiable {
+    public var format = "ignitris-winback-list-v1"
+    public var round: Int
+    /// Local time the list was made.
+    public var madeAt: String
+    /// The member list it was made from.
+    public var membersFile: String
+    public var membersSHA256: String
+    /// The offers and limits in force at that moment.
+    public var offers: [Rung]
+    public var today: Int
+    public var value: Double
+    public var approvalOver: Double
+    public var controlShare: Double
+    public var rules: WinbackRules
+    /// How each offer had done against what was first expected, when the list was made. All 1 before any results.
+    public var learned: [Double]
+    /// The price put on spending to keep the list inside the month's limit. 0 when the limit didn't bind.
+    public var lambda: Double
+    public var entries: [WinbackEntry]
+
+    public var id: Int { round }
+    public var madeDay: String { String(madeAt.prefix(10)) }
+    public var controls: Int { entries.reduce(0) { $0 + ($1.control ? 1 : 0) } }
+
+    /// Whether an offer is big enough to need a manager's yes. The comparison group never does: it gets what the
+    /// gym already gives today.
+    public func needsYes(_ e: WinbackEntry) -> Bool { !e.control && (offers[safe: e.given]?.cost ?? 0) > approvalOver }
+
+    /// The best offer under the approval limit: what goes out when a manager says no, or nobody decides.
+    public func fallback(_ e: WinbackEntry) -> Int {
+        var best = 0, bv = -Double.infinity
+        for (k, r) in offers.enumerated() where r.cost <= approvalOver && k < e.chances.count {
+            let v = e.chances[k] / 100 * (value - r.cost)
+            if v > bv + 1e-9 { bv = v; best = k }
+        }
+        return best
+    }
+}
+
+/// A list handed over: what each person was finally given. Stored whole as a read.
+public struct WinbackSent: Codable, Sendable {
+    public var format = "ignitris-winback-sent-v1"
+    public var round: Int
+    public var sentAt: String
+    /// The file it was saved as.
+    public var file: String
+    /// Person → the offer that went out.
+    public var given: [String: Int]
+    /// The manager's answers that had been given by then: true for yes. Anyone who needed a yes and isn't here
+    /// was not decided in time and got the best offer under the limit.
+    public var decided: [String: Bool]
+
+    public var sentDay: String { String(sentAt.prefix(10)) }
+
+    public init(round: Int, sentAt: String, file: String, given: [String: Int], decided: [String: Bool]) {
+        self.round = round; self.sentAt = sentAt; self.file = file; self.given = given; self.decided = decided
+    }
+}
+
+/// A list looked up in a newer member list. Stored whole as a read.
+public struct WinbackCount: Codable, Sendable {
+    public var format = "ignitris-winback-count-v1"
+    public var round: Int
+    /// When the member list was read.
+    public var countedAt: String
+    public var membersFile: String
+    public var membersSHA256: String
+    /// Everyone on the list seen as a member again, in this member list or an earlier one.
+    public var back: [String]
+    /// True when this member list was read a full window after the hand-over: it settles the list's result.
+    public var final: Bool
+
+    public var countedDay: String { String(countedAt.prefix(10)) }
+
+    public init(round: Int, countedAt: String, membersFile: String, membersSHA256: String, back: [String], final: Bool) {
+        self.round = round; self.countedAt = countedAt; self.membersFile = membersFile; self.membersSHA256 = membersSHA256
+        self.back = back; self.final = final
+    }
+}
+
+/// Everything stored about a gym's come-back lists.
+public struct WinbackBook: Sendable {
+    public var rounds: [WinbackRound] = []
+    public var sent: [Int: WinbackSent] = [:]
+    /// The newest count of each list. A count holds everyone seen back so far, so the newest is the whole story.
+    public var counts: [Int: WinbackCount] = [:]
+    /// The highest list number ever given out, counting lists set aside before they were handed over (which are
+    /// not in `rounds`). A number is never used twice, so a decision in the ledger always means one person.
+    public var numbered = 0
+
+    public init() {}
+
+    /// The book with one more list in it.
+    public func with(_ r: WinbackRound) -> WinbackBook {
+        var b = self
+        b.rounds.append(r)
+        b.numbered = max(b.numbered, r.round)
+        return b
+    }
+
+    public enum Stage: Sendable { case made, sent, settled }
+
+    public func stage(_ r: WinbackRound) -> Stage {
+        guard sent[r.round] != nil else { return .made }
+        return counts[r.round]?.final == true ? .settled : .sent
+    }
+
+    /// The list made but not yet handed over, if there is one. There is never more than one.
+    public var waiting: WinbackRound? { rounds.last { sent[$0.round] == nil } }
+
+    public func back(_ r: WinbackRound) -> Set<String> { Set(counts[r.round]?.back ?? []) }
+
+    /// What a person on a list was finally given: as handed over, or as chosen while the list still waits.
+    public func given(_ e: WinbackEntry, in r: WinbackRound) -> Int { sent[r.round]?.given[e.id] ?? e.given }
+
+    /// The day a handed-over list's result can first be settled.
+    public func settlesOn(_ r: WinbackRound) -> String? {
+        guard let s = sent[r.round], let d = DayNumber.of(s.sentDay) else { return nil }
+        return DayNumber.text(d + r.rules.window)
+    }
+}
+
+// MARK: Who can go on a list
+
+/// Who the newest member list lets Ignitris ask back, and who it leaves out and why.
+public struct WinbackPool: Sendable {
+    /// One former member who can go on the next list.
+    public struct Candidate: Sendable {
+        public let member: ImportedMember
+        public let keys: [String]
+        public let left: String
+        public let daysGone: Int
+    }
+
+    public var candidates: [Candidate] = []
+    /// Everyone the list marks as having left.
+    public var former = 0
+    public var noDate = 0
+    public var tooSoon = 0
+    public var tooLong = 0
+    public var noContact = 0
+    /// Already on an earlier list for this leaving.
+    public var listed = 0
+
+    public init() {}
+
+    /// The same, in plain words: only the reasons that apply.
+    public func leftOut(rules: WinbackRules = .standard) -> [(count: Int, why: String)] {
+        [(listed, "already on an earlier list"),
+         (tooSoon, "left less than \(rules.minDays) days ago"),
+         (tooLong, "left over a year ago"),
+         (noDate, "no leaving date in the file"),
+         (noContact, "no email or phone")].filter { $0.0 > 0 }
+    }
+}
+
+// MARK: How likely someone is to come back
+
+/// The chance a former member rejoins under each offer.
+///
+/// With no results of its own yet, a gym starts from what come-back emails usually bring: about 3 or 4 in 100 with
+/// no offer, more for people who left lately, stayed long or were still coming in, and more again the bigger the
+/// offer. Once lists settle, each offer is scaled by how it actually did here against that starting point, held
+/// close to 1 until there are enough results to trust.
+public struct WinbackModel: Sendable {
+    public static let baseChance = 0.035
+    /// A come-back result is worth trusting once about this many people have returned on an offer.
+    static let trust = 4.0
+    /// How much an offer lifts the odds, for an offer worth one month's dues.
+    static let liftPerMonth = 0.5
+
+    public let costs: [Double]
+    public let dues: Double
+    public let learned: [Double]
+
+    public init(costs: [Double], dues: Double, learned: [Double]? = nil) {
+        self.costs = costs
+        self.dues = dues
+        self.learned = learned.flatMap { $0.count == costs.count ? $0 : nil } ?? Array(repeating: 1, count: costs.count)
+    }
+
+    public struct Reading: Sendable {
+        /// The chance under each offer, 0 to 1.
+        public let chances: [Double]
+        /// What moved the chance with no offer, and by how many points.
+        public let signals: [Signal]
+    }
+
+    static func sigmoid(_ z: Double) -> Double { 1 / (1 + exp(-z)) }
+
+    /// - Parameters:
+    ///   - daysGone: days since they left.
+    ///   - tenure: days they were a member, when the join date is known.
+    ///   - idle: days between their last visit and leaving, when the last visit is known.
+    public func read(daysGone: Int, tenure: Int?, idle: Int?, learning: Bool = true) -> Reading {
+        var z = log(Self.baseChance / (1 - Self.baseChance))
+        var p = Self.baseChance
+        var signals: [Signal] = []
+        func move(_ dz: Double, _ text: String) {
+            z += dz
+            let q = Self.sigmoid(z)
+            signals.append(Signal(text: text, points: (q - p) * 100))
+            p = q
+        }
+        if daysGone <= 90 { move(0.45, "Left \(Self.ago(daysGone))") }
+        else if daysGone > 180 { move(-0.45, "Left \(Self.ago(daysGone))") }
+        if let t = tenure {
+            if t >= 365 { move(0.35, "Was a member for \(Self.span(t))") }
+            else if t < 90 { move(-0.35, "Was a member for only \(Self.span(t))") }
+        }
+        if let i = idle {
+            if i <= 30 { move(0.35, "Was still coming in when they left") }
+            else if i > 90 { move(-0.3, "Had stopped coming in \(Self.span(i)) before they left") }
+        }
+        let chances = costs.indices.map { k -> Double in
+            let lift = dues > 0 ? Self.liftPerMonth * (costs[k] / dues).squareRoot() : Self.liftPerMonth * Double(k).squareRoot()
+            let prior = Self.sigmoid(z + lift)
+            return min(0.9, max(0, prior * (learning ? learned[k] : 1)))
+        }
+        return Reading(chances: chances, signals: signals)
+    }
+
+    /// The offer with the most value after its cost. `lambda` is a price on spending, used to keep a list inside a
+    /// month's limit. Ties go to the cheaper offer.
+    public static func best(_ chances: [Double], costs: [Double], value: Double, lambda: Double = 0) -> Int {
+        var best = 0, bv = -Double.infinity
+        for k in costs.indices where k < chances.count {
+            let v = chances[k] * (value - costs[k]) - lambda * chances[k] * costs[k]
+            if v > bv + 1e-9 { bv = v; best = k }
+        }
+        return best
+    }
+
+    /// "45 days ago", "5 months ago", "a year ago".
+    static func ago(_ days: Int) -> String { "\(span(days)) ago" }
+
+    static func span(_ days: Int) -> String {
+        if days < 14 { return Format.plural(max(days, 0), "day", "days") }
+        if days < 60 { return Format.plural(days / 7, "week", "weeks") }
+        if days < 345 { return Format.plural(Int((Double(days) / 30.4).rounded()), "month", "months") }
+        let years = Int((Double(days) / 365).rounded())
+        return years <= 1 ? "a year" : "\(years) years"
+    }
+}
+
+// MARK: Making a list, and counting it
+
+public enum Winback {
+    public static let programID = "winback"
+    /// What each kind of stored read is filed under.
+    public static let listSource = "winback.list", sentSource = "winback.sent", countSource = "winback.count"
+    /// The share of the Ignitris group that gets an offer picked by the shuffle, so every offer is tried here.
+    public static let tryingShare = 0.3
+    /// Once every offer has this many settled results, less trying is needed.
+    public static let enoughTries = 200
+    public static let tryingShareLater = 0.1
+
+    static func isMember(_ s: MemberStatus) -> Bool { s == .active || s == .frozen }
+
+    /// Former members the newest list lets Ignitris ask back.
+    public static func pool(_ read: MemberRead, today: String, book: WinbackBook = WinbackBook(), rules: WinbackRules = .standard) -> WinbackPool {
+        var pool = WinbackPool()
+        guard let now = DayNumber.of(today) else { return pool }
+        // The latest day each known person went on a list.
+        var listedOn: [String: Int] = [:]
+        for r in book.rounds {
+            guard let d = DayNumber.of(r.madeDay) else { continue }
+            for e in r.entries { for k in e.keys { listedOn[k] = max(listedOn[k] ?? d, d) } }
+        }
+        for m in read.members where m.status == .ended {
+            pool.former += 1
+            guard let leftText = m.ended, let left = DayNumber.of(leftText), left <= now else { pool.noDate += 1; continue }
+            let keys = Identity.keys(m)
+            // A list made on or after the day they left was about this leaving.
+            if keys.contains(where: { (listedOn[$0] ?? Int.min) >= left }) { pool.listed += 1; continue }
+            let gone = now - left
+            if gone < rules.minDays { pool.tooSoon += 1; continue }
+            if gone > rules.maxDays { pool.tooLong += 1; continue }
+            // Someone to write to or call, and a way to know them again in the next list.
+            guard !keys.isEmpty, !(m.email.trimmed.isEmpty && Identity.phone(m.phone).count < 7) else { pool.noContact += 1; continue }
+            pool.candidates.append(.init(member: m, keys: keys, left: leftText, daysGone: gone))
+        }
+        return pool
+    }
+
+    private static func facts(left: String, joined: String?, lastVisit: String?) -> (tenure: Int?, idle: Int?) {
+        (joined.flatMap { DayNumber.between($0, left) }.flatMap { $0 >= 0 ? $0 : nil },
+         lastVisit.flatMap { DayNumber.between($0, left) }.map { max(0, $0) })
+    }
+
+    /// How each offer has done at this gym against the starting point, from settled lists, and how many settled
+    /// results each offer has. Both groups count: the comparison group teaches about today's offer.
+    public static func learning(_ book: WinbackBook, costs: [Double], dues: Double) -> (learned: [Double], tries: [Int]) {
+        let model = WinbackModel(costs: costs, dues: dues)
+        var expected = Array(repeating: 0.0, count: costs.count), came = expected
+        var tries = Array(repeating: 0, count: costs.count)
+        for r in book.rounds where book.stage(r) == .settled && r.offers.map(\.cost) == costs {
+            let back = book.back(r)
+            guard let made = DayNumber.of(r.madeDay) else { continue }
+            for e in r.entries {
+                let k = book.given(e, in: r)
+                guard costs.indices.contains(k), let left = DayNumber.of(e.left) else { continue }
+                let f = facts(left: e.left, joined: e.joined, lastVisit: e.lastVisit)
+                expected[k] += model.read(daysGone: made - left, tenure: f.tenure, idle: f.idle, learning: false).chances[k]
+                tries[k] += 1
+                if back.contains(e.id) { came[k] += 1 }
+            }
+        }
+        let w = WinbackModel.trust
+        return (costs.indices.map { min(4, max(0.25, (w + came[$0]) / (w + expected[$0]))) }, tries)
+    }
+
+    /// Makes the next list from the newest member list.
+    ///
+    /// - Parameters:
+    ///   - seed: fixed for the gym (its workspace's id), so the shuffle is the gym's own and can be redone by anyone.
+    ///   - budgetLeft: what is left of the month's offer limit; nil for no limit.
+    public static func make(from read: MemberRead, sha256: String, program: Program, approvalOver: Double, dues: Double,
+                            budgetLeft: Double? = nil, seed: String, now: Date, book: WinbackBook = WinbackBook(),
+                            rules: WinbackRules = .standard, calendar: Calendar = WallClock.localCalendar) -> WinbackRound {
+        let today = DateText.iso(now, calendar: calendar)
+        let number = max(book.rounds.map(\.round).max() ?? 0, book.numbered) + 1
+        // A program always has the offer of nothing; one with no offers at all is read as that alone.
+        var program = program
+        if program.rungs.isEmpty { program.rungs = [Rung(label: "No offer", cost: 0, note: "")] }
+        program.current = min(max(program.current, 0), program.rungs.count - 1)
+        let costs = program.rungs.map(\.cost)
+        let learnt = learning(book, costs: costs, dues: dues)
+        let model = WinbackModel(costs: costs, dues: dues, learned: learnt.learned)
+        let pool = Self.pool(read, today: today, book: book, rules: rules)
+
+        // The comparison group: the list in the shuffle's order, and its first share.
+        func mark(_ c: WinbackPool.Candidate, _ what: String) -> String { "\(seed)|\(what)|\(c.keys.first ?? c.member.name)|\(c.left)" }
+        let order = pool.candidates.sorted {
+            let a = Shuffle.hash(mark($0, "group")), b = Shuffle.hash(mark($1, "group"))
+            return a != b ? a < b : $0.member.id < $1.member.id
+        }
+        let n = order.count
+        let controls = n >= 2 ? min(n - 1, max(1, Int((program.controlShare * Double(n)).rounded()))) : 0
+        let trying = learnt.tries.contains { $0 < enoughTries } ? tryingShare : tryingShareLater
+
+        struct Draft { let c: WinbackPool.Candidate; let control: Bool; let reading: WinbackModel.Reading; var trying = false; var given = 0 }
+        var drafts: [Draft] = order.enumerated().map { i, c in
+            let f = facts(left: c.left, joined: c.member.joined, lastVisit: c.member.lastVisit)
+            return Draft(c: c, control: i < controls, reading: model.read(daysGone: c.daysGone, tenure: f.tenure, idle: f.idle))
+        }
+        func choose(_ lambda: Double, tryOffers: Bool) -> Double {
+            var spend = 0.0
+            for i in drafts.indices {
+                let d = drafts[i]
+                if d.control { drafts[i].given = min(program.current, costs.count - 1); drafts[i].trying = false; continue }
+                let best = WinbackModel.best(d.reading.chances, costs: costs, value: program.value, lambda: lambda)
+                if tryOffers, costs.count > 1, Shuffle.unit(mark(d.c, "try")) < trying {
+                    let k = min(costs.count - 1, Int(Shuffle.unit(mark(d.c, "which")) * Double(costs.count)))
+                    drafts[i].given = k
+                    drafts[i].trying = k != best
+                } else {
+                    drafts[i].given = best
+                    drafts[i].trying = false
+                }
+                spend += d.reading.chances[drafts[i].given] * costs[drafts[i].given]
+            }
+            return spend
+        }
+        // An offer costs the gym only when the person comes back, so a list's spend is what it is expected to cost.
+        var lambda = 0.0
+        let spend = choose(0, tryOffers: true)
+        if let limit = budgetLeft, spend > limit {
+            // Over the month's limit: no more trying, and a price on spending, raised until the list fits.
+            var lo = 0.0, hi = 1.0
+            while choose(hi, tryOffers: false) > limit, hi < 1e6 { hi *= 2 }
+            for _ in 0..<40 {
+                let mid = (lo + hi) / 2
+                if choose(mid, tryOffers: false) > limit { lo = mid } else { hi = mid }
+            }
+            lambda = hi
+            _ = choose(hi, tryOffers: false)
+        }
+
+        // Stored in name order, so the list reads the same on screen, in the file and in the ledger's copy.
+        let sorted = drafts.sorted {
+            let a = $0.c.member.name.localizedCaseInsensitiveCompare($1.c.member.name)
+            return a != .orderedSame ? a == .orderedAscending : $0.c.member.id < $1.c.member.id
+        }
+        let entries = sorted.enumerated().map { i, d -> WinbackEntry in
+            let m = d.c.member
+            return WinbackEntry(id: "w\(number)-\(i + 1)", keys: d.c.keys, name: m.name, email: m.email.trimmed, phone: m.phone.trimmed,
+                                club: m.club, plan: m.plan, left: d.c.left, joined: m.joined, lastVisit: m.lastVisit, control: d.control,
+                                chances: d.reading.chances.map { ($0 * 1000).rounded() / 10 },
+                                best: WinbackModel.best(d.reading.chances, costs: costs, value: program.value),
+                                given: d.given, trying: d.trying, signals: d.reading.signals)
+        }
+        return WinbackRound(round: number, madeAt: DateText.isoTime(now, calendar: calendar), membersFile: read.file, membersSHA256: sha256,
+                            offers: program.rungs, today: min(program.current, costs.count - 1), value: program.value,
+                            approvalOver: approvalOver, controlShare: program.controlShare, rules: rules, learned: learnt.learned,
+                            lambda: lambda, entries: entries)
+    }
+
+    /// Looks a handed-over list up in a newer member list. Nil when the member list says nothing new about it: it
+    /// was read before the hand-over or on the same day, or the list's result is already settled.
+    public static func count(_ r: WinbackRound, book: WinbackBook, in read: MemberRead, sha256: String) -> WinbackCount? {
+        guard let sent = book.sent[r.round], book.stage(r) == .sent,
+              let from = DayNumber.of(sent.sentDay), let at = DayNumber.of(read.readAt), at > from else { return nil }
+        // Every way a current member of the new list can be recognised.
+        var members = Set<String>()
+        for m in read.members where isMember(m.status) { members.formUnion(Identity.keys(m)) }
+        var back = book.back(r)
+        for e in r.entries where e.keys.contains(where: members.contains) { back.insert(e.id) }
+        // In list order, so the stored copy is the same however the set happened to be walked.
+        let ordered = r.entries.map(\.id).filter(back.contains)
+        return WinbackCount(round: r.round, countedAt: read.readAt, membersFile: read.file, membersSHA256: sha256,
+                            back: ordered, final: at - from >= r.rules.window)
+    }
+
+    /// A list's totals for the proof: people, returns, and the cost of the offers the returning people used, each
+    /// for the Ignitris group (index 0) and the comparison group (index 1).
+    public static func totals(_ r: WinbackRound, book: WinbackBook, club: String? = nil) -> DayTotals {
+        let back = book.back(r)
+        var n = [0.0, 0.0], s = n, c = n, c2 = n
+        for e in r.entries where club == nil || e.club == club {
+            let g = e.control ? 1 : 0
+            n[g] += 1
+            guard back.contains(e.id) else { continue }
+            let cost = r.offers[safe: book.given(e, in: r)]?.cost ?? 0
+            s[g] += 1; c[g] += cost; c2[g] += cost * cost
+        }
+        return DayTotals(d: book.sent[r.round]?.sentDay ?? r.madeDay, n: n, s: s, c: c, c2: c2, mature: book.stage(r) == .settled)
+    }
+
+    /// The comparison over every settled list, made safe for small groups (see `Estimate.cautious`).
+    public static func estimate(_ book: WinbackBook, value: Double) -> Estimate? { proof(book, value: value)?.estimate }
+
+    /// The proof over every settled list: the comparison, and whether there are enough results yet to call it.
+    public static func proof(_ book: WinbackBook, value: Double) -> WinbackProof? {
+        var n = [0.0, 0.0], s = n, c = n, c2 = n
+        for r in book.rounds where book.stage(r) == .settled {
+            let t = totals(r, book: book)
+            for g in 0..<2 { n[g] += t.n[g]; s[g] += t.s[g]; c[g] += t.c[g]; c2[g] += t.c2[g] }
+        }
+        guard let e = Estimate.cautious(n: n, s: s, c: c, c2: c2, value: value) else { return nil }
+        // The range is only to be trusted once each group would have seen a handful come back at the rate both
+        // groups share. Before that a group with nobody back looks certain when it is only small.
+        let rate = (s[0] + s[1]) / (n[0] + n[1])
+        return WinbackProof(estimate: e, enough: min(n[0], n[1]) * rate >= WinbackProof.fewest)
+    }
+
+    /// What a list is expected to cost the gym: each offer's cost times the chance its person comes back.
+    public static func expectedSpend(_ r: WinbackRound, book: WinbackBook) -> Double {
+        r.entries.reduce(0) { sum, e in
+            let k = book.given(e, in: r)
+            return sum + (e.chances[safe: k] ?? 0) / 100 * (r.offers[safe: k]?.cost ?? 0)
+        }
+    }
+
+    /// Expected spend of the lists handed over in the same calendar month as `today`.
+    public static func spentThisMonth(_ book: WinbackBook, today: String) -> Double {
+        book.rounds.reduce(0) { sum, r in
+            guard let s = book.sent[r.round], s.sentDay.prefix(7) == today.prefix(7) else { return sum }
+            return sum + expectedSpend(r, book: book)
+        }
+    }
+
+    // MARK: The file for the front desk
+
+    /// The list as a file a front desk, or the gym's own email tool, can use: one row per person with the offer to
+    /// make them. People on no offer are there too, last, for a gym that writes to everyone. Nothing in the file
+    /// says who is in the comparison group: everyone is treated by what their row says.
+    public static func handover(_ r: WinbackRound, given: [String: Int]) -> String {
+        func cell(_ raw: String) -> String {
+            // A cell that starts like a formula would run in a spreadsheet: a leading apostrophe makes it plain text.
+            var s = raw
+            if let f = s.first, "=+-@\t\r".contains(f) { s = "'" + s }
+            return s.contains(where: { ",\"\n\r".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
+        }
+        let rows = r.entries.map { e -> (cost: Double, name: String, line: String) in
+            let k = given[e.id] ?? e.given
+            let offer = r.offers[safe: k] ?? Rung(label: "No offer", cost: 0, note: "")
+            let line = [e.name, e.email, e.phone, e.club, e.left, offer.label, offer.cost > 0 ? Format.price(offer.cost) : ""].map(cell).joined(separator: ",")
+            return (offer.cost, e.name, line)
+        }
+        .sorted { $0.cost != $1.cost ? $0.cost > $1.cost : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return (["Name,Email,Phone,Location,Left on,Offer,Offer worth"] + rows.map(\.line)).joined(separator: "\r\n") + "\r\n"
+    }
+
+    public static func fileName(_ r: WinbackRound, day: String) -> String { "Come-back list \(r.round) (\(day)).csv" }
+}
+
+// MARK: The proof, for small groups
+
+/// A gym's come-back result so far, and whether it can be called yet.
+public struct WinbackProof: Sendable {
+    /// Each group needs to have been likely to see at least this many people come back.
+    public static let fewest = 5.0
+
+    public let estimate: Estimate
+    /// False while the groups are too small for the range to mean anything.
+    public let enough: Bool
+
+    /// Proven: enough results, and the whole range above zero.
+    public var proven: Bool { enough && estimate.lo > 0 }
+    /// The extra money proven so far: the low end of the range, for everyone Ignitris chose an offer for.
+    public var gain: Double { proven ? estimate.lo * estimate.nt : 0 }
+    /// Ignitris's fee so far. Nothing unless a gain is proven.
+    public func fee(share: Double) -> Double { share * gain }
+}
+
+public extension Estimate {
+    /// The comparison of `compare`, made safe for the small groups a single gym has.
+    ///
+    /// `compare` takes each group's spread from that group alone, which is right for thousands of people and wrong
+    /// for a few: a comparison group of 11 in which nobody came back has no spread at all, and anything would look
+    /// proven against it. Here a group's own spread is trusted only once it was likely to see plenty of people come
+    /// back; until then the spread both groups share stands in for it, in full for a group likely to see five or
+    /// fewer. The range is also a little wider the fewer people there are (Student's t in place of 1.96).
+    static func cautious(n: [Double], s: [Double], c: [Double], c2: [Double], value V: Double) -> Estimate? {
+        guard let e = compare(n: n, s: s, c: c, c2: c2, value: V) else { return nil }
+        let N = n[0] + n[1], S = s[0] + s[1], C = c[0] + c[1], C2 = c2[0] + c2[1]
+        let mean = (S * V - C) / N
+        let shared = max(0, (V * V * S - 2 * V * C + C2) / N - mean * mean)
+        let rate = S / N
+        func spread(_ g: GroupStats) -> Double {
+            let likely = g.n * rate
+            return max(g.variance, shared * (likely > 0 ? min(1, WinbackProof.fewest / likely) : 1))
+        }
+        let se = (spread(e.ignitris) / n[0] + spread(e.control) / n[1]).squareRoot()
+        let df = max(1, N - 2)
+        let t = 1.96 + 2.372 / df + 2.82 / (df * df)
+        let z = se > 0 ? e.diff / se : 0
+        return Estimate(ignitris: e.ignitris, control: e.control, diff: e.diff, se: se, lo: e.diff - t * se, hi: e.diff + t * se,
+                        z: z, p: 2 * (1 - Stats.normCdf(abs(z))))
+    }
+}
+
+// MARK: A gym's own data, as the screens read it
+
+public extension GymSetup {
+    /// The program a gym's answers describe, whether or not it was switched on at setup.
+    func program(_ id: String) -> Program? {
+        guard let p = programs.first(where: { $0.id == id }) else { return nil }
+        return program(p)
+    }
+}
+
+public extension Snapshot {
+    /// A gym's snapshot with what its member lists and come-back lists have added since setup: the people on each
+    /// list, what each was given, who came back, and the totals the proof is worked from. The snapshot stored at
+    /// setup never changes; this is always built afresh from it and from the stored reads.
+    ///
+    /// - Parameters:
+    ///   - turnedOn: programs switched on after setup.
+    ///   - pool: who can go on the next list, for the program's size and its starting chances.
+    func withWinbacks(_ book: WinbackBook, pool: WinbackPool?, turnedOn: Set<String> = [], now: Date,
+                      calendar: Calendar = WallClock.localCalendar) -> Snapshot {
+        var out = self
+        out.meta.asOf = DateText.isoTime(now, calendar: calendar)
+        for id in GymSetup.programIDs where turnedOn.contains(id) && !out.programs.contains(where: { $0.id == id }) {
+            if let p = setup?.program(id) { out.programs.append(p) }
+        }
+        guard let i = out.programs.firstIndex(where: { $0.id == Winback.programID }) else { return out }
+        var prog = out.programs[i]
+        let costs = prog.rungs.map(\.cost)
+
+        if let pool {
+            let learnt = Winback.learning(book, costs: costs, dues: meta.dues)
+            let model = WinbackModel(costs: costs, dues: meta.dues, learned: learnt.learned)
+            prog.volume = Double(pool.candidates.count)
+            prog.population = pool.candidates.map { c in
+                let tenure = c.member.joined.flatMap { DayNumber.between($0, c.left) }.flatMap { $0 >= 0 ? $0 : nil }
+                let idle = c.member.lastVisit.flatMap { DayNumber.between($0, c.left) }.map { max(0, $0) }
+                return model.read(daysGone: c.daysGone, tenure: tenure, idle: idle).chances.map { ($0 * 1000).rounded() }
+            }
+        }
+
+        let handed = book.rounds.filter { book.sent[$0.round] != nil }
+        if let first = handed.first.flatMap({ book.sent[$0.round] }) {
+            prog.status = "running"
+            prog.start = first.sentAt
+        }
+        prog.daily = handed.map { Winback.totals($0, book: book) }
+        let settled = book.rounds.filter { book.stage($0) == .settled }
+        if !settled.isEmpty {
+            var clubs = Set<String>()
+            for r in settled { for e in r.entries { clubs.insert(e.club) } }
+            prog.byClub = clubs.map { club -> ClubTotals in
+                var n = [0.0, 0.0], s = n, c = n, c2 = n
+                for r in settled {
+                    let t = Winback.totals(r, book: book, club: club)
+                    for g in 0..<2 { n[g] += t.n[g]; s[g] += t.s[g]; c[g] += t.c[g]; c2[g] += t.c2[g] }
+                }
+                return ClubTotals(club: club.isEmpty ? "No location" : club, n: n, s: s, c: c, c2: c2)
+            }
+            .sorted { $0.club < $1.club }
+            var ig = Array(repeating: [0.0, 0.0], count: costs.count), ct = ig
+            for r in settled where r.offers.count == costs.count {
+                let back = book.back(r)
+                for e in r.entries {
+                    let k = book.given(e, in: r)
+                    guard costs.indices.contains(k) else { continue }
+                    if e.control { ct[k][0] += 1; if back.contains(e.id) { ct[k][1] += 1 } }
+                    else { ig[k][0] += 1; if back.contains(e.id) { ig[k][1] += 1 } }
+                }
+            }
+            prog.rungStats = RungStats(ignitris: ig, control: ct)
+        }
+        out.programs[i] = prog
+
+        for r in book.rounds {
+            let sent = book.sent[r.round]
+            let count = book.counts[r.round]
+            let back = book.back(r)
+            let settled = count?.final == true
+            let deadline = sent.flatMap { DayNumber.of($0.sentDay) }.map { DayNumber.text($0 + r.rules.window) } ?? r.madeDay
+            for e in r.entries {
+                let given = book.given(e, in: r)
+                let offer = r.offers[safe: given]?.label ?? "No offer"
+                let needsYes = r.needsYes(e)
+                var approval: Approval?
+                if needsYes {
+                    if let s = sent { approval = Approval(status: s.decided[e.id] == true ? "approved" : "declined", by: nil, t: s.sentAt) }
+                    else { approval = Approval(status: "pending", by: nil, t: nil) }
+                }
+                var timeline = [TimelineEntry(t: e.left, source: "Member list", text: "Left" + (e.club.isEmpty ? "." : " \(e.club)."))]
+                timeline.append(TimelineEntry(t: r.madeAt, source: "Ignitris", text: e.control
+                    ? "Put on come-back list \(r.round), in the group kept on today’s offer so the gain can be measured."
+                    : e.trying ? "Put on come-back list \(r.round). Trying \(r.offers[safe: e.given]?.label.lowerFirst ?? "an offer") to learn how well it works here."
+                               : "Put on come-back list \(r.round). Chose \(r.offers[safe: e.given]?.label.lowerFirst ?? "no offer")."))
+                if let s = sent {
+                    let late = needsYes && s.decided[e.id] == nil
+                    timeline.append(TimelineEntry(t: s.sentAt, source: "Front desk", text: "List handed over with \(offer.lowerFirst)."
+                        + (late ? " Nobody had said yes to the bigger offer, so the best one under the limit went out." : "")))
+                }
+                var outcome = "open", outcomeT: String?
+                if back.contains(e.id) {
+                    outcome = "joined"; outcomeT = count?.countedAt
+                    timeline.append(TimelineEntry(t: count?.countedAt ?? r.madeAt, source: "Member list", text: "A member again."))
+                } else if settled {
+                    outcome = "lost"; outcomeT = count?.countedAt
+                    timeline.append(TimelineEntry(t: count?.countedAt ?? r.madeAt, source: "Member list", text: "Not back when the list’s result was counted."))
+                }
+                let lift = (e.chances.max() ?? 0) - (e.chances.first ?? 0)
+                out.people.append(Person(id: e.id, name: e.name, contact: [e.email, e.phone].filter { !$0.isEmpty }.joined(separator: " · "),
+                                         club: e.club.isEmpty ? "No location" : e.club, program: Winback.programID,
+                                         group: e.control ? "control" : "ignitris", entered: r.madeAt, decided: r.madeAt,
+                                         channel: e.email.isEmpty ? "call" : "email", p0: e.chances.first ?? 0, chances: e.chances,
+                                         best: e.best, given: given, approval: approval, outcome: outcome, deadline: deadline,
+                                         source: "Member list", signals: e.signals,
+                                         sens: Sensitivity(level: lift >= 6 ? "high" : lift >= 3 ? "medium" : "low", why: []),
+                                         outcomeT: outcomeT, timeline: timeline, last: outcomeT ?? sent?.sentAt ?? r.madeAt))
+                out.actions.append(Action(id: "a-\(e.id)", t: sent?.sentAt ?? r.madeAt, person: e.id, program: Winback.programID, given: given,
+                                          dest: e.email.isEmpty ? "call" : "email",
+                                          status: sent != nil ? "delivered" : needsYes ? "approval" : "scheduled"))
+            }
+        }
+        return out
+    }
+}

@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 import IgnitrisCore
 import IgnitrisStore
 
-// A gym that has just set up. Until its data reaches Ignitris every morning there are no offers or results
-// to show, so it gets three honest screens: what's done and what's next, its members, and its setup.
+// A gym's own screens: what's done and what's next, its win-backs (see WinbackViews.swift), its members, and its
+// setup. Until its data reaches Ignitris every morning it works from member lists the gym imports.
 //
 // Each screen has one picture drawn from the gym's own answers and members: the next steps as a stack of slabs,
 // the path a member list takes into Ignitris, the locations as slabs as tall as their members, the offers as
@@ -25,6 +25,7 @@ struct LiveMainView: View {
         } detail: {
             switch model.liveScreen {
             case .start: LiveStartView(ws: ws)
+            case .winbacks: LiveWinbacksView(ws: ws)
             case .members: LiveMembersView(ws: ws)
             case .setup: LiveSetupView(ws: ws)
             }
@@ -122,37 +123,63 @@ private struct LaunchStep: Identifiable {
         ]
         if let r = model.members {
             out.append(LaunchStep(id: 2, state: .done, glyph: "person.2.fill", title: "Your members are in",
-                                  detail: "\(Format.plural(r.members.count, "member", "members")) from \(r.file), brought in \(model.membersStoredAt.map { Format.when($0, now: .now) } ?? "today").",
+                                  detail: "\(r.countWords.upperFirst) from \(r.file), brought in \(model.membersStoredAt.map { Format.when($0, now: .now) } ?? "today").",
                                   action: .init(title: "Import a Newer List…") { model.choosingNewerFile = true }))
         } else {
             out.append(LaunchStep(id: 2, state: .next, glyph: "person.2.fill", title: "Bring in your member list",
                                   detail: "Export it from \(system) as a CSV file, then choose it here or drop it on the Ignitris icon in the Dock. You’ll see your members by \(model.vertical.site), and who has gone quiet.",
                                   action: .init(title: "Choose File…", primary: true) { model.choosingNewerFile = true }))
         }
-        // Once the list is in, the connection is what comes next. It is the Ignitris team's to switch on.
-        out.append(LaunchStep(id: 3, state: model.members == nil ? .later : .next, glyph: "link", title: "Connect \(system) directly",
-                              detail: m.system == MemberSystem.mindbody.name
-                                ? "Site ID \(m.siteID ?? "not added yet"). The Ignitris team switches this on with you: you approve it once inside Mindbody, then new data reaches Ignitris every morning."
-                                : "The Ignitris team connects \(system) with you. Until then, import a newer member list whenever you want fresh numbers."))
-        out.append(LaunchStep(id: 4, state: .later, glyph: "gift.fill", title: "First offers",
-                              detail: "Once data arrives every morning, Ignitris starts choosing offers for \(audience(ws)), within your limits. It keeps \(control)% on today’s offer so every gain is proven."))
+        // Once the list is in, the first come-back list is what comes next: it needs nothing but the list.
+        let open = Action(title: "Open Win-backs") { model.liveScreen = .winbacks }
+        let book = model.book
+        let out1 = book.rounds.first { book.sent[$0.round] != nil }
+        if let r = out1, let sent = book.sent[r.round] {
+            let n = r.entries.count
+            let result: String
+            if book.stage(r) == .settled {
+                result = "\(book.back(r).count) of them came back."
+            } else {
+                result = "Import a newer member list on or after \(WinbackWords.day(book.settlesOn(r) ?? "")) to see who came back."
+            }
+            out.append(LaunchStep(id: 3, state: .done, glyph: "gift.fill", title: "Your first list is out",
+                                  detail: "List \(r.round) went to your front desk on \(WinbackWords.day(sent.sentDay)), with an offer for each of \(Format.plural(n, "former member", "former members")). \(result)",
+                                  action: open))
+        } else if model.members == nil {
+            out.append(LaunchStep(id: 3, state: .later, glyph: "gift.fill", title: "Ask former members back",
+                                  detail: "Once your member list is in, Ignitris picks the people who left between 30 days and a year ago and chooses an offer for each one, within your limits. It keeps \(control)% on today’s offer so every gain is proven."))
+        } else {
+            let can = model.winbackPool?.candidates.count ?? 0
+            out.append(LaunchStep(id: 3, state: .next, glyph: "gift.fill", title: "Ask former members back",
+                                  detail: (can > 0 ? "\(Format.plural(can, "former member", "former members")) in your list can be asked back."
+                                                   : "Your list has no former members who can be asked back yet.")
+                                    + " Ignitris chooses an offer for each one, within your limits, and keeps \(control)% on today’s offer so every gain is proven. You hand the list to your front desk.",
+                                  action: open))
+        }
+        // The connection is the Ignitris team's to switch on.
+        let also = audience(ws)
+        out.append(LaunchStep(id: 4, state: out1 == nil ? .later : .next, glyph: "link", title: "Connect \(system) directly",
+                              detail: (m.system == MemberSystem.mindbody.name
+                                ? "Site ID \(m.siteID ?? "not added yet"). The Ignitris team switches this on with you: you approve it once inside Mindbody, then new data reaches Ignitris every morning, with no files to import."
+                                : "The Ignitris team connects \(system) with you, so new data reaches Ignitris every morning with no files to import.")
+                                + (also.isEmpty ? "" : " Offers for \(also) start then.")))
         return out
     }
 
-    /// Who the gym's programs make offers to, as the end of a sentence.
+    /// Who the gym's programs that wait for daily data make offers to, as the end of a sentence.
     private static func audience(_ ws: Workspace) -> String {
-        let names = ws.snapshot.programs.map { p -> String in
+        let names = ws.snapshot.programs.compactMap { p -> String? in
             switch p.id {
             case "intro": "new people"
             case "saves": "members who ask to cancel"
-            case "winback": "former members"
+            case "winback": nil
             default: p.people
             }
         }
         switch names.count {
-        case 0: return "your members"
+        case 0: return ""
         case 1: return names[0]
-        default: return names.dropLast().joined(separator: ", for ") + " and for " + names[names.count - 1]
+        default: return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
         }
     }
 }
@@ -269,7 +296,7 @@ private struct LaunchCard: View {
                 Button(a.title, action: a.run).buttonStyle(StepBackStyle()).fixedSize()
             }
         } else {
-            Text(step.state == .later ? "Comes after the steps before it" : "The Ignitris team does this with you")
+            Text(step.id == 4 && step.state == .next ? "The Ignitris team does this with you" : "Comes after the steps before it")
                 .font(.ig(12.5 * scale)).foregroundStyle(StepLook.faint).lineLimit(1)
         }
     }
@@ -279,8 +306,8 @@ private struct LaunchCard: View {
         switch step.id {
         case 1: "Your gym"
         case 2: "Your members"
-        case 3: "Connect"
-        default: "First offers"
+        case 3: "First list"
+        default: "Connect"
         }
     }
 }
@@ -438,11 +465,12 @@ private struct MemberFacts {
         places = by.values.sorted { $0.members != $1.members ? $0.members > $1.members : $0.name < $1.name }
     }
 
-    /// "Riverside 117 · Old Mill 67", with the rest counted when there are many.
+    /// "Riverside 117 · Old Mill 67", with the rest counted when there are many. The people who left are said
+    /// apart: the number above this line is the members.
     var placesLine: String {
         let shown = places.prefix(3).map { "\($0.name) \(Format.int(Double($0.members)))" }
         let more = places.count - shown.count
-        return (shown + (more > 0 ? ["\(more) more"] : [])).joined(separator: " · ")
+        return (shown + (more > 0 ? ["\(more) more"] : [])).joined(separator: " · ") + (left > 0 ? ". \(Format.int(Double(left))) more have left." : "")
     }
 }
 
@@ -532,7 +560,7 @@ extension LiveTile where Extra == EmptyView {
 }
 
 /// A thin bar filled to `share` (0…1), in white or in a status colour.
-private struct LiveHairBar: View {
+struct LiveHairBar: View {
     let share: Double
     var tone: Color = Theme.text.opacity(0.8)
     var height: CGFloat = 4
@@ -589,7 +617,7 @@ private struct LiveMemberBand: View {
     }
 
     private var totalTile: some View {
-        LiveTile(label: "In your member list", value: Format.int(Double(facts.total)), detail: facts.placesLine, tone: nil, compact: compact)
+        LiveTile(label: "In your member list", value: Format.int(Double(facts.total - facts.left)), detail: facts.placesLine, tone: nil, compact: compact)
             .accessibilityElement(children: .combine)
     }
 }
@@ -674,7 +702,7 @@ struct MemberSummary: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("In your member list").textStyle(.eyebrow).foregroundStyle(Theme.muted)
                     .frame(minHeight: 30 * scale, alignment: .top)
-                Numeral(Format.int(Double(facts.total)), style: .tile, tone: Theme.text, rigid: true).padding(.top, 8)
+                Numeral(Format.int(Double(facts.total - facts.left)), style: .tile, tone: Theme.text, rigid: true).padding(.top, 8)
                 Text(facts.placesLine.keepAmountsTogether).textStyle(.small).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 3)
@@ -1395,8 +1423,10 @@ private struct LiveMemberList: View {
     private func filters(_ facts: MemberFacts, filter: MemberFilter, count: Int, oneRow: Bool) -> some View {
         @Bindable var model = model
         let field = ConsoleField(prompt: "Search by name, email or phone", text: $query, icon: "magnifyingglass")
+        // With people who left in the list, the rows are not all members.
+        let one = facts.left > 0 ? "person" : "member", many = facts.left > 0 ? "people" : "members"
         let total = StatChip(value: Format.int(Double(count)),
-                             label: filter.isOn ? "of \(Format.plural(facts.total, "member", "members"))" : (count == 1 ? "member" : "members"))
+                             label: filter.isOn ? "of \(Format.plural(facts.total, one, many))" : (count == 1 ? one : many))
         return Group {
             if oneRow {
                 HStack(spacing: 8) {
@@ -1578,7 +1608,7 @@ private struct LiveDaysBar: View {
 
 /// A menu that looks like a small field, the same box as the filters on People and the search field beside it.
 /// (It was a grey pill here and a white box there.) What it filters by is its accessibility name.
-private struct LiveMenuChip<Content: View>: View {
+struct LiveMenuChip<Content: View>: View {
     let title: String
     let value: String
     let on: Bool
@@ -1611,7 +1641,7 @@ private struct LiveMenuChip<Content: View>: View {
 }
 
 /// A filter that is on or off, in the same box.
-private struct LiveToggleChip: View {
+struct LiveToggleChip: View {
     let title: String
     @Binding var isOn: Bool
     @State private var hover = false
@@ -1729,10 +1759,12 @@ private struct LiveMemberPicture: View {
                     .padding(.bottom, 8)
             }
             HStack(alignment: .lastTextBaseline, spacing: 10) {
-                Numeral(Format.int(Double(facts.total)), style: .hero, rigid: true)
+                // People still with the gym. Those who left are in the list too, and counted apart.
+                Numeral(Format.int(Double(facts.total - facts.left)), style: .hero, rigid: true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(facts.total == 1 ? "member in your list" : "members in your list").textStyle(.label).foregroundStyle(Theme.text)
-                    Text("across \(Format.plural(facts.places.count, site, sites))").textStyle(.small).foregroundStyle(Theme.muted)
+                    Text(facts.total - facts.left == 1 ? "member in your list" : "members in your list").textStyle(.label).foregroundStyle(Theme.text)
+                    Text("across \(Format.plural(facts.places.count, site, sites))" + (facts.left > 0 ? ", and \(Format.int(Double(facts.left))) who left" : ""))
+                        .textStyle(.small).foregroundStyle(Theme.muted)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .alignmentGuide(.lastTextBaseline) { $0[.lastTextBaseline] }
@@ -1952,8 +1984,8 @@ struct LiveSetupView: View {
             if let read {
                 // Counted from the list, and said so: the answer typed at setup is a line of its own.
                 Text("In your member list").eyebrow(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                Numeral(Format.int(Double(read.members.count)), style: .bigMetric, rigid: true).padding(.top, 2)
-                if m.members > 0, m.members != read.members.count {
+                Numeral(Format.int(Double(read.staying)), style: .bigMetric, rigid: true).padding(.top, 2)
+                if m.members > 0, m.members != read.staying {
                     Text("You said about \(Format.int(Double(m.members))) at setup.").textStyle(.small).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
                 }
@@ -2028,7 +2060,7 @@ struct LiveSetupView: View {
         // That daily data is not connected is said once, in the bar across the top of every page.
         return LivePanel(title: "Your data", index: "02") {
             LiveDataPath(system: .init(name: m.system ?? "Your system", caption: "Member records"),
-                         file: .init(name: "Member list", caption: r.map { Format.plural($0.members.count, "member", "members") } ?? "Not added yet"),
+                         file: .init(name: "Member list", caption: r.map { Format.plural($0.staying, "member", "members") } ?? "Not added yet"),
                          hasFile: r != nil)
                 // Without a list there is no table of columns below, and the drawing takes the room.
                 .frame(minHeight: 150 + 40 * scale, maxHeight: r == nil ? .infinity : 150 + 40 * scale)

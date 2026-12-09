@@ -67,6 +67,8 @@ public enum CSV {
 /// The fields Ignitris can read from a member file.
 public enum MemberField: String, CaseIterable, Codable, Sendable, Identifiable {
     case fullName, firstName, lastName, email, phone, club, status, plan, joined, lastVisit, ended
+    /// The member's own number in the gym's system. With it, a person is told apart for certain from one list to the next.
+    case memberID
 
     public var id: String { rawValue }
 
@@ -83,6 +85,7 @@ public enum MemberField: String, CaseIterable, Codable, Sendable, Identifiable {
         case .joined: "Joined"
         case .lastVisit: "Last visit"
         case .ended: "Ended or cancelled"
+        case .memberID: "Member number"
         }
     }
 
@@ -102,6 +105,7 @@ public enum MemberField: String, CaseIterable, Codable, Sendable, Identifiable {
         case .joined: ["joined", "joindate", "datejoined", "membersince", "startdate", "membershipstartdate", "contractstartdate", "creationdate", "datecreated", "created", "signupdate"]
         case .lastVisit: ["lastvisit", "lastvisitdate", "lastcheckin", "lastcheckindate", "lastattended", "lastclassdate", "lastattendance", "lastseen"]
         case .ended: ["enddate", "ended", "canceldate", "cancellationdate", "cancelled", "canceled", "terminationdate", "expirationdate", "expirydate", "expires", "membershipenddate", "contractenddate"]
+        case .memberID: ["id", "clientid", "memberid", "customerid", "membernumber", "memberno", "clientnumber", "customernumber", "accountnumber", "barcodeid", "barcode", "mindbodyid", "uniqueid", "userid"]
         }
     }
 
@@ -120,7 +124,7 @@ public enum MemberField: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 
     /// The order fields are matched in: specific names first, so "Last Visit" isn't taken for "Last Name".
-    static let matchOrder: [MemberField] = [.firstName, .lastName, .fullName, .email, .phone, .lastVisit, .joined, .ended, .club, .plan, .status]
+    static let matchOrder: [MemberField] = [.memberID, .firstName, .lastName, .fullName, .email, .phone, .lastVisit, .joined, .ended, .club, .plan, .status]
 }
 
 public enum MemberStatus: String, Codable, Sendable, CaseIterable {
@@ -149,11 +153,13 @@ public struct ImportedMember: Codable, Sendable, Hashable, Identifiable {
     public var joined: String?
     public var lastVisit: String?
     public var ended: String?
+    /// Their number in the gym's system, when the list has one. Lists read before this was kept have none.
+    public var number: String?
 
     public init(id: Int, name: String, email: String = "", phone: String = "", club: String = "", status: MemberStatus = .unknown,
-                plan: String = "", joined: String? = nil, lastVisit: String? = nil, ended: String? = nil) {
+                plan: String = "", joined: String? = nil, lastVisit: String? = nil, ended: String? = nil, number: String? = nil) {
         self.id = id; self.name = name; self.email = email; self.phone = phone; self.club = club; self.status = status
-        self.plan = plan; self.joined = joined; self.lastVisit = lastVisit; self.ended = ended
+        self.plan = plan; self.joined = joined; self.lastVisit = lastVisit; self.ended = ended; self.number = number
     }
 }
 
@@ -179,6 +185,17 @@ public struct MemberRead: Codable, Sendable {
     }
 
     public func count(_ status: MemberStatus) -> Int { members.reduce(0) { $0 + ($1.status == status ? 1 : 0) } }
+
+    /// People still with the business: active, frozen or not sure.
+    public var staying: Int { members.count - count(.ended) }
+
+    /// "184 members", or "184 members and 96 former members" when the list has people who left in it: a list
+    /// made for asking people back is partly people who are not members.
+    public var countWords: String {
+        let left = count(.ended)
+        let now = Format.plural(staying, "member", "members")
+        return left > 0 ? "\(now) and \(Format.plural(left, "former member", "former members"))" : now
+    }
 
     /// Members still with the business (active or frozen, or not sure), by home location.
     public var byClub: [(club: String, count: Int)] {
@@ -341,7 +358,8 @@ public struct MemberTable: Sendable {
             }
             members.append(ImportedMember(id: i + headerLine + 1, name: name, email: value(r, .email), phone: value(r, .phone),
                                           club: value(r, .club), status: status, plan: value(r, .plan),
-                                          joined: joined, lastVisit: lastVisit, ended: ended))
+                                          joined: joined, lastVisit: lastVisit, ended: ended,
+                                          number: value(r, .memberID).isEmpty ? nil : value(r, .memberID)))
         }
         var columns: [String: String] = [:]
         for (f, c) in mapping where c < headers.count { columns[f.rawValue] = headers[c] }

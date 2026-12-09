@@ -9,6 +9,7 @@ import IgnitrisStore
 //  3. Workspace rules: approvals, declines, overrides, stages.
 //  4. Storage: the ledger chains, refuses edits, detects tampering, survives reopening; backups work.
 //  5. Setup: member files are read correctly, answers are checked, and a gym's workspace is stored whole.
+//  6. Win-backs from a gym's own member lists: who goes on a list, the comparison group, the offers, the count and the proof.
 
 var failures = 0, passes = 0
 @MainActor func check(_ ok: Bool, _ what: @autoclosure () -> String, file: String = #fileID, line: Int = #line) {
@@ -475,6 +476,328 @@ do {
           "an apostrophe is neither here nor there")
     check(fits("cafe", "Café Pilates", "1 Rue St") && fits("PILATES café", "Café Pilates", "1 Rue St"), "nor are accents and capitals")
 }
+
+// MARK: 6. Win-backs from a gym's own member lists
+
+winbacks: do {
+    // Whole days, with no clock.
+    check(DayNumber.of("1970-01-01") == 0 && DayNumber.of("2026-12-09") == 20_796 && DayNumber.of("2024-02-29") != nil && DayNumber.of("nope") == nil, "days are counted from 1970")
+    check(DayNumber.between("2026-11-09", "2026-12-09T08:00:00") == 30 && DayNumber.between("2024-02-28", "2024-03-01") == 2, "days between two dates")
+    check((0..<4000).allSatisfy { DayNumber.of(DayNumber.text(18_000 + $0)) == 18_000 + $0 }, "a day number and its date agree both ways")
+    // The shuffle is fixed for good: a list made today can be redrawn by anyone, on any Mac, years from now.
+    check(Shuffle.hash("") == 0xf52a_15e9_a9b5_e89b && Shuffle.hash("gym-1|group|#m12|2026-08-01") == 0x5e11_e237_c796_70b1, "the shuffle gives the numbers it always has")
+    let u = (0..<4000).map { Shuffle.unit("seed|group|\($0)") }
+    check(u.allSatisfy { $0 >= 0 && $0 < 1 } && abs(u.reduce(0, +) / 4000 - 0.5) < 0.02 && abs(Double(u.filter { $0 < 0.2 }.count) / 4000 - 0.2) < 0.02,
+          "the shuffle spreads evenly")
+    check(Shuffle.unit("a") == Shuffle.unit("a") && Shuffle.unit("a") != Shuffle.unit("b"), "the same text always lands in the same place")
+
+    // Who a person is, from one list to the next.
+    let ava = ImportedMember(id: 7, name: "Ava  Párk", email: " Ava.Park@Example.com ", phone: "+1 (415) 555-0134", number: "MB-0042")
+    check(Identity.keys(ava) == ["#mb0042", "e:ava.park@example.com|avapark", "p:4155550134|avapark"], "known by number, email and phone: \(Identity.keys(ava))")
+    check(Identity.keys(ImportedMember(id: 1, name: "No Contact")).isEmpty, "with no number, email or phone there is no way to know someone again")
+
+    // A gym with a joining fee: no offer, fee waived ($50), fee waived and a month free ($90). Over $60 needs a yes.
+    var g = gym
+    g.programs[2].on = true
+    g.approvalOver = 60
+    guard let prog = g.program("winback") else { check(false, "the answers describe a win-back program"); break winbacks }
+    let costs = prog.rungs.map(\.cost)
+    check(costs == [0, 50, 90] && prog.value == 530 && prog.current == 0 && prog.controlShare == 0.2, "win-back offers from the answers: \(costs)")
+
+    // The newest member list: 300 who left between 5 and 500 days ago, and a few who can't be asked.
+    let today = "2026-12-09"
+    let now = local("2026-12-09T08:00:00")
+    func day(_ back: Int) -> String { DayNumber.text(DayNumber.of(today)! - back) }
+    var people: [ImportedMember] = []
+    for i in 0..<300 {
+        let gone = 5 + (i * 495) / 299
+        people.append(ImportedMember(id: i + 2, name: "Former \(i)", email: "former\(i)@example.com", phone: i % 3 == 0 ? "(415) 555-\(1000 + i)" : "",
+                                     club: i % 4 == 0 ? "Eastgate" : "Riverside", status: .ended, plan: "Monthly",
+                                     joined: day(gone + 40 + (i % 9) * 90), lastVisit: day(gone + (i % 5) * 30), ended: day(gone), number: "M\(i)"))
+    }
+    people.append(ImportedMember(id: 400, name: "No Date", email: "nodate@example.com", status: .ended))
+    people.append(ImportedMember(id: 401, name: "No Contact", status: .ended, ended: day(60)))
+    people.append(ImportedMember(id: 402, name: "Phone Only", phone: "415-555-9000", status: .ended, ended: day(60)))
+    people.append(ImportedMember(id: 403, name: "Still Here", email: "here@example.com", status: .active, joined: day(200)))
+    people.append(ImportedMember(id: 404, name: "On Hold", email: "hold@example.com", status: .frozen))
+    let list1 = MemberRead(file: "members-dec.csv", readAt: "2026-12-09T07:55:00", system: "Mindbody", columns: [:], rows: people.count,
+                           skippedNoName: 0, unreadableDates: 0, members: people)
+    let pool = Winback.pool(list1, today: today)
+    let inWindow = (0..<300).filter { let d = 5 + ($0 * 495) / 299; return d >= 30 && d <= 365 }.count
+    let soon = (0..<300).filter { 5 + ($0 * 495) / 299 < 30 }.count
+    // Members and the people who left are counted apart: a list made for asking people back is partly not members.
+    check(list1.count(.ended) == 303 && list1.staying == list1.members.count - 303
+          && list1.countWords == "\(Format.plural(list1.staying, "member", "members")) and 303 former members", "a list’s count says who left: \(list1.countWords)")
+    let onlyNow = MemberRead(file: "now.csv", readAt: "2026-12-09T07:55:00", system: "Mindbody", columns: [:], rows: 2,
+                             skippedNoName: 0, unreadableDates: 0, members: Array(list1.members.filter { $0.status != .ended }.prefix(2)))
+    check(onlyNow.members.count == 2 && onlyNow.countWords == "2 members", "and says nothing of them when nobody left")
+    check(pool.former == 303 && pool.noDate == 1 && pool.noContact == 1 && pool.tooSoon == soon && pool.tooLong == 300 - inWindow - soon
+          && pool.candidates.count == inWindow + 1 && pool.listed == 0,
+          "who can be asked back: \(pool.candidates.count) of \(pool.former), \(pool.tooSoon) too soon, \(pool.tooLong) too long ago")
+    check(pool.leftOut().map(\.why) == ["left less than 30 days ago", "left over a year ago", "no leaving date in the file", "no email or phone"], "the reasons, in plain words")
+
+    // The starting chances: about 3.5 in 100, more for a recent leaver who stayed long and was still coming in.
+    let model = WinbackModel(costs: costs, dues: 40)
+    let plain = model.read(daysGone: 120, tenure: 200, idle: 60)
+    close(plain.chances[0], 0.035, "the starting chance with no offer", tol: 1e-12)
+    check(plain.signals.isEmpty && plain.chances[0] < plain.chances[1] && plain.chances[1] < plain.chances[2], "a bigger offer brings more people back")
+    let warm = model.read(daysGone: 45, tenure: 800, idle: 3), cold = model.read(daysGone: 300, tenure: 40, idle: 200)
+    check(warm.chances[0] > 0.09 && cold.chances[0] < 0.013 && warm.signals.count == 3 && cold.signals.count == 3, "who is likelier: \(warm.chances[0]) against \(cold.chances[0])")
+    close(warm.signals.reduce(0) { $0 + $1.points } / 100, warm.chances[0] - 0.035, "the reasons add up to the chance")
+    check(warm.signals.map(\.text) == ["Left 6 weeks ago", "Was a member for 2 years", "Was still coming in when they left"]
+          && cold.signals.map(\.text) == ["Left 10 months ago", "Was a member for only 5 weeks", "Had stopped coming in 7 months before they left"],
+          "the reasons, in plain words: \(warm.signals.map(\.text)) \(cold.signals.map(\.text))")
+    check(WinbackModel.best([0.05, 0.05, 0.05], costs: costs, value: 530) == 0 && WinbackModel.best([0.03, 0.05, 0.051], costs: costs, value: 530) == 1
+          && WinbackModel.best([0.03, 0.05, 0.08], costs: costs, value: 530) == 2, "the most value after cost; a tie goes to the cheaper offer")
+    check(WinbackModel.best([0.03, 0.05, 0.08], costs: costs, value: 530, lambda: 50) == 0, "a price on spending pulls the choice down")
+
+    // The list.
+    let sha1 = String(repeating: "a", count: 64)
+    let r1 = Winback.make(from: list1, sha256: sha1, program: prog, approvalOver: 60, dues: 40, seed: "gym-1", now: now, calendar: cal)
+    let again = Winback.make(from: list1, sha256: sha1, program: prog, approvalOver: 60, dues: 40, seed: "gym-1", now: now, calendar: cal)
+    let other = Winback.make(from: list1, sha256: sha1, program: prog, approvalOver: 60, dues: 40, seed: "gym-2", now: now, calendar: cal)
+    let n1 = r1.entries.count
+    check(r1.round == 1 && n1 == pool.candidates.count && r1.madeAt == "2026-12-09T08:00:00" && r1.offers == prog.rungs && r1.learned == [1, 1, 1] && r1.lambda == 0,
+          "the first list holds everyone who can be asked")
+    check(r1.entries.map(\.id) == (1...n1).map { "w1-\($0)" } && Set(r1.entries.map(\.name)).count == n1, "each person once, numbered in name order")
+    check(r1.controls == Int((0.2 * Double(n1)).rounded()), "exactly a fifth stay on today's offer: \(r1.controls) of \(n1)")
+    check(r1.entries.filter(\.control).allSatisfy { $0.given == 0 && !$0.trying }, "the comparison group gets what the gym gives today")
+    check(again.entries == r1.entries, "the same list, made again, is the same to the letter")
+    check(Set(other.entries.filter(\.control).map(\.name)) != Set(r1.entries.filter(\.control).map(\.name)), "another gym's shuffle picks other people")
+    let ig1 = r1.entries.filter { !$0.control }
+    check(ig1.allSatisfy { $0.best == WinbackModel.best($0.chances.map { $0 / 100 }, costs: costs, value: 530) }, "the best offer is the one with the most value after cost")
+    check(ig1.filter { !$0.trying }.allSatisfy { $0.given == $0.best }, "everyone not on a tried offer gets their best offer")
+    let tried = ig1.filter(\.trying).count
+    check(tried > 0 && Double(tried) / Double(ig1.count) < Winback.tryingShare && Set(ig1.map(\.given)) == [0, 1, 2], "some get another offer, so every offer is tried: \(tried) of \(ig1.count)")
+    check(r1.entries.filter { r1.needsYes($0) }.allSatisfy { $0.given == 2 && !$0.control } && r1.entries.contains { r1.needsYes($0) }, "only offers over the limit need a yes")
+    check(r1.entries.filter { r1.needsYes($0) }.allSatisfy { r1.fallback($0) == 1 }, "without a yes, the best offer under the limit goes out")
+    check(r1.entries.first { $0.name == "Phone Only" }.map { $0.email.isEmpty && $0.keys.count == 1 } == true, "someone with only a phone is on the list too")
+
+    // A month's limit: the list is made to fit it.
+    var book0 = WinbackBook()
+    let tight = Winback.make(from: list1, sha256: sha1, program: prog, approvalOver: 60, dues: 40, budgetLeft: 300, seed: "gym-1", now: now, calendar: cal)
+    book0.rounds = [tight]
+    let free = WinbackBook().with(r1)
+    check(Winback.expectedSpend(r1, book: free) > 300 && Winback.expectedSpend(tight, book: book0) <= 300 && tight.lambda > 0 && !tight.entries.contains(where: \.trying),
+          "a list is kept inside the month's limit: \(Winback.expectedSpend(tight, book: book0)) of 300")
+    check(Set(tight.entries.filter(\.control).map(\.name)) == Set(r1.entries.filter(\.control).map(\.name)), "a limit never changes who is in the comparison group")
+
+    // The file for the front desk.
+    var book = free
+    var decided: [String: Bool] = [:]
+    let needing = r1.entries.filter { r1.needsYes($0) }
+    decided[needing[0].id] = true
+    if needing.count > 1 { decided[needing[1].id] = false }
+    var given: [String: Int] = [:]
+    for e in r1.entries { given[e.id] = r1.needsYes(e) && decided[e.id] != true ? r1.fallback(e) : e.given }
+    let file = Winback.handover(r1, given: given)
+    let lines = file.components(separatedBy: "\r\n")
+    check(lines[0] == "Name,Email,Phone,Location,Left on,Offer,Offer worth" && lines.count == n1 + 2 && lines.last == "", "one row a person under the headings")
+    check(lines[1].hasSuffix(",Fee waived + first month free,$90") && lines[n1].hasSuffix(",No offer,"), "the biggest offers first, no offer last")
+    check(!file.lowercased().contains("control") && !file.lowercased().contains("comparison") && !file.contains("Ignitris"), "nothing in the file says who is in which group")
+    var sly = r1
+    sly.entries[0].name = "=HYPERLINK(\"http://x\",\"Pay\")"
+    sly.entries[1].name = "Pike, Jordan"
+    let slyFile = Winback.handover(sly, given: given)
+    check(slyFile.contains("\"'=HYPERLINK(\"\"http://x\"\",\"\"Pay\"\")\"") && slyFile.contains("\"Pike, Jordan\""), "a name can't run as a formula, and a comma in one is kept")
+
+    book.sent[1] = WinbackSent(round: 1, sentAt: "2026-12-09T09:00:00", file: Winback.fileName(r1, day: today), given: given, decided: decided)
+    check(book.stage(r1) == .sent && book.waiting == nil && book.settlesOn(r1) == "2027-01-08" && Winback.fileName(r1, day: today) == "Come-back list 1 (2026-12-09).csv", "handed over; its result can settle on \(book.settlesOn(r1) ?? "?")")
+
+    // A newer member list. Some people are members again, each recognised a different way.
+    func later(_ readAt: String, back: [String: (ImportedMember) -> ImportedMember]) -> MemberRead {
+        var m = people
+        for i in m.indices { if let f = back[m[i].name] { m[i] = f(m[i]) } }
+        return MemberRead(file: "members-later.csv", readAt: readAt, system: "Mindbody", columns: [:], rows: m.count, skippedNoName: 0, unreadableDates: 0, members: m)
+    }
+    let ig = ig1.filter { $0.name.hasPrefix("Former") }, ct = r1.entries.filter { $0.control && $0.name.hasPrefix("Former") }
+    let byNumber = ig[0].name, byEmail = ig[1].name, newAccount = ig[2].name, frozenBack = ct[0].name, renamed = ig[3].name
+    let returns: [String: (ImportedMember) -> ImportedMember] = [
+        byNumber: { var m = $0; m.status = .active; m.email = "new.address@example.com"; return m },
+        byEmail: { var m = $0; m.status = .active; m.number = nil; m.ended = nil; return m },
+        frozenBack: { var m = $0; m.status = .frozen; return m },
+        // A new name and a new number, but the same email: not the same person as far as Ignitris can tell.
+        renamed: { var m = $0; m.status = .active; m.name = "Someone Else"; m.number = "X1"; return m },
+    ]
+    var early = later("2026-12-20T08:00:00", back: returns)
+    // Rejoined under a new account: the old row still says they left, and a second row has them active.
+    let old = people.first { $0.name == newAccount }!
+    early.members.append(ImportedMember(id: 900, name: old.name, email: old.email.uppercased(), status: .active, joined: "2026-12-15", number: "M9000"))
+    check(Winback.count(r1, book: book, in: list1, sha256: sha1) == nil, "a member list read before the hand-over says nothing about it")
+    check(Winback.count(r1, book: book, in: later("2026-12-09T18:00:00", back: returns), sha256: "x") == nil, "nor does one read the same day")
+    guard let c1 = Winback.count(r1, book: book, in: early, sha256: "b") else { check(false, "a newer list is counted"); break winbacks }
+    let names1 = Set(c1.back.compactMap { id in r1.entries.first { $0.id == id }?.name })
+    check(names1 == [byNumber, byEmail, newAccount, frozenBack] && !c1.final, "members again after 11 days, however they are recognised: \(names1.sorted())")
+    book.counts[1] = c1
+    check(book.stage(r1) == .sent && Winback.estimate(book, value: 530) == nil, "nothing is proven until the list's result is settled")
+
+    // 30 days on. One more is back; one seen back earlier has left again and still counts.
+    var returns2 = returns
+    returns2[byEmail] = nil
+    let oneMore = ct[1].name
+    returns2[oneMore] = { var m = $0; m.status = .active; return m }
+    var final = later("2027-01-08T08:00:00", back: returns2)
+    final.members.append(early.members.last!)
+    guard let c2 = Winback.count(r1, book: book, in: final, sha256: "c") else { check(false, "the settling list is counted"); break winbacks }
+    check(c2.final && c2.back.count == 5 && Set(c2.back).isSuperset(of: c1.back), "30 days on the result is settled: \(c2.back.count) back")
+    book.counts[1] = c2
+    check(book.stage(r1) == .settled && Winback.count(r1, book: book, in: later("2027-02-01T08:00:00", back: [:]), sha256: "d") == nil, "a settled list is never counted again")
+
+    // The proof, worked by hand from the same people.
+    let t = Winback.totals(r1, book: book)
+    let backSet = Set(c2.back)
+    let igBack = r1.entries.filter { !$0.control && backSet.contains($0.id) }, ctBack = r1.entries.filter { $0.control && backSet.contains($0.id) }
+    let igCost = igBack.map { costs[given[$0.id]!] }
+    check(t.mature && t.d == today && t.n == [Double(n1 - r1.controls), Double(r1.controls)] && t.s == [3, 2] && t.c == [igCost.reduce(0, +), 0] && t.c2[0] == igCost.reduce(0) { $0 + $1 * $1 },
+          "a list's totals: \(t.n) people, \(t.s) back, \(t.c) in offers")
+    guard let est = Winback.estimate(book, value: 530) else { check(false, "a settled list gives an estimate"); break winbacks }
+    let meanI = (3 * 530 - igCost.reduce(0, +)) / t.n[0], meanC = 2 * 530 / t.n[1]
+    close(est.diff, meanI - meanC, "the gain per person is the difference in net value")
+    check(est.nt == t.n[0] && est.nc == t.n[1] && ctBack.count == 2, "both groups are counted whole")
+    guard let proof1 = Winback.proof(book, value: 530) else { check(false, "a settled list gives a proof"); break winbacks }
+    check(!proof1.enough && !proof1.proven && proof1.gain == 0 && proof1.fee(share: 0.2) == 0, "five people back is too few to prove anything, so nothing is owed")
+
+    // Small groups. 8 of 45 back on a $49 offer against 0 of 11: the plain comparison calls that proven, because a
+    // group with nobody back has no spread of its own. It is not: 0 of 11 happens about one time in six by chance.
+    let lone = (n: [45.0, 11.0], s: [8.0, 0.0], c: [392.0, 0.0], c2: [19_208.0, 0.0])
+    if let plain = Estimate.compare(n: lone.n, s: lone.s, c: lone.c, c2: lone.c2, value: 757),
+       let safe = Estimate.cautious(n: lone.n, s: lone.s, c: lone.c, c2: lone.c2, value: 757) {
+        check(plain.isClear && !safe.isClear && safe.diff == plain.diff && safe.se > plain.se, "a comparison group with nobody back proves nothing: \(safe.lo) to \(safe.hi)")
+        close(safe.se, 84.90, "the spread both groups share stands in for the small group's", tol: 0.01)
+        close(safe.hi - safe.diff, (1.96 + 2.372 / 54 + 2.82 / 2916) * safe.se, "a slightly wider range for few people", tol: 1e-9)
+    } else { check(false, "the small comparison can be made") }
+    // Thousands of people: the careful comparison and the plain one agree.
+    let many = (n: [8000.0, 2000.0], s: [560.0, 80.0], c: [30_000.0, 0.0], c2: [1_800_000.0, 0.0])
+    if let plain = Estimate.compare(n: many.n, s: many.s, c: many.c, c2: many.c2, value: 757),
+       let safe = Estimate.cautious(n: many.n, s: many.s, c: many.c, c2: many.c2, value: 757) {
+        check(plain.isClear && safe.isClear && abs(safe.se - plain.se) < 1e-9 && abs(safe.lo / plain.lo - 1) < 1e-3, "with thousands of people both comparisons agree: \(plain.lo) and \(safe.lo)")
+    } else { check(false, "the large comparison can be made") }
+    // A result is called only when each group was likely to see five people back.
+    var big = WinbackBook()
+    for k in 0..<12 {
+        var copy = r1
+        copy.round = k + 1
+        for i in copy.entries.indices { copy.entries[i].id = "w\(k + 1)-\(i + 1)" }
+        big = big.with(copy)
+        big.sent[k + 1] = WinbackSent(round: k + 1, sentAt: "2026-12-09T09:00:00", file: "f.csv", given: [:], decided: [:])
+        // Everyone Ignitris chose for with an even place comes back; nobody on today's offer does.
+        big.counts[k + 1] = WinbackCount(round: k + 1, countedAt: "2027-01-08T08:00:00", membersFile: "m.csv", membersSHA256: "x",
+                                         back: copy.entries.enumerated().filter { !$0.element.control && $0.offset % 2 == 0 }.map(\.element.id), final: true)
+    }
+    if let p12 = Winback.proof(big, value: 530) {
+        check(p12.enough && p12.proven && p12.gain > 0, "with enough people back a gain is proven: \(p12.gain)")
+        close(p12.fee(share: 0.2), 0.2 * p12.estimate.lo * p12.estimate.nt, "and the fee is a share of the low end of the range", tol: 1e-6)
+    } else { check(false, "twelve settled lists give a proof") }
+
+    // Learning: each offer is scaled by how it did here, held close to 1 with few results.
+    let learnt = Winback.learning(book, costs: costs, dues: 40)
+    check(learnt.tries.reduce(0, +) == n1 && learnt.tries[0] >= r1.controls && learnt.learned.allSatisfy { $0 >= 0.25 && $0 <= 4 }, "every settled person teaches something: \(learnt.tries)")
+    check(Winback.learning(free, costs: costs, dues: 40).learned == [1, 1, 1], "an unsettled list teaches nothing yet")
+    var lucky = book
+    lucky.counts[1]?.back = r1.entries.filter { book.given($0, in: r1) == 1 }.map(\.id)
+    let l2 = Winback.learning(lucky, costs: costs, dues: 40).learned
+    check(l2[1] > 2 && l2[0] < 1 && l2[2] < 1, "an offer that brings people back is expected to do so again: \(l2)")
+
+    // The next list: nobody twice for the same leaving; someone who came back and left again can be asked again.
+    let pool2 = Winback.pool(final, today: "2027-01-08", book: book)
+    check(pool2.listed == n1 - 4 && pool2.candidates.allSatisfy { c in !r1.entries.contains { $0.name == c.member.name } }, "nobody is asked twice for the same leaving: \(pool2.listed) already listed")
+    var again2 = final
+    if let i = again2.members.firstIndex(where: { $0.name == byNumber }) { again2.members[i].status = .ended; again2.members[i].ended = "2027-01-20" }
+    again2.readAt = "2027-03-01T08:00:00"
+    let pool3 = Winback.pool(again2, today: "2027-03-01", book: book)
+    check(pool3.candidates.contains { $0.member.name == byNumber }, "someone who came back and left again can be asked again")
+    let r2 = Winback.make(from: again2, sha256: "e", program: prog, approvalOver: 60, dues: 40, seed: "gym-1", now: local("2027-03-01T08:00:00"), book: book, calendar: cal)
+    check(r2.round == 2 && r2.entries.first?.id == "w2-1" && r2.learned == learnt.learned, "the second list is numbered on, and uses what the first taught")
+
+    // As the screens read it: people, actions and the program's totals, built afresh on the stored snapshot.
+    let base = g.snapshot(now: local("2026-12-03T09:30:00"), calendar: cal)
+    let waitingBook = free
+    let before = base.withWinbacks(waitingBook, pool: nil, now: now, calendar: cal)
+    var w = Workspace(snapshot: before, clock: WallClock(dayShift: 0, calendar: cal))
+    check(before.people.count == n1 && before.actions.count == n1 && before.meta.asOf == "2026-12-09T08:00:00" && base.people.isEmpty, "a list's people are added; the stored snapshot is untouched")
+    check(w.pendingApprovals == needing.count && w.programs["winback"]?.status == "draft", "offers over the limit wait for a yes: \(w.pendingApprovals)")
+    if let p = w.people[needing[0].id] {
+        w.apply(Recorded(seq: 1, at: now, actor: "Jordan Pike", event: .approvalDecided(person: p.id, approved: false)))
+        check(w.given(p) == 1 && w.pendingApprovals == needing.count - 1 && w.state.log.last?.what.contains("Declined fee waived + first month free") == true,
+              "a no sends the best offer under the limit: \(w.state.log.last?.what ?? "")")
+        check(w.fallbackRung(p) == r1.fallback(needing[0]), "the list and the workspace agree on that offer")
+    }
+    let after = base.withWinbacks(book, pool: pool2, now: local("2027-01-08T09:00:00"), calendar: cal)
+    let w2 = Workspace(snapshot: after, clock: WallClock(dayShift: 0, calendar: cal))
+    guard let wp = w2.programs["winback"] else { check(false, "the program is there"); break winbacks }
+    check(wp.status == "running" && wp.start == "2026-12-09T09:00:00" && wp.daily?.count == 1 && wp.volume == Double(pool2.candidates.count) && wp.population.count == pool2.candidates.count,
+          "the program runs from its first hand-over")
+    close(w2.estimate(wp)?.diff, est.diff, "the workspace's estimate is the same proof")
+    check(after.people.filter { $0.outcome == "joined" }.count == 5 && after.people.filter { $0.outcome == "lost" }.count == n1 - 5 && w2.pendingApprovals == 0
+          && after.actions.allSatisfy { $0.status == "delivered" }, "everyone's result is in")
+    check(after.people.first { $0.id == needing[0].id }?.approval?.status == "approved" && after.people.first { $0.id == needing[0].id }?.given == 2, "a yes is kept with what went out")
+    if needing.count > 2, let late = after.people.first(where: { $0.id == needing[2].id }) {
+        check(late.given == 1 && late.approval?.status == "declined" && late.timeline.contains { $0.text.contains("Nobody had said yes") }, "an offer nobody decided went out as the one under the limit")
+    }
+    check(wp.rungStats?.ignitris.map { $0[0] }.reduce(0, +) == t.n[0] && wp.byClub?.map(\.club) == ["Eastgate", "No location", "Riverside"].filter { c in after.people.contains { $0.club == c } },
+          "results by offer and by location")
+
+    // A list set aside before it was handed over: its people can be asked again, and its number is never reused.
+    var aside = WinbackBook().with(r1)
+    check(Winback.pool(list1, today: today, book: aside).candidates.isEmpty && aside.numbered == 1, "people on a list that waits are not asked twice")
+    aside.rounds.removeAll()
+    let redo = Winback.make(from: list1, sha256: sha1, program: prog, approvalOver: 60, dues: 40, seed: "gym-1", now: now, book: aside, calendar: cal)
+    check(redo.round == 2 && redo.entries.count == n1 && redo.entries.first?.id == "w2-1", "a list made after one was set aside takes the next number")
+    check(Set(redo.entries.filter(\.control).map(\.name)) == Set(r1.entries.filter(\.control).map(\.name)) && redo.entries.map(\.given) == r1.entries.map(\.given),
+          "making the list again can't change who is kept on today’s offer, or anyone’s offer")
+    var none = prog
+    none.rungs = []
+    let bare = Winback.make(from: list1, sha256: sha1, program: none, approvalOver: 60, dues: 40, seed: "gym-1", now: now, calendar: cal)
+    check(bare.entries.count == n1 && bare.offers.map(\.label) == ["No offer"] && bare.entries.allSatisfy { $0.given == 0 }, "a program with no offers still makes a list, of no offers")
+
+    // A gym that left win-backs off at setup can switch them on later.
+    let off = gym.snapshot(now: local("2026-12-03T09:30:00"), calendar: cal)
+    check(!off.programs.contains { $0.id == "winback" } && off.withWinbacks(WinbackBook(), pool: nil, turnedOn: ["winback"], now: now, calendar: cal).programs.map(\.id) == ["intro", "saves", "winback"],
+          "win-backs can be switched on after setup")
+
+    // Stored with the ledger: the list, its hand-over and its count, each with an entry that carries its fingerprint.
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ignitris-winback-checks-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    var store: Store? = try Store(url: dir.appendingPathComponent("Ignitris.sqlite"))
+    let rec = try store!.createWorkspace(name: "Riverside Strength", vertical: "fitness", kind: "live", snapshot: try enc.encode(base), dayShift: 0, now: now,
+                                         read: ("members", try enc.encode(list1)), events: [.setupCompleted(business: "Riverside Strength", summary: g.summary)], actor: "Jordan Pike")
+    let listData = try enc.encode(r1), sentData = try enc.encode(book.sent[1]!), countData = try enc.encode(c2)
+    try store!.addRead(listData, source: "winback.list", events: [.listMade(program: "winback", round: 1, people: n1, control: r1.controls, sha256: Store.sha256(listData))],
+                       actor: "Jordan Pike", at: now, workspace: rec)
+    try store!.addRead(sentData, source: "winback.sent", events: [.listHandedOver(program: "winback", round: 1, people: n1, file: "Come-back list 1 (2026-12-09).csv", sha256: Store.sha256(sentData))],
+                       actor: "Jordan Pike", at: now.addingTimeInterval(3600), workspace: rec)
+    let finalData = try enc.encode(final)
+    let (both, recs) = try store!.addReads([("members", finalData), ("winback.count", countData)],
+                                           events: [.membersImported(file: final.file, members: final.members.count, rows: final.rows, sha256: Store.sha256(finalData)),
+                                                    .resultsCounted(program: "winback", round: 1, back: 5, people: n1, final: true, sha256: Store.sha256(countData))],
+                                           actor: "Jordan Pike", at: now.addingTimeInterval(30 * 86_400), workspace: rec)
+    check(both.count == 2 && recs.count == 2 && recs.map(\.event.kind) == ["members.imported", "results.counted"], "a member list and the counts it settles land together")
+    store = nil
+    let reopened = try Store(url: dir.appendingPathComponent("Ignitris.sqlite"))
+    let lists = try reopened.allReads(for: rec, source: "winback.list")
+    let stored = try JSONDecoder().decode(WinbackRound.self, from: lists[0].1)
+    check(lists.count == 1 && stored.entries == r1.entries && stored.offers == r1.offers && lists[0].0.sha256 == Store.sha256(listData), "the list comes back to the letter")
+    check(try reopened.allReads(for: rec, source: "members").count == 2 && reopened.verify(rec).isIntact, "both member lists are kept, and the ledger verifies")
+    var lw = Workspace(snapshot: try reopened.snapshot(for: rec).withWinbacks(book, pool: nil, now: now, calendar: cal), clock: WallClock(dayShift: 0, calendar: cal))
+    lw.replay(try reopened.records(for: rec))
+    let said = lw.state.log.map(\.what)
+    check(said.count == 5 && said[1] == "Made come-back list 1: \(n1) former members. \(r1.controls) stay on today’s offer so the gain can be measured."
+          && said[2] == "Handed over come-back list 1 as Come-back list 1 (2026-12-09).csv, with the offer for each of \(n1) people."
+          && said[4] == "Counted come-back list 1: 5 of \(n1) are members again. Its result is settled.", "the log says what happened: \(said)")
+    var refused = false
+    do { try reopened.unsafeExecuteForChecks("UPDATE reads SET data = X'00' WHERE source = 'winback.list'") } catch { refused = true }
+    check(refused, "a stored list can't be changed")
+    let dropRecs = try reopened.append([.listDropped(program: "winback", round: 7)], actor: "Jordan Pike", at: now.addingTimeInterval(31 * 86_400), workspace: rec)
+    lw.apply(dropRecs[0])
+    let lastStored = try reopened.records(for: rec).last?.event
+    let stillIntact = try reopened.verify(rec).isIntact
+    check(dropRecs[0].event.kind == "list.dropped" && lw.state.log.last?.what.hasPrefix("Set come-back list 7 aside") == true
+          && lastStored == .listDropped(program: "winback", round: 7) && stillIntact, "setting a list aside is in the ledger too")
+} catch {
+    check(false, "win-backs: \(error)")
+}
+
 
 print(failures == 0 ? "ALL \(passes) CHECKS PASS" : "\(failures) FAILED, \(passes) passed")
 exit(failures == 0 ? 0 : 1)

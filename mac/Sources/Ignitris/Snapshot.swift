@@ -12,13 +12,23 @@ import IgnitrisStore
 //
 // It uses its own throwaway data folder, never real data. Scenes: intro, welcome, signin, overview, programs, people,
 // person, approvals, data, report, setup1…setup4, places, start, members-empty, members, yoursetup, settings, failure,
-// change-offer and reimport. `--page N` opens a setup step or a sheet at its Nth question.
+// change-offer and reimport, then a gym's win-backs as they go: winbacks-empty, winbacks-off, winbacks, winbacks-offers,
+// winbacks-desk, winbacks-waiting, winbacks-results and winbacks-next, with Getting started along the way (start-list,
+// start-out). `--page N` opens a setup step or a sheet at its Nth question.
 
 @MainActor
 enum ScreenShots {
     static let all = ["intro", "welcome", "signin", "overview", "programs", "people", "person", "approvals", "data", "report",
                       "setup1", "setup2", "setup3", "setup4", "places", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb",
-                      "change-offer", "reimport"]
+                      "change-offer", "reimport"] + winbackScenes
+
+    /// A gym's win-backs, in the order they happen. Each scene takes the made-up gym as far as it needs and no
+    /// further, so they are drawn in this order. The last one moves the clock on a month: keep them at the end.
+    static let winbackScenes = ["winbacks-empty", "start-list", "winbacks-off", "winbacks", "winbacks-offers", "winbacks-desk", "winbacks-waiting",
+                                "start-out", "winbacks-results", "winbacks-next"]
+    /// How far along its win-backs the gym is in each of those scenes. The two "start" scenes show Getting started.
+    private static let winbackStage = ["winbacks-empty": 0, "start-list": 1, "winbacks-off": 1, "winbacks": 2, "winbacks-offers": 3, "winbacks-desk": 4,
+                                       "winbacks-waiting": 5, "start-out": 5, "winbacks-results": 6, "winbacks-next": 7]
 
     static func argument(_ name: String) -> String? {
         let a = CommandLine.arguments
@@ -115,6 +125,50 @@ enum ScreenShots {
                     model.toast = nil
                 }
                 model.liveScreen = scene == "start" ? .start : scene == "yoursetup" ? .setup : .members
+                view = AnyView(MainHost())
+                wait = 1.2
+            case _ where winbackScenes.contains(scene):
+                if !liveReady {
+                    model.discardSetup()
+                    model.signedIn = true
+                    var s = filledSetup(owner: model.actor)
+                    s.reached = .review
+                    s.step = .review
+                    model.setup = s
+                    model.finishSetup()
+                    liveReady = true
+                }
+                if let live = model.newestLive, model.record?.id != live.id { model.switchTo(live) }
+                let at = winbackStage[scene] ?? 0
+                // A newer-list sheet left open by the scene before would sit over these.
+                if model.reimportTable != nil { model.cancelReimport() }
+                // A member list with people who left in it.
+                if at >= 1, (model.winbackPool?.former ?? 0) == 0, let url = memberFile(former: true) {
+                    model.chooseMemberFile(url, forSetup: false)
+                    await pause(1.0)
+                    model.confirmReimport()
+                }
+                if at >= 2, model.winbackProgram == nil { model.turnOnWinbacks() }
+                if at >= 3, model.book.rounds.isEmpty { model.makeWinbackList() }
+                LiveWinbacksView.opensSaving = at == 4
+                if at >= 5, let r = model.book.waiting, let ws = model.workspace {
+                    // One yes, one no, and the rest left for nobody to decide.
+                    let waiting = r.entries.filter { r.needsYes($0) }.compactMap { ws.people[$0.id] }
+                    if let p = waiting.first { model.approve(p) }
+                    if waiting.count > 1 { model.decline(waiting[1]) }
+                    model.recordHandOver(r, file: Winback.fileName(r, day: model.today))
+                }
+                if at >= 6, let r = model.book.rounds.last, model.book.stage(r) == .sent, let url = memberFile(former: true, back: true) {
+                    // A month on, a newer member list: some of them are members again.
+                    AppModel.clockShift = 31 * 86_400
+                    model.chooseMemberFile(url, forSetup: false)
+                    await pause(1.0)
+                    model.confirmReimport()
+                }
+                // The next list, from the people who have since been gone long enough.
+                if at >= 7, model.book.waiting == nil, model.book.rounds.count == 1 { model.makeWinbackList() }
+                model.toast = nil
+                model.liveScreen = scene.hasPrefix("start") ? .start : .winbacks
                 view = AnyView(MainHost())
                 wait = 1.2
             case "change-offer":
@@ -366,8 +420,12 @@ enum ScreenShots {
         return s
     }
 
-    /// A made-up member list, the same every time.
-    private static func memberFile() -> URL? {
+    /// The day the made-up lists are written from: fixed for a run, so a later list has the same people in it.
+    private static let listDay = Date()
+
+    /// A made-up member list, the same every time. With `former`, people who left are in it too, each with a
+    /// member number and the day they left; with `back`, some of them are members again.
+    private static func memberFile(former: Bool = false, back: Bool = false) -> URL? {
         let first = ["Ava", "Noah", "Mia", "Liam", "Zoe", "Ethan", "Ivy", "Owen", "Nora", "Caleb", "Ruth", "Hugo", "Tess", "Amir", "Lena", "Jude",
                      "Maya", "Reid", "Elsa", "Dean", "Rosa", "Cole", "Faye", "Omar"]
         let last = ["Park", "Murphy", "Silva", "Novak", "Tanaka", "Doyle", "Brennan", "Farah", "Andersen", "Kowalski", "Reyes", "Hale", "Okafor", "Lindgren"]
@@ -379,16 +437,36 @@ enum ScreenShots {
         let day = 86_400.0
         let f = DateFormatter()
         f.dateFormat = "MM/dd/yyyy"
-        var lines = ["First Name,Last Name,Email,Mobile Phone,Home Location,Status,Membership,Member Since,Last Visit"]
+        var lines = ["First Name,Last Name,Email,Mobile Phone,Home Location,Status,Membership,Member Since,Last Visit" + (former ? ",Client ID,End Date" : "")]
         for i in 0..<184 {
             let a = first[next(first.count)], b = last[next(last.count)]
-            let joined = Date().addingTimeInterval(-day * Double(40 + next(900)))
+            let joined = listDay.addingTimeInterval(-day * Double(40 + next(900)))
             let gap = [1, 2, 3, 5, 8, 13, 21, 34, 55, 90][next(10)]
-            let visit = Date().addingTimeInterval(-day * Double(gap))
+            let visit = listDay.addingTimeInterval(-day * Double(gap))
             let status = next(12) == 0 ? "Suspended" : "Active"
-            lines.append("\(a),\(b),\(a.lowercased()).\(b.lowercased())\(i)@example.com,(415) 555-01\(10 + next(89)),\(next(3) == 0 ? "Old Mill" : "Riverside"),\(status),\(next(4) == 0 ? "Annual" : "Monthly"),\(f.string(from: joined)),\(f.string(from: visit))")
+            lines.append("\(a),\(b),\(a.lowercased()).\(b.lowercased())\(i)@example.com,(415) 555-01\(10 + next(89)),\(next(3) == 0 ? "Old Mill" : "Riverside"),\(status),\(next(4) == 0 ? "Annual" : "Monthly"),\(f.string(from: joined)),\(f.string(from: visit))"
+                         + (former ? ",1000\(1000 + i)," : ""))
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Riverside members.csv")
+        if former {
+            // 96 people who left, from a week ago to a year and a half ago. A few can't be asked: no leaving date, or
+            // nothing to reach them by.
+            for i in 0..<96 {
+                let a = first[next(first.count)], b = last[next(last.count)]
+                let gone = 6 + next(540)
+                let left = listDay.addingTimeInterval(-day * Double(gone))
+                let stayed = [35, 60, 90, 150, 240, 380, 560, 800, 1100][next(9)]
+                let joined = left.addingTimeInterval(-day * Double(stayed))
+                let idle = [0, 1, 3, 6, 12, 25, 45, 80][next(8)]
+                let visit = left.addingTimeInterval(-day * Double(min(idle, stayed)))
+                let club = next(3) == 0 ? "Old Mill" : "Riverside", plan = next(4) == 0 ? "Annual" : "Monthly"
+                let phone = next(5) == 0 ? "" : "(415) 555-02\(10 + next(89))"
+                let email = i % 31 == 7 ? "" : "\(a.lowercased()).\(b.lowercased())\(200 + i)@example.com"
+                // A month on, about one in nine of them has joined again.
+                let again = back && i % 9 == 4 && gone >= 30 && gone <= 365
+                lines.append("\(a),\(b),\(email),\(i % 31 == 7 ? "" : phone),\(club),\(again ? "Active" : "Expired"),\(plan),\(f.string(from: joined)),\(f.string(from: again ? listDay.addingTimeInterval(day * 20) : visit)),2000\(1000 + i),\(again || i % 29 == 11 ? "" : f.string(from: left))")
+            }
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(back ? "Riverside members January.csv" : "Riverside members.csv")
         do { try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8); return url } catch { return nil }
     }
 }
