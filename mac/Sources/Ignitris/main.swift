@@ -151,7 +151,7 @@ if let text = ScreenShots.argument("--places-check") {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     Task { @MainActor in
-        await PlaceSearch.check(text)
+        await PlaceSearch.check(text, gym: ScreenShots.argument("--gym"))
         exit(0)
     }
     app.run()

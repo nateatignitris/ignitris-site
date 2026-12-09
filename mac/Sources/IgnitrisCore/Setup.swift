@@ -384,6 +384,23 @@ extension GymSetup {
         return name
     }
 
+    /// Whether a place fits what is typed, judged here without asking anyone. Every word typed has to start a word
+    /// of the place's name or of its address, and at least one of them a word of its name: "riv", "riverside mill"
+    /// and "river 2218" fit Riverside Strength on Mill Pond Rd; "mill" alone does not, since that is about a street
+    /// and not about this gym.
+    public static func placeFits(title: String, address: String, typed: String) -> Bool {
+        let wanted = words(typed), name = words(title), where_ = words(address)
+        func starts(_ list: [String], _ w: String) -> Bool { list.contains { $0.hasPrefix(w) } }
+        return wanted.contains { starts(name, $0) } && wanted.allSatisfy { starts(name, $0) || starts(where_, $0) }
+    }
+
+    /// Plain lower-case words, without accents. An apostrophe joins: "Gold’s Gym" is golds, gym.
+    static func words(_ text: String) -> [String] {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            .replacingOccurrences(of: "’", with: "").replacingOccurrences(of: "'", with: "")
+            .split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
     /// Between a shared name and the street that tells one gym from the next, the way groups write their own
     /// locations ("Larkhill Fitness – River Rd"). Not a comma: names are listed with commas between them.
     static let branch = " – "

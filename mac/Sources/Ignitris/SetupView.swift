@@ -725,6 +725,11 @@ struct LocationsEditor: View {
     @Environment(\.textScale) private var scale
 
     private var typed: String { newName.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The places in the list: the first few found that are not among the gym's locations yet. Once one is added
+    /// the next takes its row, so a group's gyms can be added one after the other from the same few letters.
+    private var shown: [PlaceHit] {
+        Array(search.hits.lazy.filter { setup.placeName(title: $0.title, address: $0.address) == nil }.prefix(PlaceSearch.most))
+    }
     /// The list is out from the first letter, before any place has been found: it opens with the name as typed.
     private var open: Bool { !typed.isEmpty && !hidden && (focused || onList || SetupDebug.typing != nil) }
 
@@ -736,7 +741,7 @@ struct LocationsEditor: View {
                 Glyph("magnifyingglass", size: 13 * scale).foregroundStyle(focused ? Theme.muted : Theme.faint)
                 TextField("", text: $newName, prompt: Text(setup.locations.isEmpty ? "Search for your gym, or type its name" : "Search for another, or type its name").foregroundStyle(Theme.faint))
                     .focused($focused)
-                    .onSubmit { choose(search.hits.first { $0.id == picked }) }
+                    .onSubmit { choose(shown.first { $0.id == picked }) }
                     .onKeyPress(.downArrow) { move(1) }
                     .onKeyPress(.upArrow) { move(-1) }
                     .onKeyPress(.escape) {
@@ -748,7 +753,7 @@ struct LocationsEditor: View {
             .fieldWell($focused)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { boxFrame = $0 }
             .floating(open) {
-                PlaceList(typed: typed, taken: setup.hasLocation(typed), hits: search.hits, picked: picked, choose: choose)
+                PlaceList(typed: typed, taken: setup.hasLocation(typed), hits: shown, picked: picked, choose: choose)
                     .onHover { onList = $0 }
             }
             .padding(.bottom, setup.locations.isEmpty ? 0 : 6)
@@ -779,9 +784,9 @@ struct LocationsEditor: View {
             draft?.wrappedValue = n
         }
         // The drawing beside the form shows the place the arrows are on, before it is added.
-        .onChange(of: picked) { _, id in draft?.wrappedValue = search.hits.first { $0.id == id }?.title ?? newName }
+        .onChange(of: picked) { _, id in draft?.wrappedValue = shown.first { $0.id == id }?.title ?? newName }
         // A new answer can drop the place the arrows were on. Return then goes back to the name as typed.
-        .onChange(of: search.hits) { _, hits in
+        .onChange(of: shown) { _, hits in
             if let p = picked, !hits.contains(where: { $0.id == p }) { picked = nil }
         }
         .onChange(of: open) { _, now in if !now { onList = false } }
@@ -792,10 +797,12 @@ struct LocationsEditor: View {
         }
         .onAppear {
             search.warm(near: centre)
+            // The gym's own name, from the question before: its gyms are then there from the first letter typed.
+            search.lookAhead(for: setup.business)
             if SetupDebug.typing != nil {
                 draft?.wrappedValue = newName
                 search.look(for: newName)
-                if let k = SetupDebug.pick, search.hits.indices.contains(k - 1) { picked = search.hits[k - 1].id }
+                if let k = SetupDebug.pick, shown.indices.contains(k - 1) { picked = shown[k - 1].id }
             }
         }
         .lights(.locations, when: focused)
@@ -829,8 +836,9 @@ struct LocationsEditor: View {
 
     /// Down and Up go through the rows: the name as typed, then each place.
     private func move(_ by: Int) -> KeyPress.Result {
-        guard open, !search.hits.isEmpty else { return .ignored }
-        let rows: [String?] = [nil] + search.hits.map(\.id)
+        let places = shown
+        guard open, !places.isEmpty else { return .ignored }
+        let rows: [String?] = [nil] + places.map(\.id)
         let at = rows.firstIndex(of: picked) ?? 0
         picked = rows[(at + by + rows.count) % rows.count]
         return .handled

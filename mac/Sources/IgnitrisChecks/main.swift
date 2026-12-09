@@ -462,5 +462,19 @@ do {
     check(false, "locations: \(error)")
 }
 
+// The gym's own places, looked up ahead: which of them fit what is typed.
+do {
+    func fits(_ typed: String, _ title: String = "Riverside Strength", _ address: String = "2218 NW Mill Pond Rd, Portland, OR") -> Bool {
+        GymSetup.placeFits(title: title, address: address, typed: typed)
+    }
+    check(fits("r") && fits("Riv") && fits("riverside str") && fits("strength"), "a place fits the start of any word of its name")
+    check(fits("river mill") && fits("riverside 2218") && fits("strength port"), "and a word of its address beside one of its name")
+    check(!fits("mill") && !fits("portland") && !fits("2218"), "its address alone is not about this gym")
+    check(!fits("") && !fits("  ") && !fits("x") && !fits("iverside") && !fits("river yoga"), "nothing typed, or another name, does not fit")
+    check(fits("gold", "Gold’s Gym", "901 Wayne Ave") && fits("golds gym", "Gold's Gym", "901 Wayne Ave") && fits("gold's", "Gold’s Gym", "901 Wayne Ave"),
+          "an apostrophe is neither here nor there")
+    check(fits("cafe", "Café Pilates", "1 Rue St") && fits("PILATES café", "Café Pilates", "1 Rue St"), "nor are accents and capitals")
+}
+
 print(failures == 0 ? "ALL \(passes) CHECKS PASS" : "\(failures) FAILED, \(passes) passed")
 exit(failures == 0 ? 0 : 1)
