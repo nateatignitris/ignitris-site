@@ -47,6 +47,8 @@ struct StepTrack: View {
     let current: Int
     /// The furthest step that may be opened. Nil: none can be clicked.
     var reached: Int? = nil
+    /// Which steps are done, when that isn't simply the ones before the current one.
+    var done: Set<Int>? = nil
     var go: ((Int) -> Void)? = nil
     @Namespace private var pill
     @Environment(\.textScale) private var scale
@@ -71,7 +73,7 @@ struct StepTrack: View {
     }
 
     private func step(_ i: Int, named: Bool) -> some View {
-        let done = i < current, on = i == current
+        let done = self.done.map { $0.contains(i) } ?? (i < current), on = i == current
         let open = go != nil && !on && i <= (reached ?? -1)
         let disc = (20 * min(scale, 1.25)).rounded()
         return Button { if open { go?(i) } } label: {
@@ -108,7 +110,7 @@ struct StepTrack: View {
         .buttonStyle(.plain)
         // Never greyed by the system: the step's own colours already say which can be opened.
         .allowsHitTesting(open)
-        .help(open ? "Go back to \(names[i])" : "")
+        .help(open ? "Open \(names[i])" : "")
         .accessibilityLabel("Step \(i + 1) of \(names.count), \(names[i])\(on ? ", current" : done ? ", done" : "")")
     }
 }

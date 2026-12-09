@@ -161,30 +161,36 @@ struct LiveStartView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
     let ws: Workspace
+    /// The step opened on the track. Nil: the next one to do.
+    @State private var picked: Int? = nil
 
     var body: some View {
         let m = ws.meta
         let setup = ws.snapshot.setup
         let first = (setup?.ownerName ?? m.director).split(separator: " ").first.map(String.init) ?? ""
         let steps = LaunchStep.all(ws, model)
-        let done = steps.filter { $0.state == .done }.count
+        let next = steps.firstIndex { $0.state == .next } ?? max(0, steps.count - 1)
+        let shown = min(picked ?? next, steps.count - 1)
         GeometryReader { geo in
             let width = max(560, min(geo.size.width, 1240) - 56)
             let narrow = width < 860 * min(scale, 1.25)
-            // Under the steps: the gym's own numbers on tiles, or its members once a list is in.
-            let below = (model.members == nil ? (narrow ? 300 : 148) : (narrow ? 250 : 196)) * scale + 18
-            // The steps take whatever height is left, so the whole page is on one screen when the window has room.
-            let spare = (geo.size.height - 24 - 24 - 18 - 96 * scale - below - LaunchSequence.head - LaunchSequence.foot) / CGFloat(max(steps.count, 1))
-            let rowHeight = min(132 * scale, max(0, spare))
-            let compact = spare < (narrow ? 132 : 112) * scale
             Page {
-                HStack(alignment: .center, spacing: 24) {
-                    PageHeader(title: first.isEmpty ? "You’re set up" : "You’re set up, \(first)",
-                               lede: "\(m.workspace) is ready for its data. Here is what’s done, and what comes next.",
-                               eyebrow: "Getting started")
-                    LaunchGauge(done: done, of: steps.count)
+                PageHeader(title: first.isEmpty ? "You’re set up" : "You’re set up, \(first)",
+                           lede: "\(m.workspace) is ready for its data. Here is what’s done, and what comes next.",
+                           eyebrow: "Getting started")
+                HStack(alignment: .top, spacing: 20) {
+                    LaunchCard(steps: steps, shown: shown, next: next) { picked = $0 == next ? nil : $0 } openSample: { model.openSample() }
+                    if !narrow {
+                        LaunchStack(steps: steps, shown: shown, head: 28, foot: 28)
+                            .padding(.horizontal, 8)
+                            .frame(width: min(380, max(260, width * 0.3)))
+                            .frame(maxHeight: .infinity)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).strokeBorder(Theme.edge, lineWidth: 1))
+                    }
                 }
-                LaunchSequence(steps: steps, width: width, rowHeight: rowHeight, compact: compact) { model.openSample() }
+                .frame(minHeight: 300 * min(scale, 1.25))
+                .fixedSize(horizontal: false, vertical: true)
                 if let r = model.members {
                     MemberSummary(ws: ws, read: r, width: width)
                 } else {
@@ -195,168 +201,90 @@ struct LiveStartView: View {
     }
 }
 
-/// How far along the gym is: a ring, the count set large, and what it counts.
-private struct LaunchGauge: View {
-    let done: Int
-    let of: Int
-    @Environment(\.textScale) private var scale
-
-    var body: some View {
-        HStack(spacing: 13) {
-            RingGauge(share: Double(done) / Double(max(of, 1)), size: 48 * min(scale, 1.2), line: 4.5, tone: Theme.positive) {
-                Glyph("flag.checkered", size: 13 * min(scale, 1.2)).foregroundStyle(Theme.muted)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Numeral("\(done)", style: .bigMetric, rigid: true)
-                Text("of \(of) done").textStyle(.body).foregroundStyle(Theme.muted).fixedSize()
-            }
-        }
-        .padding(.leading, 10).padding(.trailing, 18).padding(.vertical, 6)
-        .glass(radius: 20)
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(done) of \(of) done")
-    }
-}
-
-/// The steps: a stack of slabs, one per step, with each step written out on a note beside its slab. A step that
-/// is done is solid, the next one is lit, and the ones that come later are outlines.
-private struct LaunchSequence: View {
+/// The steps in the stepper card: the track, the open step written out, and what to do about it.
+private struct LaunchCard: View {
     let steps: [LaunchStep]
-    /// The width of the card.
-    let width: CGFloat
-    /// Rows are at least this tall, so the card can fill the window.
-    var rowHeight: CGFloat = 0
-    /// Each step's number, name and state on one line, and less room around the rows.
-    var compact = false
+    let shown: Int
+    /// The first step not done.
+    let next: Int
+    let open: (Int) -> Void
     let openSample: () -> Void
     @Environment(\.textScale) private var scale
-
-    /// The strips above and below the rows. The stack needs both to stand in.
-    static let head: CGFloat = 46
-    static let foot: CGFloat = 50
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var last = 0
 
     var body: some View {
-        let narrow = width < 860 * min(scale, 1.25)
-        let stackWidth = narrow ? max(170, width * 0.26) : compact ? min(320, max(230, width * 0.28)) : min(372, max(240, width * 0.33))
-        let head = (compact ? Self.head - 6 : Self.head) * scale, foot = (compact ? Self.foot - 6 : Self.foot) * scale
-        HStack(spacing: 0) {
-            LaunchStack(steps: steps, head: head, foot: foot)
-                .frame(width: stackWidth)
-                .frame(maxHeight: .infinity)
-                .background {
-                    ZStack {
-                        Theme.well.opacity(0.5)
-                        DrawingGrid(pitch: 40, strength: 0.9)
-                    }
+        let step = steps[shown]
+        let forward = shown >= last
+        let state = step.state == .done ? "Done" : step.state == .next ? "Next" : "Later"
+        StepCard {
+            VStack(alignment: .leading, spacing: 0) {
+                StepTrack(names: steps.map(short), current: shown, reached: steps.count - 1,
+                          done: Set(steps.indices.filter { steps[$0].state == .done }), go: open)
+                ZStack(alignment: .topLeading) {
+                    StepHeading(count: "Step \(shown + 1) of \(steps.count) · \(state)", title: step.title, sub: step.detail.keepAmountsTogether)
+                        .padding(.horizontal, 16).padding(.top, 22)
+                        .id(shown)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .offset(x: forward ? 30 : -30).combined(with: .opacity),
+                            removal: .opacity.animation(.easeOut(duration: 0.1))))
                 }
-            VStack(spacing: 0) {
-                HStack(spacing: 9) {
-                    EyebrowTick()
-                    Text("Next steps").eyebrow(Theme.muted)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .clipped()
+                Spacer(minLength: 20)
+                HStack(spacing: 12) {
+                    Button(action: openSample) {
+                        HStack(spacing: 7) { Glyph("testtube.2", size: 12 * scale); Text("Open the Sample Gym") }
+                    }
+                    .buttonStyle(StepQuietStyle())
+                    .help("See Ignitris with a year of results")
+                    .fixedSize()
                     Spacer(minLength: 0)
-                }
-                .padding(.leading, 14).padding(.trailing, 22)
-                .frame(height: head)
-                ForEach(steps) { step in
-                    // Every row is as tall as the tallest, so the slabs can stand level with their rows.
-                    ZStack {
-                        ForEach(steps) { LaunchRow(step: $0, narrow: narrow, compact: compact).hidden() }
-                        LaunchRow(step: step, narrow: narrow, compact: compact)
+                    if shown != next {
+                        Button("Next Step") { open(next) }.buttonStyle(StepQuietStyle()).fixedSize()
                     }
-                    .frame(minHeight: rowHeight)
+                    action(step)
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { sample; Spacer(minLength: 0) }
-                    VStack(alignment: .leading, spacing: 2) { sample }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.leading, 14).padding(.trailing, 22)
-                .frame(minHeight: foot)
+                .padding(.horizontal, 16).padding(.bottom, 12)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .panel()
+        .animation(reduceMotion ? .easeOut(duration: 0.16) : StepLook.spring, value: shown)
+        .onChange(of: shown) { _, new in last = new }
     }
 
-    @ViewBuilder private var sample: some View {
-        HStack(spacing: 8) {
-            Glyph("testtube.2", size: 12 * scale).foregroundStyle(Theme.muted)
-            Text("Want to see Ignitris with a year of results?").textStyle(.label).foregroundStyle(Theme.muted).fixedSize()
+    /// The step's button: the dark pill for the one to do next, a light one otherwise. A step only the Ignitris
+    /// team can take says so instead.
+    @ViewBuilder private func action(_ step: LaunchStep) -> some View {
+        if let a = step.action {
+            if a.primary || step.state == .next {
+                StepGoButton(title: a.title, action: a.run)
+            } else {
+                Button(a.title, action: a.run).buttonStyle(StepBackStyle()).fixedSize()
+            }
+        } else {
+            Text(step.state == .later ? "Comes after the steps before it" : "The Ignitris team does this with you")
+                .font(.ig(12.5 * scale)).foregroundStyle(StepLook.faint).lineLimit(1)
         }
-        Button("Open the Sample Gym", action: openSample).buttonStyle(.quietAction).fixedSize()
+    }
+
+    /// The step's name on the track.
+    private func short(_ step: LaunchStep) -> String {
+        switch step.id {
+        case 1: "Your gym"
+        case 2: "Your members"
+        case 3: "Connect"
+        default: "First offers"
+        }
     }
 }
 
-/// One step, written out on a note: its number and state, what it is, and its button. The next step's note is
-/// lighter than the rest and carries the sheen bar.
-private struct LaunchRow: View {
-    let step: LaunchStep
-    var narrow = false
-    /// Less room above and below, for when the steps share the screen with other things.
-    var compact = false
-
-    var body: some View {
-        let next = step.state == .next, later = step.state == .later
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        HStack(alignment: .center, spacing: 0) {
-            // The end of the hairline that runs in from the step's slab.
-            Rectangle().fill(Color.fg.opacity(next ? 0.8 : later ? 0.2 : 0.4)).frame(width: 14, height: 1)
-            HStack(alignment: .center, spacing: 0) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 1.5).fill(Color.fg.opacity(later ? 0.12 : 0.3))
-                    if next { SheenBar(width: 3) }
-                }
-                .frame(width: 3)
-                .padding(.vertical, compact ? 12 : 15)
-                VStack(alignment: .leading, spacing: compact ? 4 : 6) {
-                    // Done steps tick themselves off in order, one after the next.
-                    let number = HStack(spacing: 8) {
-                        CheckRing(mark: step.state == .done ? .done : next ? .next : .later, size: 17, delay: Double(step.id - 1) * 0.16,
-                                  seenKey: "step-\(step.id)")
-                        Text(String(format: "%02d", step.id)).eyebrow(Theme.muted)
-                    }
-                    let chip = Chip(text: step.state == .done ? "Done" : next ? "Next" : "Later",
-                                    color: step.state == .done ? Theme.positive : next ? Theme.text : Theme.neutral, hollow: later)
-                    let title = Text(step.title).textStyle(.title).foregroundStyle(later ? Theme.text.opacity(0.78) : Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if compact && !narrow {
-                        // One line: the number, what it is, and its state.
-                        HStack(alignment: .center, spacing: 10) { number; title; chip }
-                    } else {
-                        HStack(spacing: 10) { number; chip }
-                        title
-                    }
-                    Text(step.detail.keepAmountsTogether).textStyle(narrow ? .label : .body).foregroundStyle(Theme.muted)
-                        .frame(maxWidth: 640, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if narrow, let a = step.action { button(a).padding(.top, 4) }
-                }
-                .padding(.leading, 14).padding(.vertical, compact ? 10 : 14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !narrow, let a = step.action { button(a).padding(.leading, 16) }
-            }
-            .padding(.leading, 12).padding(.trailing, 14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(shape.fill(Color.fg.opacity(next ? 0.085 : 0.032)))
-            .overlay(shape.strokeBorder(LinearGradient(colors: [Color.fg.opacity(next ? 0.24 : 0.1), Color.fg.opacity(0.035)], startPoint: .top, endPoint: .bottom)))
-        }
-        .padding(.trailing, 14).padding(.vertical, 4)
-        .accessibilityElement(children: .contain)
-    }
-
-    private func button(_ a: LaunchStep.Action) -> some View {
-        Button(a.title, action: a.run)
-            .buttonStyle(a.primary ? ConsoleButtonStyle.primaryAction : ConsoleButtonStyle.secondaryAction)
-            .controlSize(.large)
-            .fixedSize()
-    }
-}
-
-/// The picture of the steps: one slab per step, each standing level with its row, with a hairline running from
-/// the slab to the row.
+/// The picture of the steps beside the card: one slab per step, stacked. Done ones are solid, the one open in the
+/// card is lit, and the ones still to come are outlines.
 private struct LaunchStack: View {
     let steps: [LaunchStep]
+    /// The step open in the card: its slab is lit.
+    var shown: Int? = nil
     let head: CGFloat
     let foot: CGFloat
 
@@ -365,7 +293,7 @@ private struct LaunchStack: View {
             let n = steps.count
             guard n > 0 else { return }
             let row = (size.height - head - foot) / CGFloat(n)
-            let left: CGFloat = 18, lead: CGFloat = 30
+            let left: CGFloat = 18, lead: CGFloat = 18
             // As big as the strips above and below the rows, and the width, allow.
             // As well, a slab stops short of the mark on the one below it.
             let s = max(40, min((head + row / 2 - 12) / 0.6, (row / 2 + foot - 12) / 0.6, (row - 15) / 0.7,
@@ -376,23 +304,13 @@ private struct LaunchStack: View {
                 // The middle of the slab's right-hand wall is level with the middle of its row.
                 let mid = head + row * (CGFloat(i) + 0.5)
                 return IsoSlab(center: CGPoint(x: x, y: mid + thick / 2), side: s, height: thick,
-                               look: step.state == .done ? .solid : step.state == .next ? .lit : .wire,
+                               look: i == (shown ?? -1) || (shown == nil && step.state == .next) ? .lit : step.state == .done ? .solid : .wire,
                                glyph: .symbol(step.glyph), edge: step.state == .done ? Theme.positive : nil)
             }
             // Furthest first: the lowest slab is drawn first so the ones above overlap it.
             for i in stride(from: n - 1, through: 0, by: -1) {
                 Iso.draw(slabs[i], in: &ctx)
                 if i > 0 { Iso.connect(IsoSlab(center: slabs[i - 1].center, side: s, height: 0), slabs[i], in: &ctx) }
-            }
-            for (i, step) in steps.enumerated() {
-                let mid = head + row * (CGFloat(i) + 0.5)
-                let from = x + s * Iso.cx + 5
-                let alpha: Double = step.state == .next ? 0.8 : step.state == .later ? 0.2 : 0.4
-                ctx.stroke(Path(roundedRect: CGRect(x: from, y: mid - 3.5, width: 7, height: 7), cornerRadius: 1),
-                           with: .color(Color.fg.opacity(min(1, alpha + 0.3))), lineWidth: 1)
-                var line = Path()
-                line.move(to: CGPoint(x: from + 7, y: mid)); line.addLine(to: CGPoint(x: size.width, y: mid))
-                ctx.stroke(line, with: .color(Color.fg.opacity(alpha)), lineWidth: 1)
             }
         }
         .accessibilityHidden(true)
