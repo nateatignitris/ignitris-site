@@ -41,6 +41,8 @@ struct SetupView: View {
                 GeometryReader { geo in layout(s, page: pg, pos: pos, in: geo.size) }
             }
         }
+        // The list of places that drops from the location box is drawn here, over the card and its foot.
+        .floatHost()
         .environment(light)
         .onChange(of: s.step) { old, new in
             showMissing = false
@@ -201,9 +203,19 @@ struct SetupView: View {
     }
 }
 
+#if DEBUG
+/// Set by a `--snapshot` scene to open setup at a question with something typed, as `--page` and `--typing` do.
+@MainActor enum SetupScene {
+    static var page: Int?
+    static var typing: String?
+    static var pick: Int?
+}
+#endif
+
 /// For pictures drawn by `--snapshot` in a debug build: `--page 0…3` opens the step at that question, and
 /// `--spot dues` (or fee, stay, members, locations, limit, share, file, system) draws the picture as it is while
-/// that field has the cursor. Does nothing anywhere else.
+/// that field has the cursor. `--typing River` draws the locations question with that in its box and the list of
+/// places open, and `--pick 2` with the second place chosen. Does nothing anywhere else.
 @MainActor private enum SetupDebug {
     static func argument(_ name: String) -> String? {
         #if DEBUG
@@ -216,7 +228,26 @@ struct SetupView: View {
         #endif
     }
 
-    static var page: Int { (argument("--page") ?? argument("--part")).flatMap { Int($0) }.map { max(0, min($0, GymSetup.programIDs.count)) } ?? 0 }
+    static var page: Int {
+        #if DEBUG
+        if let p = SetupScene.page { return p }
+        #endif
+        return (argument("--page") ?? argument("--part")).flatMap { Int($0) }.map { max(0, min($0, GymSetup.programIDs.count)) } ?? 0
+    }
+
+    static var typing: String? {
+        #if DEBUG
+        if let t = SetupScene.typing { return t }
+        #endif
+        return argument("--typing")
+    }
+
+    static var pick: Int? {
+        #if DEBUG
+        if let p = SetupScene.pick { return p }
+        #endif
+        return argument("--pick").flatMap { Int($0) }
+    }
 
     static var spot: SetupSpot? {
         switch argument("--spot") {
@@ -333,7 +364,7 @@ enum SetupPages {
         switch step {
         case .gym:
             return ["The name your members know, and who you are.",
-                    "Add each one by the name your staff use. Press Return after each.",
+                    "Search for each one, or type the name your staff use. Press Return after each.",
                     "Rough numbers are fine. They set what a new member is worth to you."][safe: page] ?? ""
         case .members:
             return page == 0 ? "Ignitris reads your members from it. You can change this later."
@@ -662,7 +693,7 @@ private struct ChoicePills<Value: Hashable>: View {
 }
 
 /// The small flat slab that marks a location in a list, as in the drawing beside it.
-private struct SlabMark: View {
+struct SlabMark: View {
     var color: Color = Color.fg.opacity(0.6)
     var size: CGFloat = 8
     var body: some View {
@@ -676,22 +707,58 @@ private struct SlabMark: View {
 }
 
 struct LocationsEditor: View {
-    @Binding var locations: [String]
+    @Binding var setup: GymSetup
     /// What is being typed for the next location, for the drawing beside the form.
     var draft: Binding<String>? = nil
-    @State private var newName = ""
+    @Environment(AppModel.self) private var model
+    @State private var newName = SetupDebug.typing ?? ""
+    @State private var search = PlaceSearch()
+    /// The place Return adds. nil adds the name as typed.
+    @State private var picked: String? = nil
+    /// Escape puts the list away until the next letter.
+    @State private var hidden = false
+    /// The pointer is on the list, so a click there lands even if the box gives up the cursor first.
+    @State private var onList = false
+    /// Where the box is in the window, to tell a click in it from a click anywhere else.
+    @State private var boxFrame: CGRect = .zero
     @FocusState private var focused: Bool
     @Environment(\.textScale) private var scale
 
+    private var typed: String { newName.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The list is out from the first letter, before any place has been found: it opens with the name as typed.
+    private var open: Bool { !typed.isEmpty && !hidden && (focused || onList || SetupDebug.typing != nil) }
+
     var body: some View {
+        // The box stays where it is as the list under it grows: type, Return, type, Return, without the box
+        // moving down each time, and with the whole card under it for the list of places to drop into.
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(locations.enumerated()), id: \.element) { i, name in
+            HStack(spacing: 9) {
+                Glyph("magnifyingglass", size: 13 * scale).foregroundStyle(focused ? Theme.muted : Theme.faint)
+                TextField("", text: $newName, prompt: Text(setup.locations.isEmpty ? "Search for your gym, or type its name" : "Search for another, or type its name").foregroundStyle(Theme.faint))
+                    .focused($focused)
+                    .onSubmit { choose(search.hits.first { $0.id == picked }) }
+                    .onKeyPress(.downArrow) { move(1) }
+                    .onKeyPress(.upArrow) { move(-1) }
+                    .onKeyPress(.escape) {
+                        guard open else { return .ignored }
+                        hidden = true
+                        return .handled
+                    }
+            }
+            .fieldWell($focused)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { boxFrame = $0 }
+            .floating(open) {
+                PlaceList(typed: typed, taken: setup.hasLocation(typed), hits: search.hits, picked: picked, choose: choose)
+                    .onHover { onList = $0 }
+            }
+            .padding(.bottom, setup.locations.isEmpty ? 0 : 6)
+            ForEach(Array(setup.locations.enumerated()), id: \.element) { i, name in
                 HStack(spacing: 10) {
                     Text(String(format: "%02d", i + 1)).eyebrow(Theme.muted)
                     SlabMark()
-                    Text(name).textStyle(.body).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                    title(name)
                     Spacer(minLength: 4)
-                    Button { locations.removeAll { $0 == name } } label: {
+                    Button { setup.removeLocation(name) } label: {
                         Glyph("xmark", size: 10 * scale).foregroundStyle(Theme.muted)
                             .frame(width: 24 * scale, height: 24 * scale).contentShape(Rectangle())
                     }
@@ -703,26 +770,87 @@ struct LocationsEditor: View {
                 .background(Color.fg.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
             }
-            HStack(spacing: 8) {
-                TextField("", text: $newName, prompt: Text(locations.isEmpty ? "First location, for example Riverside" : "Another location").foregroundStyle(Theme.faint))
-                    .focused($focused)
-                    .onSubmit(add)
-                    .fieldWell($focused)
-                Button("Add", action: add)
-                    .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding(.top, locations.isEmpty ? 0 : 2)
         }
         .frame(maxWidth: 460)
-        .onChange(of: newName) { _, n in draft?.wrappedValue = n }
+        .onChange(of: newName) { _, n in
+            picked = nil
+            hidden = false
+            search.look(for: n)
+            draft?.wrappedValue = n
+        }
+        // The drawing beside the form shows the place the arrows are on, before it is added.
+        .onChange(of: picked) { _, id in draft?.wrappedValue = search.hits.first { $0.id == id }?.title ?? newName }
+        // A new answer can drop the place the arrows were on. Return then goes back to the name as typed.
+        .onChange(of: search.hits) { _, hits in
+            if let p = picked, !hits.contains(where: { $0.id == p }) { picked = nil }
+        }
+        .onChange(of: open) { _, now in if !now { onList = false } }
+        // A click anywhere but in the box puts the list away, so it never stays over Back and Continue. A click on
+        // one of its rows has added that row by then.
+        .onClickAnywhere(while: open) { at in
+            if !boxFrame.contains(at) { hidden = true }
+        }
+        .onAppear {
+            search.warm(near: centre)
+            if SetupDebug.typing != nil {
+                draft?.wrappedValue = newName
+                search.look(for: newName)
+                if let k = SetupDebug.pick, search.hits.indices.contains(k - 1) { picked = search.hits[k - 1].id }
+            }
+        }
         .lights(.locations, when: focused)
     }
 
-    private func add() {
-        let n = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        defer { newName = ""; focused = true }
-        guard !n.isEmpty, !locations.contains(where: { $0.caseInsensitiveCompare(n) == .orderedSame }) else { return }
-        locations.append(n)
+    /// A location's name, with its address beside it when it was picked from the search. The address goes under the
+    /// name when the two don't fit on one line.
+    @ViewBuilder private func title(_ name: String) -> some View {
+        let label = Text(name).textStyle(.body).foregroundStyle(Theme.text)
+        if let address = setup.places?[name]?.address, !address.isEmpty {
+            let detail = Text(address).textStyle(.label).foregroundStyle(Theme.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { label.fixedSize(); detail.fixedSize() }
+                VStack(alignment: .leading, spacing: 1) {
+                    label.fixedSize(horizontal: false, vertical: true)
+                    detail.fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            label.fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The middle of the places already picked, once Apple Maps has said where they stand.
+    private var centre: (latitude: Double, longitude: Double)? {
+        let spots = (setup.places ?? [:]).values.compactMap { p in p.latitude.flatMap { lat in p.longitude.map { (lat, $0) } } }
+        guard !spots.isEmpty else { return nil }
+        return (spots.map(\.0).reduce(0, +) / Double(spots.count), spots.map(\.1).reduce(0, +) / Double(spots.count))
+    }
+
+    /// Down and Up go through the rows: the name as typed, then each place.
+    private func move(_ by: Int) -> KeyPress.Result {
+        guard open, !search.hits.isEmpty else { return .ignored }
+        let rows: [String?] = [nil] + search.hits.map(\.id)
+        let at = rows.firstIndex(of: picked) ?? 0
+        picked = rows[(at + by + rows.count) % rows.count]
+        return .handled
+    }
+
+    /// Adds a place from the list, or with nil the name as typed.
+    private func choose(_ hit: PlaceHit?) {
+        defer { focused = true }
+        guard let hit else {
+            // A name already in the list stays in the box, under the line that says so.
+            if setup.addLocation(typed) || typed.isEmpty { newName = "" }
+            return
+        }
+        setup.addPlace(title: hit.title, address: hit.address)
+        newName = ""
+        // Where it stands comes a moment later and is kept with it. The next search then looks around there first.
+        Task {
+            guard let spot = await search.locate(hit) else { return }
+            model.placeLocated(title: hit.title, address: hit.address, latitude: spot.latitude, longitude: spot.longitude)
+        }
     }
 }
 
@@ -866,7 +994,7 @@ struct GymStep: View {
         let s = model.setupBinding
         switch page {
         case 0: business(s)
-        case 1: LocationsEditor(locations: s.locations, draft: draft)
+        case 1: LocationsEditor(setup: s, draft: draft)
         default: money(s)
         }
     }

@@ -77,6 +77,19 @@ public struct ProgramInfo: Sendable {
     public let mature: Int
 }
 
+/// A location found by searching for it: its address as one line, and its spot on the map.
+public struct SetupPlace: Codable, Sendable, Equatable {
+    public var address: String
+    public var latitude: Double?
+    public var longitude: Double?
+
+    public init(address: String, latitude: Double? = nil, longitude: Double? = nil) {
+        self.address = address
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+}
+
 public struct GymSetup: Codable, Sendable, Equatable {
     public var step: SetupStep = .gym
     /// The furthest step reached, so the step list can jump back and forth.
@@ -88,6 +101,9 @@ public struct GymSetup: Codable, Sendable, Equatable {
     /// "owner" or "manager".
     public var role = "owner"
     public var locations: [String] = []
+    /// The locations that were picked from the place search, by the name each has in `locations`: its address, and
+    /// where it stands on the map once that is known. One typed by hand has none.
+    public var places: [String: SetupPlace]?
     public var members: Int?
     public var dues: Double?
     public var joiningFee: Double?
@@ -316,6 +332,84 @@ public struct GymSetup: Codable, Sendable, Equatable {
                         analyst: "", approvalOver: approvalOver ?? 0, feeShare: 0.2, approver: approver.trimmed,
                         system: systemName, siteID: siteNumber.isEmpty ? nil : siteNumber, budgets: budgets)
         return Snapshot(meta: meta, programs: progs, people: [], actions: [], sources: [], setup: answers)
+    }
+}
+
+// MARK: Locations
+
+extension GymSetup {
+    /// Whether a location already has this name, whatever its capitals.
+    public func hasLocation(_ name: String) -> Bool {
+        locations.contains { $0.caseInsensitiveCompare(name.trimmed) == .orderedSame }
+    }
+
+    /// Adds a location by the name typed. False when the name is empty or already in the list.
+    @discardableResult
+    public mutating func addLocation(_ name: String) -> Bool {
+        let n = name.trimmed
+        guard !n.isEmpty, !hasLocation(n) else { return false }
+        locations.append(n)
+        return true
+    }
+
+    /// Adds a place picked from the search and returns the name it was given, or nil when it is already in the list.
+    ///
+    /// A place goes by its own name. A group's gyms often share one ("Larkhill Fitness" five times), so from the
+    /// second on each is told apart by its street: "Larkhill Fitness – River Rd". The first is renamed the same way
+    /// at that moment, so the list reads as one set.
+    @discardableResult
+    public mutating func addPlace(title: String, address: String) -> String? {
+        let t = title.trimmed, a = address.trimmed
+        guard !t.isEmpty else { return nil }
+        // The same place a second time.
+        if placeName(title: t, address: a) != nil { return nil }
+        var name = t
+        // Shared once another location has the name, or once earlier ones were renamed for sharing it.
+        if hasLocation(t) || places?.keys.contains(where: { $0.hasPrefix(t + Self.branch) }) == true {
+            let street = Self.street(a), first = Self.firstPart(a)
+            guard let free = [street, first].filter({ !$0.isEmpty }).map({ t + Self.branch + $0 }).first(where: { !hasLocation($0) }) else { return nil }
+            name = free
+            if let i = locations.firstIndex(where: { $0.caseInsensitiveCompare(t) == .orderedSame }), let p = places?[locations[i]] {
+                let s = Self.street(p.address)
+                let renamed = t + Self.branch + s
+                if !s.isEmpty, !hasLocation(renamed), renamed != name {
+                    places?[locations[i]] = nil
+                    locations[i] = renamed
+                    places?[renamed] = p
+                }
+            }
+        }
+        locations.append(name)
+        places = (places ?? [:]).merging([name: SetupPlace(address: a)]) { _, new in new }
+        return name
+    }
+
+    /// Between a shared name and the street that tells one gym from the next, the way groups write their own
+    /// locations ("Larkhill Fitness – River Rd"). Not a comma: names are listed with commas between them.
+    static let branch = " – "
+
+    /// The name a picked place has in the list: its own, or its own with its street.
+    public func placeName(title: String, address: String) -> String? {
+        let t = title.trimmed, a = address.trimmed
+        return places?.first { $0.value.address == a && ($0.key == t || $0.key.hasPrefix(t + Self.branch)) }?.key
+    }
+
+    public mutating func removeLocation(_ name: String) {
+        locations.removeAll { $0 == name }
+        places?[name] = nil
+        if places?.isEmpty == true { places = nil }
+    }
+
+    /// The first part of an address: "12 River Rd" of "12 River Rd, Portland, OR".
+    static func firstPart(_ address: String) -> String {
+        address.split(separator: ",").first.map { String($0).trimmed } ?? ""
+    }
+
+    /// The street without its number: "River Rd" of "12 River Rd, Portland, OR", "High St" of "5-7 High St".
+    static func street(_ address: String) -> String {
+        let words = firstPart(address).split(separator: " ")
+        guard words.count > 1, let lead = words.first, lead.first?.isNumber == true else { return firstPart(address) }
+        return words.dropFirst().joined(separator: " ")
     }
 }
 

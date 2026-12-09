@@ -8,7 +8,8 @@
 	<!-- Save panels for reports, CSV lists and the audit trail. -->
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
-	<!-- Apple Maps tiles for the locations map. Only the map area on screen is asked for; no member data is sent. -->
+	<!-- Apple Maps: tiles for the locations map, and the places that match what is typed into the location box in
+	     setup. Only the map area on screen and the letters typed into that one box are sent; no member data is. -->
 	<key>com.apple.security.network.client</key>
 	<true/>
 	<!-- Printing the report. -->

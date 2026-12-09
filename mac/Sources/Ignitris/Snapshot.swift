@@ -11,13 +11,13 @@ import IgnitrisStore
 //                                                  [--program <id>] [--text 0…3]
 //
 // It uses its own throwaway data folder, never real data. Scenes: intro, welcome, signin, overview, programs, people,
-// person, approvals, data, report, setup1…setup4, start, members-empty, members, yoursetup, settings, failure,
+// person, approvals, data, report, setup1…setup4, places, start, members-empty, members, yoursetup, settings, failure,
 // change-offer and reimport. `--page N` opens a setup step or a sheet at its Nth question.
 
 @MainActor
 enum ScreenShots {
     static let all = ["intro", "welcome", "signin", "overview", "programs", "people", "person", "approvals", "data", "report",
-                      "setup1", "setup2", "setup3", "setup4", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb",
+                      "setup1", "setup2", "setup3", "setup4", "places", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb",
                       "change-offer", "reimport"]
 
     static func argument(_ name: String) -> String? {
@@ -74,6 +74,26 @@ enum ScreenShots {
                     await pause(0.8)
                     model.setup?.step = s.step
                 }
+                view = AnyView(SetupView())
+                wait = 1.2
+            case "places":
+                // The locations question with a name half typed and the list of places out under its box. --typing
+                // changes what is typed, --pick 1…5 draws it with that place chosen, --count how many are there already,
+                // and --typing "" draws the question with nothing typed.
+                model.signedIn = true
+                var s = filledSetup(owner: model.actor)
+                s.locations = ["Riverside"]
+                s.addPlace(title: "Riverside Strength", address: "2218 NW Mill Pond Rd, Portland, OR")
+                for k in 0..<max(0, (Int(argument("--count") ?? "") ?? 2) - 2) { s.addLocation(["Old Mill", "Harbor Point", "Cedar Park", "Oak Hill", "Kingsway", "Brookside", "Lakeview", "Fairview"][k % 8]) }
+                if argument("--count") == "0" { s.locations = []; s.places = nil }
+                // --twins: a second gym of the same name, so both are told apart by their streets.
+                if CommandLine.arguments.contains("--twins") { s.addPlace(title: "Riverside Strength", address: "410 SE Water Ave, Portland, OR") }
+                s.step = .gym
+                s.reached = .review
+                model.setup = s
+                SetupScene.page = 1
+                SetupScene.typing = argument("--typing") ?? "River"
+                SetupScene.pick = Int(argument("--pick") ?? "")
                 view = AnyView(SetupView())
                 wait = 1.2
             case "start", "members-empty", "members", "yoursetup":
@@ -169,7 +189,12 @@ enum ScreenShots {
             let out = folder.appendingPathComponent("\(scene).png")
             if await draw(view, model: model, size: size, wait: wait, to: out) { print(out.path) }
             else { FileHandle.standardError.write(Data("Couldn’t draw \(scene)\n".utf8)) }
-            if scene.hasPrefix("setup") { model.closeSetup() }
+            if scene.hasPrefix("setup") || scene == "places" {
+                model.closeSetup()
+                SetupScene.page = nil
+                SetupScene.typing = nil
+                SetupScene.pick = nil
+            }
         }
     }
 

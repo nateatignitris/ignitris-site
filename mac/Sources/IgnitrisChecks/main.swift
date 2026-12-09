@@ -438,5 +438,29 @@ do {
     check(false, "setup answers round trip: \(error)")
 }
 
+// Locations: typed by hand, or picked from the place search.
+do {
+    var g = GymSetup()
+    check(g.addLocation(" Riverside ") && !g.addLocation("riverside") && !g.addLocation("  "), "a typed location is added once")
+    check(g.addPlace(title: "Larkhill Fitness", address: "12 River Rd, Portland, OR") == "Larkhill Fitness", "a place goes by its own name")
+    check(g.addPlace(title: "Larkhill Fitness", address: "12 River Rd, Portland, OR") == nil, "the same place is not added twice")
+    check(g.addPlace(title: "Larkhill Fitness", address: "80 Mill St, Salem, OR") == "Larkhill Fitness – Mill St", "a second by that name is told apart by its street")
+    check(g.locations == ["Riverside", "Larkhill Fitness – River Rd", "Larkhill Fitness – Mill St"], "the first is renamed to match: \(g.locations)")
+    check(g.places?["Larkhill Fitness – River Rd"]?.address == "12 River Rd, Portland, OR" && g.places?["Larkhill Fitness"] == nil, "a renamed place keeps its address")
+    check(g.addPlace(title: "Larkhill Fitness", address: "12 River Rd, Portland, OR") == nil, "a renamed place is still not added twice")
+    check(g.addPlace(title: "Larkhill Fitness", address: "300 Mill St, Bend, OR") == "Larkhill Fitness – 300 Mill St", "two on streets of one name are told apart by the number")
+    check(g.addPlace(title: "Riverside", address: "4 Quay Ln, Bend, OR") == "Riverside – Quay Ln" && g.locations.first == "Riverside", "a name typed by hand is left as it was")
+    g.removeLocation("Larkhill Fitness – Mill St")
+    check(!g.hasLocation("Larkhill Fitness – Mill St") && g.places?["Larkhill Fitness – Mill St"] == nil && g.places?.count == 3, "removing a location forgets its place")
+    let back = try JSONDecoder().decode(GymSetup.self, from: try JSONEncoder().encode(g))
+    check(back == g, "places round trip")
+    // Answers saved before places existed still open.
+    var old = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(GymSetup())) as? [String: Any] ?? [:]
+    old["places"] = nil
+    check((try? JSONDecoder().decode(GymSetup.self, from: try JSONSerialization.data(withJSONObject: old))) != nil, "answers saved before places existed still open")
+} catch {
+    check(false, "locations: \(error)")
+}
+
 print(failures == 0 ? "ALL \(passes) CHECKS PASS" : "\(failures) FAILED, \(passes) passed")
 exit(failures == 0 ? 0 : 1)

@@ -145,6 +145,20 @@ if let i = CommandLine.arguments.firstIndex(of: "--export-report") {
 }
 
 #if DEBUG
+// `Ignitris --places-check "planet fitness"` runs the place search of setup against Apple Maps and prints how fast
+// each answer came (development builds only; see PlaceSearch.swift). It opens no window and no data.
+if let text = ScreenShots.argument("--places-check") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        await PlaceSearch.check(text)
+        exit(0)
+    }
+    app.run()
+}
+#endif
+
+#if DEBUG
 // `Ignitris --snapshot <folder>` draws every screen into PNGs and quits (development builds only; see Snapshot.swift).
 if let folder = ScreenShots.argument("--snapshot") {
     let app = NSApplication.shared

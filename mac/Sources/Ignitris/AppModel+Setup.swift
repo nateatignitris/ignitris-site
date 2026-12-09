@@ -240,6 +240,15 @@ extension AppModel {
         setup = s
     }
 
+    /// Notes where a picked place stands, once Apple Maps has said. Nothing happens if setup was closed or the place
+    /// removed in the meantime.
+    func placeLocated(title: String, address: String, latitude: Double, longitude: Double) {
+        guard var s = setup, let name = s.placeName(title: title, address: address) else { return }
+        s.places?[name]?.latitude = latitude
+        s.places?[name]?.longitude = longitude
+        setup = s
+    }
+
     // MARK: Starting
 
     /// Turns the answers into the gym's workspace: its snapshot, its first member list and the ledger entries
