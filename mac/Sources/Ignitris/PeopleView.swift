@@ -38,7 +38,7 @@ struct PeopleView: View {
             // About 1240 points of window. Narrower than that, the panel only shows once someone is picked.
             let wide = geo.size.width >= 1000
             let panel: CGFloat = wide ? min(400, max(368, geo.size.width * 0.335)) : 348
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 14) {
                     PageHeader(title: "People", lede: "Everyone Ignitris has decided for or is about to, and the comparison group kept on today’s offer. Select a person to see their offer and why.",
                                eyebrow: "Everyone in play")
@@ -63,7 +63,8 @@ struct PeopleView: View {
                     .transition(.opacity)
                 }
             }
-            .padding(.leading, 24).padding(.trailing, 14).padding(.top, 22).padding(.bottom, 14)
+            // The same margins as every other page: 28 either side, 24 above.
+            .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 16)
             .animation(reduceMotion || AppModel.isSnapshot ? nil : .easeOut(duration: 0.18), value: selected?.id)
         }
     }
@@ -798,9 +799,9 @@ private struct StatusTiles: View {
 
     var body: some View {
         let kinds = PeopleStatus.all
-        VStack(spacing: 10) {
-            HStack(spacing: 10) { tile(kinds[0]); tile(kinds[1]) }
-            HStack(spacing: 10) { tile(kinds[2]); tile(kinds[3]) }
+        VStack(spacing: 12) {
+            HStack(spacing: 12) { tile(kinds[0]); tile(kinds[1]) }
+            HStack(spacing: 12) { tile(kinds[2]); tile(kinds[3]) }
         }
     }
 
@@ -917,7 +918,8 @@ private struct PersonHeader: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .panel(fill: Theme.cardTop)
-        .litEdge()
+        // The same corner as the card under it, so the two edges lie on one line.
+        .litEdge(radius: 15)
     }
 
     @ViewBuilder private func chips(_ st: PersonStatus) -> some View {

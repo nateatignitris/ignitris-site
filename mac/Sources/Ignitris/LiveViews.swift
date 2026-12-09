@@ -986,7 +986,7 @@ private struct NoMembersYet: View {
             let width = max(520, min(geo.size.width, 1240) - 56)
             let wide = width >= 860 * min(scale, 1.25)
             // The card takes most of the window; what is left shows the first rows of the list to come.
-            let card = min(470, max(340 * min(scale, 1.2), geo.size.height - 96 * scale - 24 - 18 - 18 - 196))
+            let card = min(470, max(340 * min(scale, 1.2), geo.size.height - 96 * scale - 24 - 16 - 16 - 196))
             Page {
                 PageHeader(title: "No member list yet",
                            lede: "Once it’s in, you’ll see everyone by location, who has gone quiet and who is new.",
@@ -1300,7 +1300,7 @@ private struct LiveMemberList: View {
             let beside = geo.size.width >= 1000 + (scale - 1) * 640
             let panel = min(410, max(360, geo.size.width * 0.33)) * min(scale, 1.12)
             let short = geo.size.height < 700 * scale
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 14) {
                     PageHeader(title: "Members",
                                lede: "From \(read.file), brought in \(model.membersStoredAt.map { Format.when($0, now: .now) } ?? "earlier")."
@@ -1311,7 +1311,7 @@ private struct LiveMemberList: View {
                     if !beside {
                         LiveMemberBand(facts: facts, quietOn: model.membersQuietOnly) { model.membersQuietOnly.toggle() }
                     }
-                    filters(facts, filter: filter, count: rows.count, oneRow: (beside ? geo.size.width - panel - 14 : geo.size.width) - 56 >= 700 * scale)
+                    filters(facts, filter: filter, count: rows.count, oneRow: (beside ? geo.size.width - panel - 16 : geo.size.width) - 56 >= 700 * scale)
                     list(rows, facts: facts)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
@@ -1320,7 +1320,7 @@ private struct LiveMemberList: View {
                     ScrollView {
                         LiveMemberRead(facts: facts, picked: chosen, quietOnly: $model.membersQuietOnly)
                             .frame(width: panel)
-                            .frame(minHeight: geo.size.height - 38, alignment: .top)
+                            .frame(minHeight: geo.size.height - 40, alignment: .top)
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollIndicators(.automatic)
@@ -1328,7 +1328,7 @@ private struct LiveMemberList: View {
                     .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                 }
             }
-            .padding(.leading, 28).padding(.trailing, beside ? 14 : 28).padding(.top, 24).padding(.bottom, 14)
+            .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 16)
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         }
         .onChange(of: model.membersStoredAt) {

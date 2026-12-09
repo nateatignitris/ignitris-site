@@ -319,7 +319,13 @@ func initials(_ name: String) -> String {
 
 /// A calm colour of its own for each name, the same every time.
 func avatarTint(_ name: String) -> Color {
-    let tints: [UInt32] = [0x3A4C6B, 0x4B3F66, 0x2F5A50, 0x6A4B35, 0x4A5160, 0x5B3946, 0x35566A]
+    // Each has its own pale partner for the light look. Left to the automatic pairing, the mid-dark ones stayed
+    // dark there and their near-black initials could not be read.
+    let tints: [(UInt32, UInt32)] = [
+        (0x3A4C6B, 0xDCE5F4), (0x4B3F66, 0xE6E0F4), (0x2F5A50, 0xD8ECE6), (0x6A4B35, 0xF1E4D8),
+        (0x4A5160, 0xE4E7ED), (0x5B3946, 0xF3DFE6), (0x35566A, 0xD9E8F1),
+    ]
     let h = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
-    return Color(hex: tints[h % tints.count])
+    let t = tints[h % tints.count]
+    return Color(dark: t.0, light: t.1)
 }

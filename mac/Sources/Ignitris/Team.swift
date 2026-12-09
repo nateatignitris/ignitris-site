@@ -60,6 +60,8 @@ struct TeamStack: View {
                         .frame(width: size, height: size)
                         .background(Circle().fill(Color(hex: 0x24262B)))
                         .overlay(Circle().strokeBorder(Ov.bar, lineWidth: 2))
+                        // A hairline of its own, as the faces have: on the light bar the pale circle had no edge.
+                        .overlay(Circle().strokeBorder(Color.fg.opacity(0.12), lineWidth: 0.5).padding(2))
                         .offset(x: hover ? CGFloat(first.count) * 2.5 : 0)
                 }
             }

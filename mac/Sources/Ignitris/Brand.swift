@@ -516,7 +516,7 @@ struct SignInView: View {
                         RoundedRectangle(cornerRadius: 30, style: .continuous)
                             .fill(LinearGradient(colors: [.white.opacity(0.11), .white.opacity(0)], startPoint: .top, endPoint: .center))
                     }
-                    .shadow(color: .black.opacity(0.45), radius: 44, y: 22)
+                    .shadow(color: Color.shade.opacity(0.45), radius: 44, y: 22)
                     .opacity(shown ? 1 : 0)
                 }
                 .overlay {
@@ -559,8 +559,10 @@ struct SignInView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         // 8, as the Sign In button below it: the card is 30 with 22 of padding, so what sits in it is 30 − 22 = 8.
-        .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.1)))
+        // Sunk into the pane in the dark look; in the light one a paler inset, as a field is. Black on the light
+        // pane read as a grey slab.
+        .background(Zinc.pair(dark: (0, 0, 0), light: (1, 1, 1), opacity: 0.28, lightOpacity: 0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.fg.opacity(0.1)))
     }
 
     private var summary: String {

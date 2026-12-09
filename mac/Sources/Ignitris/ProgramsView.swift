@@ -110,7 +110,7 @@ private struct ProgramDetail: View {
     /// end just above the foot of the window.
     private func hero(tiles: Bool) -> CGFloat {
         guard pane > 0 else { return 420 }
-        let rest = 24 + headHeight + 18 + (tiles ? 18 + tilesHeight + 18 : 44)
+        let rest = 24 + headHeight + 16 + (tiles ? 16 + tilesHeight + 16 : 44)
         return min(max(pane - rest, 392), tiles ? 620 : 452)
     }
 
@@ -917,11 +917,11 @@ struct ResultTiles: View {
         }
         Group {
             if columns >= 4 {
-                HStack(spacing: 14) { total; given; rate; fee }
+                HStack(spacing: 16) { total; given; rate; fee }
             } else {
-                VStack(spacing: 14) {
-                    HStack(spacing: 14) { total; given }.fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 14) { rate; fee }.fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 16) {
+                    HStack(spacing: 16) { total; given }.fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 16) { rate; fee }.fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

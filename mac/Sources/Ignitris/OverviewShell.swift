@@ -328,11 +328,12 @@ private struct Avatar: View {
             if let photo {
                 Image(nsImage: photo).resizable().scaledToFill()
             } else {
-                LinearGradient(colors: [Color(hex: 0x55657D), Color(hex: 0x2C3644)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Circle().fill(Color(hex: 0xC9D2E0).opacity(0.85))
+                // In the light look the plate is pale and the figure white, as the other faces are pale there.
+                LinearGradient(colors: [Color(dark: 0x55657D, light: 0xDCE3EC), Color(dark: 0x2C3644, light: 0xBFCAD9)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle().fill(Color(dark: 0xC9D2E0, light: 0xFFFFFF).opacity(0.85))
                     .frame(width: size * 0.36, height: size * 0.36)
                     .offset(y: -size * 0.1)
-                Ellipse().fill(Color(hex: 0xC9D2E0).opacity(0.85))
+                Ellipse().fill(Color(dark: 0xC9D2E0, light: 0xFFFFFF).opacity(0.85))
                     .frame(width: size * 0.72, height: size * 0.5)
                     .offset(y: size * 0.4)
             }

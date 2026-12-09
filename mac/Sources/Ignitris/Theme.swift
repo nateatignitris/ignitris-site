@@ -50,13 +50,15 @@ enum Theme {
 
     // Meaning
     static let positive = Color(dark: 0x4ADE80, light: 0x16A34A)
-    static let caution = Color(dark: 0xFBBF24, light: 0xB45309)
+    /// On white this is a mustard, not a rust: at 0xB45309 it sat a few degrees from the orange of `tangerine` and
+    /// "waiting" could not be told from "left".
+    static let caution = Color(dark: 0xFBBF24, light: 0xA16207)
     static let negative = Color(dark: 0xF87171, light: 0xDC2626)
     static let neutral = Color(dark: 0xA1A1AA, light: 0x71717A)
     static let violet = Color(dark: 0xA78BFA, light: 0x7C3AED)
 
     // Tones for dots and thin bars (never fills behind text).
-    static let butter = Color(dark: 0xFBBF24, light: 0xB45309)
+    static let butter = Color(dark: 0xFBBF24, light: 0xCA8A04)
     static let tangerine = Color(dark: 0xFB923C, light: 0xEA580C)
     static let lilac = Color(dark: 0xA78BFA, light: 0x7C3AED)
     static let lime = Color(dark: 0x4ADE80, light: 0x16A34A)
@@ -579,7 +581,8 @@ struct Page<Content: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) { content }
+                // 16 between the parts of a page, the same as between the cards inside them.
+                VStack(alignment: .leading, spacing: 16) { content }
                     .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 44)
                     .frame(maxWidth: maxWidth, alignment: .leading)
                     .frame(maxWidth: .infinity)

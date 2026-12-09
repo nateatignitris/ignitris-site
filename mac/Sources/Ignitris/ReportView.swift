@@ -84,14 +84,17 @@ struct ReportView: View {
             // The panel never scrolls with the pages. It shows as much as fits (the tallest drawing first), and
             // scrolls on its own, with its scroller showing, only when even the leanest does not.
             ViewThatFits(in: .vertical) {
-                panel(Fit(drawing: 240, notes: true), pick)
-                panel(Fit(drawing: 204, notes: true), pick)
-                panel(Fit(drawing: 204), pick)
-                panel(Fit(drawing: 168), pick)
-                panel(Fit(drawing: 168, compact: true), pick)
-                panel(Fit(drawing: 152, compact: true), pick)
-                panel(Fit(drawing: 136, compact: true), pick)
-                panel(Fit(drawing: 116, compact: true), pick)
+                // Each choice takes up what room is left over, so the column ends level with the pages beside it
+                // rather than a little short of them. A choice is only used when the one above it is too tall, so
+                // what is left over is never much: the drawing takes it all.
+                panel(Fit(drawing: 240, notes: true, grow: 170), pick)
+                panel(Fit(drawing: 204, notes: true, grow: 150), pick)
+                panel(Fit(drawing: 204, grow: 150), pick)
+                panel(Fit(drawing: 168, grow: 150), pick)
+                panel(Fit(drawing: 168, compact: true, grow: 150), pick)
+                panel(Fit(drawing: 152, compact: true, grow: 150), pick)
+                panel(Fit(drawing: 136, compact: true, grow: 150), pick)
+                panel(Fit(drawing: 116, compact: true, grow: 150), pick)
                 panel(Fit(drawing: nil, compact: true), pick)
                 ScrollView { panel(Fit(drawing: nil, compact: true), pick).padding(.bottom, 6) }
                     .scrollContentBackground(.hidden)
@@ -108,6 +111,8 @@ struct ReportView: View {
         var drawing: CGFloat?
         var notes = false
         var compact = false
+        /// Spare room the drawing takes up, so the column ends level with the pages.
+        var grow: CGFloat = 0
     }
 
     private func panel(_ fit: Fit, _ pick: Binding<Int>) -> some View {
@@ -118,7 +123,7 @@ struct ReportView: View {
                 printButton(wide: false)
             }
             if let intro, let e = ws.estimate(intro) {
-                Glance(ws: ws, prog: intro, e: e, drawing: fit.drawing, compact: fit.compact)
+                Glance(ws: ws, prog: intro, e: e, drawing: fit.drawing, compact: fit.compact, grow: fit.grow)
                 HStack(spacing: 12) {
                     gainTile(intro, e, compact: fit.compact)
                     feeTile(e, prog: intro, compact: fit.compact)
@@ -126,8 +131,8 @@ struct ReportView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, maxHeight: fit.grow > 0 ? .infinity : nil, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: fit.grow == 0)
     }
 
     // MARK: Narrow: the title and the controls stay put, the numbers scroll away above the pages
@@ -300,7 +305,7 @@ private enum Desk {
     static let column: CGFloat = 344
     static let columnMax: CGFloat = 430
     /// The gap between the table and the panel, and the space around both (the same as every other page).
-    static let gap: CGFloat = 12
+    static let gap: CGFloat = 16
     static let outer: CGFloat = 28
     /// The least room either side of a page.
     static let margin: CGFloat = 20
@@ -545,6 +550,8 @@ private struct Glance: View {
     var drawing: CGFloat?
     /// A smaller total, where the panel is short of room and the drawing needs it more.
     var compact = false
+    /// Spare room the drawing may take, so the card ends level with the pages beside it.
+    var grow: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -580,7 +587,7 @@ private struct Glance: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
             if let drawing {
-                GroupPair(ignitris: mine, today: theirs, gap: Self.gap(mine, theirs), height: drawing)
+                GroupPair(ignitris: mine, today: theirs, gap: Self.gap(mine, theirs), height: drawing, grow: grow)
                     .padding(.top, 8)
             }
             HStack(alignment: .top, spacing: 8) {
@@ -715,6 +722,8 @@ private struct GroupPair: View {
     /// What to write on the difference, such as "55% less".
     var gap: String? = nil
     var height: CGFloat = 164
+    /// How far it may grow past `height` when the column has room to spare. Zero keeps it fixed.
+    var grow: CGFloat = 0
     @Environment(\.textScale) private var scale
 
     var body: some View {
@@ -783,7 +792,7 @@ private struct GroupPair: View {
             }
             .frame(height: plate)
         }
-        .frame(height: height)
+        .frame(minHeight: height, idealHeight: height, maxHeight: height + grow)
         .accessibilityElement()
         .accessibilityLabel("Given for every success: \(Format.usd(today, 2)) by the group kept on today’s offer, \(Format.usd(ignitris, 2)) by the group Ignitris decided for\(gap.map { ", \($0)" } ?? "")")
     }

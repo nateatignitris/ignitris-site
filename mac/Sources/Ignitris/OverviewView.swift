@@ -13,14 +13,14 @@ struct OverviewView: View {
         GeometryReader { geo in
             // Side by side when there is room; one above the other in a narrow window or at large text.
             let wide = geo.size.width >= 1040 * min(scale, 1.3)
-            let flowWidth = max(470 * min(scale, 1.2), (min(geo.size.width, 1480) - 76) * 0.385)
+            let flowWidth = max(470 * min(scale, 1.2), (min(geo.size.width, 1480) - 56) * 0.385)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .top, spacing: 16) {
                             heading
                             Spacer(minLength: 16)
-                            DayControl(ws: ws, day: $day).padding(.top, 8)
+                            DayControl(ws: ws, day: $day).padding(.top, 22)
                         }
                         VStack(alignment: .leading, spacing: 18) {
                             heading
@@ -42,9 +42,9 @@ struct OverviewView: View {
                             }
                         }
                     }
-                    .padding(.top, 26)
+                    .padding(.top, 18)
 
-                    ProgramsTable(ws: ws).padding(.top, 25)
+                    ProgramsTable(ws: ws).padding(.top, 24)
 
                     HStack(spacing: 8) {
                         if model.isSample {
@@ -56,7 +56,8 @@ struct OverviewView: View {
                     }
                     .padding(.top, 20)
                 }
-                .padding(.leading, 36).padding(.trailing, 38).padding(.top, 25).padding(.bottom, 24)
+                // The same margins as every other page: 28 either side, 24 above.
+                .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 24)
                 .frame(maxWidth: 1420, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
@@ -66,15 +67,16 @@ struct OverviewView: View {
     }
 
     private var heading: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Overview").ov(42, .regular, tracking: -1.1).foregroundStyle(Ov.text)
+        // The same three lines as every other page's header: a small line, the title, and what the page covers.
+        VStack(alignment: .leading, spacing: 8) {
+            Text("At a glance").eyebrow(Theme.muted).padding(.bottom, 2)
+            Text("Overview").textStyle(.pageTitle).foregroundStyle(Theme.text)
             HStack(spacing: 9) {
                 LocationsLink(ws: ws, label: Format.plural(ws.meta.clubs.count, model.vertical.site, model.vertical.sites), map: model.isSample)
                 Circle().fill(Ov.text3).frame(width: 3.4, height: 3.4).padding(.horizontal, 4)
                 Text("\(Format.int(Double(ws.meta.members))) \(model.vertical.customers)")
             }
             .ov(14.5).foregroundStyle(Ov.text2)
-            .padding(.top, 6)
         }
     }
 }
@@ -191,10 +193,11 @@ private struct ImpactPanel: View {
                 Spacer(minLength: 20)
             }
         }
-        .padding(.top, 20).padding(.horizontal, 26)
+        .padding(.top, 20).padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
-            RadialGradient(colors: [Color(hex: 0x496086, opacity: 0.19), .clear], center: UnitPoint(x: 0.85, y: 0.9), startRadius: 0, endRadius: 520)
+            // A faint cool light in the far corner. On white it is a pale blue: the dark one's grey-blue reads as dirt.
+            RadialGradient(colors: [Color(dark: 0x496086, light: 0xBFD3F2, opacity: 0.19), .clear], center: UnitPoint(x: 0.85, y: 0.9), startRadius: 0, endRadius: 520)
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         }
         .ovPanel([Ov.card, Ov.card])
@@ -654,7 +657,7 @@ private struct FlowPanel: View {
             }
             .padding(.top, 14)
         }
-        .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 18)
+        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 18)
         .frame(maxHeight: .infinity, alignment: .top)
         .ovPanel([Ov.card, Ov.card])
     }
