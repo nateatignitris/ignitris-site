@@ -9,6 +9,11 @@ struct SettingsView: View {
     @State private var confirmReset = false
     /// How tall the panes are, measured, so the window can be exactly as tall as what is in it.
     @State private var fitted: CGFloat = 0
+    /// Where each pane ends, measured from the top of the column, so a window too tall for the screen can stop
+    /// between two panes.
+    @State private var ends: [String: CGFloat] = [:]
+    @State private var menuHover = false
+    private static let column = "settings.column"
     @AppStorage("signInOnOpen") private var signInOnOpen = true
     @Environment(\.textScale) private var scale
 
@@ -29,6 +34,7 @@ struct SettingsView: View {
                 section("Your data") { yourData }
             }
             .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 20)
+            .coordinateSpace(name: Self.column)
             .background {
                 GeometryReader { g in
                     Color.clear.onChange(of: g.size.height, initial: true) { _, h in fitted = h }
@@ -36,6 +42,9 @@ struct SettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        // Whenever the window is shorter than the panes, the last of what shows fades out instead of being cut
+        // straight across. With everything in view, only the empty foot of the column is under the fade.
+        .footFade(20)
         .background { ConsoleGround(kind: .glass, grid: 80) }
         // The Settings window is its own scene, so it does not get the main window's button style.
         .buttonStyle(.secondaryAction)
@@ -57,7 +66,12 @@ struct SettingsView: View {
         // Before the first measure: what the panes come to at this text size.
         let rows = (workspaceChoices.count > 1 ? 1 : 0) - (model.isSample ? 0 : 1)
         let guess = 480 + 380 * scale + CGFloat(rows) * (36 + 10 * scale)
-        return max(360, min(fitted > 0 ? fitted : guess, room))
+        let whole = fitted > 0 ? fitted : guess
+        guard whole > room else { return max(360, whole) }
+        // Too tall for this screen: the window stops in the gap under the last pane that fits whole, so its edge
+        // never runs through a caption or half a line. The rest scrolls.
+        let stop = ends.values.map { $0 + 8 }.filter { $0 <= room }.max()
+        return max(360, stop ?? room)
     }
 
     /// A section: its caption in wide capitals on the glass, and its pane below. The caption of the lit thing
@@ -69,8 +83,14 @@ struct SettingsView: View {
                 Text(title).eyebrow(Theme.text).fixedSize()
                     .accessibilityAddTraits(.isHeader)
             }
-            .padding(.leading, 6)
+            // On the line every pane's own words start on: 16 in from the pane's edge.
+            .padding(.leading, 16)
             content()
+        }
+        .background {
+            GeometryReader { g in
+                Color.clear.onChange(of: g.frame(in: .named(Self.column)).maxY, initial: true) { _, y in ends[title] = y }
+            }
         }
     }
 
@@ -91,7 +111,6 @@ struct SettingsView: View {
                 Numeral(Format.pct(Double(model.textSize.scale), 0), style: .bigMetric, tone: Theme.text, rigid: true)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 4)
             // The four steps in four equal columns, and under each one its "Aa" at that size.
             ChoicePills(options: TextSize.allCases, label: \.label, name: "Text size", selection: $model.textSize)
             TypeSpecimen(selection: $model.textSize)
@@ -108,10 +127,11 @@ struct SettingsView: View {
                 }
                 Spacer(minLength: 8)
             }
-            .padding(.horizontal, 4).padding(.top, 8)
+            .padding(.top, 8)
             ChoicePills(options: Appearance.allCases, label: \.label, name: "Appearance", selection: $model.appearance)
         }
-        .padding(14)
+        // 16, as the lines of the panes below: the words, the pills and the drawing all start on one line.
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .panel(radius: 20)
     }
@@ -128,7 +148,8 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.leading, 2).padding(.trailing, 16).padding(.vertical, 10)
+        // 4 in, so the corner of the drawing's floor stands on the line the words of the other panes start on.
+        .padding(.leading, 4).padding(.trailing, 16).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .panel(radius: 20)
     }
@@ -205,7 +226,9 @@ struct SettingsView: View {
 
     private func name(_ r: WorkspaceRecord) -> String { r.isSample ? "Sample gym" : r.name }
 
-    /// Which gym is open, as a glass pill that opens the list of them.
+    /// Which gym is open, as a button that opens the list of them. It is the box of the two buttons under it (see
+    /// ConsoleButton): their letters, room, corner, fill and edge, so the three controls in this pane are one
+    /// shape and one height. It used to be a rounder, shaded pill.
     private var workspaceMenu: some View {
         let current = workspaceChoices.first { $0.id == model.record?.id }
         let title = current.map(name) ?? (model.isSample ? "Sample gym" : model.workspace?.meta.workspace ?? "")
@@ -216,19 +239,21 @@ struct SettingsView: View {
                 }
             }
         } label: {
-            HStack(spacing: 8) {
-                Text(title).textStyle(.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
+            let box = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            HStack(spacing: 7) {
+                Text(title).font(.ig(13.5 * scale, .medium)).foregroundStyle(Color(hex: 0xD7D9DD)).lineLimit(1)
                 Glyph("chevron.up.chevron.down", size: 10 * scale).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
-            .padding(.leading, 13).padding(.trailing, 11).padding(.vertical, 6)
-            .background(Color.fg.opacity(0.075), in: Capsule())
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.16), Color.fg.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
-            .contentShape(Capsule())
+            .padding(.leading, 12.5).padding(.trailing, 10.5).padding(.vertical, 6.5)
+            .background(Color(hex: menuHover ? 0x222429 : 0x1C1D21), in: box)
+            .overlay(box.strokeBorder(Color(hex: menuHover ? 0x474A51 : 0x37393E)))
+            .contentShape(box)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        .onHover { menuHover = $0 }
         .accessibilityLabel("Open")
         .accessibilityValue(title)
     }
@@ -294,8 +319,9 @@ private struct Row<Trailing: View>: View {
     }
 }
 
-/// An on/off switch with its sentence. On is a white track with an ink knob and the word "On", like every other
-/// thing the person has chosen; off is a dark well with the word "Off".
+/// An on/off switch with its sentence. On is the fill of a chosen button with the knob in that button's ink (a
+/// white knob on black in the light look, black on white in the dark) and the word "On"; off is an empty well
+/// with the word "Off". Each is one flat colour: shaded grey, the light look's On read as switched off.
 private struct Switch: View {
     @Binding var isOn: Bool
     let label: String
@@ -315,14 +341,11 @@ private struct Switch: View {
                 Text(isOn ? "On" : "Off").eyebrow(isOn ? Theme.text : Theme.muted)
                     .frame(minWidth: 26 * scale, alignment: .trailing)
                 ZStack(alignment: isOn ? .trailing : .leading) {
-                    Capsule().fill(isOn ? AnyShapeStyle(LinearGradient(colors: [.white, Color(hex: 0xDCDCE0)], startPoint: .top, endPoint: .bottom))
-                                        : AnyShapeStyle(Theme.well))
-                    Capsule().strokeBorder(isOn ? Color.fg.opacity(0.5) : Theme.lineStrong, lineWidth: 1)
+                    Capsule().fill(isOn ? Color(hex: 0xEAF0F8) : Theme.well)
+                    Capsule().strokeBorder(isOn ? Color.clear : Theme.lineStrong, lineWidth: 1)
                     Circle().fill(isOn ? Theme.ink : Theme.muted)
-                        .overlay(Circle().strokeBorder(Color.fg.opacity(isOn ? 0.14 : 0.3), lineWidth: 1))
                         .frame(width: 20 * k, height: 20 * k)
                         .padding(3)
-                        .shadow(color: Color.shade.opacity(0.35), radius: 2, y: 1)
                 }
                 .frame(width: 46 * k, height: 26 * k)
             }

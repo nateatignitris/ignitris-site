@@ -273,9 +273,16 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
                                        label: rowLabel, cell: cell, tap: tapped, open: open, menu: menu, memo: memo)
                     }
                 }
-                .padding(.vertical, 4)
             }
+            // Margins of the scroll view, not padding on the rows: a jump to the first row then leaves the list
+            // exactly where it rests, instead of 4 points up. The foot margin is the height of the fade below, so
+            // the last row of all is read at full strength.
+            .contentMargins(.top, 4, for: .scrollContent)
+            .contentMargins(.bottom, ConsoleListMetrics.fade, for: .scrollContent)
             .scrollContentBackground(.hidden)
+            // The window cuts the list wherever it happens to: the last points fade out, so a row cut through
+            // its second line reads as "more below" and no rule is left lying along the card's edge.
+            .footFade(ConsoleListMetrics.fade)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { memo.viewport = $0 }
             .onChange(of: picked) { _, id in
                 // Picked with the keys, or from outside the list (a plot, another screen): bring it into view.
@@ -419,6 +426,8 @@ private enum ConsoleListMetrics {
     static let pad: CGFloat = 14
     /// Between columns.
     static let gap: CGFloat = 12
+    /// How much of the foot of the rows fades out.
+    static let fade: CGFloat = 22
 
     /// `--list-focus` draws the focus edge in a snapshot, where no window ever has the keys.
     #if DEBUG

@@ -297,7 +297,8 @@ private enum PeopleStatus {
     static func label(_ key: String) -> String? { all.first { $0.key == key }?.label }
 }
 
-/// A menu that looks like a chip: what is picked, and a small arrow. Brighter when it narrows the list.
+/// A menu that looks like a small field: what is picked, and a small arrow. A dot and a darker edge when it
+/// narrows the list.
 private struct MenuChip<Content: View>: View {
     let title: String
     let value: String
@@ -305,6 +306,7 @@ private struct MenuChip<Content: View>: View {
     var icon: String? = nil
     @ViewBuilder var content: Content
     @State private var hover = false
+    private let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
     var body: some View {
         Menu {
@@ -318,9 +320,10 @@ private struct MenuChip<Content: View>: View {
                     .foregroundStyle(icon == nil ? Theme.muted : Theme.text)
             }
             .padding(.horizontal, 12).padding(.vertical, 7.5)
-            .background(Capsule().fill(Color.fg.opacity(on ? 0.14 : hover ? 0.1 : 0.055)))
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(on ? 0.34 : 0.17), Color.fg.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
-            .contentShape(Capsule())
+            // The same white box and hairline as the search field and the count beside it: one family of controls.
+            .background(hover || on ? Ov.controlHover : Ov.control, in: shape)
+            .overlay(shape.strokeBorder(on ? Color.fg.opacity(0.34) : hover ? Ov.controlEdgeHover : Ov.controlEdge))
+            .contentShape(shape)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -366,7 +369,9 @@ private struct PeopleList: View {
             case .program:
                 Text(row.program).textStyle(cell.folded ? .small : .body).foregroundStyle(cell.folded ? Theme.muted : Theme.text).lineLimit(1)
             case .offer:
-                Text(row.offer).textStyle(cell.folded ? .label : .body).foregroundStyle(row.person.isIgnitris ? Theme.text : Theme.muted)
+                // The same ink for everyone. (The comparison group's offers used to be grey, with nothing on the
+                // page to say why: it read as a mistake. The group is a filter, and is named in the person's file.)
+                Text(row.offer).textStyle(cell.folded ? .label : .body).foregroundStyle(Theme.text)
                     .lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             case .chance:
                 if cell.folded {
@@ -374,7 +379,7 @@ private struct PeopleList: View {
                     Text("\(Format.pct(row.chance / 100, 0)) chance").textStyle(.label).foregroundStyle(Theme.text).lineLimit(1)
                 } else {
                     // The number keeps its width; the bar takes what is left of the column.
-                    ChanceBar(value: row.chance, width: max(cell.width - 40 * s - 9, 16))
+                    ChanceLine(value: row.chance, width: cell.width)
                 }
             case .status:
                 Chip(text: row.status.label, color: Theme.statusColor(row.status.kind))
@@ -560,7 +565,8 @@ private struct Scope: View {
                 grid.move(to: CGPoint(x: r.minX, y: y)); grid.addLine(to: CGPoint(x: r.maxX, y: y))
             }
             let everyOther = Int((t / 20).rounded()) % 2 == 0
-            if !compact || everyOther, at.map({ abs($0.x - x) > 30 * scale }) ?? true {
+            // The corner is named once, on the upright scale: a second "0%" under it only crowds it.
+            if t > 0, !compact || everyOther, at.map({ abs($0.x - x) > 30 * scale }) ?? true {
                 ctx.draw(Text(Format.pct(t / 100, 0)).font(small).foregroundColor(Theme.muted), at: CGPoint(x: x, y: r.maxY + 5), anchor: .top)
             }
             if !compact || t == 0 || t >= f.top - 0.01, at.map({ abs($0.y - y) > 17 * scale }) ?? true {
@@ -898,8 +904,9 @@ private struct PersonHeader: View {
                         Text("Person").eyebrow(Theme.muted)
                         Spacer(minLength: 6)
                         if let close {
+                            // The size of Approve and Decline on a row: one of the three button heights, not a fourth.
                             Button(action: close) { Label("Close", systemImage: "xmark") }
-                                .controlSize(.small)
+                                .controlSize(.regular)
                                 .keyboardShortcut(.cancelAction)
                                 .help("Close (Esc)")
                         }
@@ -1048,7 +1055,9 @@ struct Ladder: View {
         let s = ws.settings(prog)
         let given = ws.given(person)
         VStack(alignment: .leading, spacing: 8) {
-            Text("Each offer, by cost").eyebrow()
+            // Room under the heading before the drawing's own label. In a window of the usual height the file is
+            // cut just here, and the cut then falls in this gap instead of through that label.
+            Text("Each offer, by cost").eyebrow().padding(.bottom, 16)
             VStack(spacing: 6) {
                 OfferSteps(steps: prog.rungs.map { OfferSteps.Step(label: $0.label, cost: $0.cost) }, lit: given,
                            off: Set(prog.rungs.indices.filter { $0 > s.maxRung && $0 != given }),

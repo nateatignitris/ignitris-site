@@ -39,6 +39,7 @@ struct DataView: View {
                             StatChip(value: "\(sources.count)", label: sources.count == 1 ? "system" : "systems")
                             StatChip(value: Format.int(Double(sources.reduce(0) { $0 + $1.records })), label: "records on file")
                         }
+                        .centredOnTitleRow()
                     }
                 }
                 if sources.isEmpty {
@@ -529,22 +530,23 @@ private struct FlowBoard: View {
                 .offset(x: 20, y: 16)
                 .allowsHitTesting(false)
 
-                // Ignitris: the one lit thing, so its caption carries the sheen bar.
-                HStack(spacing: 10) {
-                    SheenBar(width: 3)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Ignitris").eyebrow(Theme.text)
-                        if counted {
-                            Numeral(Format.int(total), style: .metric, rigid: true)
-                            Text(plan.tall ? "records read\nso far today" : "records read so far today")
-                                .textStyle(.small).foregroundStyle(Theme.muted)
-                        } else {
-                            Text("No data yet").textStyle(.heading).foregroundStyle(Theme.text)
-                        }
+                // Ignitris: the one lit thing. In the wide drawing its words are centred over its slab, as the chip
+                // under the slab is. (They were set from a corner worked out for a wider block, with the bar that
+                // used to stand before them, and so sat some 11 points left of the slab.) In the tall drawing they
+                // keep their corner.
+                VStack(alignment: plan.tall ? .leading : .center, spacing: 2) {
+                    Text("Ignitris").eyebrow(Theme.text)
+                    if counted {
+                        Numeral(Format.int(total), style: .metric, rigid: true)
+                        Text(plan.tall ? "records read\nso far today" : "records read so far today")
+                            .textStyle(.small).foregroundStyle(Theme.muted)
+                    } else {
+                        Text("No data yet").textStyle(.heading).foregroundStyle(Theme.text)
                     }
                 }
                 .fixedSize()
-                .offset(x: plan.caption.x, y: plan.caption.y)
+                .alignmentGuide(.leading) { d in plan.tall ? -plan.caption.x : d[HorizontalAlignment.center] - plan.hub.x }
+                .offset(y: plan.caption.y)
                 .accessibilityElement(children: .combine)
                 .allowsHitTesting(false)
 
@@ -601,10 +603,10 @@ private struct FlowBoard: View {
         // The words beside Ignitris: on one line where there is room, on two in the tall drawing.
         let numeral = CGFloat(Format.int(total).count) * 17.5 * scale
         let named = capital("Ignitris") + 2
-        let cap = CGSize(width: 13 + max(Measure.text("records read so far today", size: 11.5 * scale) + 4, numeral, named),
+        let cap = CGSize(width: max(Measure.text("records read so far today", size: 11.5 * scale) + 4, numeral, named),
                          height: ceil(66 * scale))
-        let capT = CGSize(width: 13 + max(Measure.text("records read", size: 11.5 * scale) + 4, Measure.text("so far today", size: 11.5 * scale) + 4,
-                                          numeral, named),
+        let capT = CGSize(width: max(Measure.text("records read", size: 11.5 * scale) + 4, Measure.text("so far today", size: 11.5 * scale) + 4,
+                                     numeral, named),
                           height: ceil(80 * scale))
         return FlowPlan(width: width, records: sources.map(\.records), outs: outs.count, scale: scale, plateIn: plateIn, plateOut: plateOut,
                         labelIn: labelIn, labelOut: labelOut, caption: cap, tallCaption: capT, chip: chip)
@@ -838,8 +840,9 @@ private struct SystemTabs: View {
                     }
                     .foregroundStyle(on || hover == s.id ? Theme.text : Theme.muted)
                     .padding(.horizontal, 14).padding(.vertical, 7.5)
-                    .background(on ? Theme.lift : Color.fg.opacity(hover == s.id ? 0.085 : 0.05), in: Capsule())
-                    .overlay(Capsule().strokeBorder(on ? Color.fg.opacity(0.5) : Theme.line))
+                    // The same box and hairline as every other control: white in the light look, not grey.
+                    .background(on ? Theme.lift : hover == s.id ? Ov.controlHover : Ov.control, in: Capsule())
+                    .overlay(Capsule().strokeBorder(on ? Color.fg.opacity(0.5) : Ov.controlEdge))
                     .contentShape(Capsule())
                     .fixedSize()
                 }
@@ -963,10 +966,11 @@ private struct DailyCard: View {
         let days = (0..<n).map { ws.clock.addDays(ws.asOf, $0 - n + 1) }
         let shown = hover.flatMap { $0 < n ? $0 : nil } ?? n - 1
         VStack(alignment: .leading, spacing: 0) {
-            Text(n > 0 ? "Read each day, last \(Format.plural(n, "day", "days"))" : "Read each day").textStyle(.heading).foregroundStyle(Theme.text)
+            // The same title and line under it as the card beside this one.
+            Text(n > 0 ? "Read each day, last \(Format.plural(n, "day", "days"))" : "Read each day").textStyle(.title).foregroundStyle(Theme.text)
             if n > 0 {
                 Text("The last bar is \(Format.day(ws.asOf)) up to \(Format.clock(ws.asOf)), when the data was read.")
-                    .textStyle(.small).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 3)
+                    .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
                 HStack(alignment: .lastTextBaseline, spacing: 8) {
                     Numeral(Format.int(source.daily[shown]), style: .metric)
                     Text(shown == n - 1 ? "\(Format.day(days[shown])) so far" : Format.day(days[shown]))

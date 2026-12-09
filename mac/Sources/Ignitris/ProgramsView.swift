@@ -330,9 +330,11 @@ private struct ProgramHeader: View {
                     ProgramTabs(ws: ws, current: prog.id)
                 }
             }
+            // Wide enough for the three sentences on one line in a window of the usual width: at 720 the last one
+            // broke after "Counted as a".
             Text("\(prog.who). Decided \(prog.decides.lowerFirst). Counted as a success: \(prog.success.lowerFirst).")
                 .textStyle(.body).foregroundStyle(Theme.muted)
-                .frame(maxWidth: 720, alignment: .leading)
+                .frame(maxWidth: 1000, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -546,7 +548,8 @@ private struct StageCard: View {
 
     var body: some View {
         let stage = ws.stage(prog)
-        Tile(padding: 18) {
+        // The same 20 inside as the card beside it (it was 18), so their captions start on one line.
+        Tile {
             Caption("Stage")
             StageSlabs(stage: stage).padding(.top, 6)
             Spacer(minLength: 12)
@@ -1036,7 +1039,7 @@ private struct StepsCard: View {
         ZStack(alignment: .top) {
             DrawingGrid(pitch: 26, strength: 0.8)
             OffersDrawing(ws: ws, prog: prog, least: 92, most: 260)
-                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 14)
+                .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))

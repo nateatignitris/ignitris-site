@@ -405,12 +405,16 @@ private struct ZoomControl: View {
     private var higher: CGFloat? { ([fit] + Desk.steps).filter { $0 > zoom + 0.004 }.min() }
 
     var body: some View {
+        // The same box as the page tabs beside it (see Segments): their corner, fill and edge, and their height,
+        // which comes from the same letters with the same room round them. It was a taller pill next to a box.
+        let box = RoundedRectangle(cornerRadius: 9, style: .continuous)
         HStack(spacing: 0) {
             step("minus", "Show the pages smaller", to: lower)
             Button { pick = nil } label: {
-                Text(Format.pct(Double(zoom), 0)).textStyle(.label).fontWeight(.semibold)
+                Text(Format.pct(Double(zoom), 0)).textStyle(.bodyStrong).monospacedDigit()
                     .foregroundStyle(Theme.text)
-                    .frame(minWidth: 42 * scale).frame(maxHeight: .infinity)
+                    .padding(.vertical, 6)
+                    .frame(minWidth: 44 * scale)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -419,11 +423,11 @@ private struct ZoomControl: View {
             .accessibilityHint("Fits the pages to the width")
             step("plus", "Show the pages larger", to: higher)
         }
-        .padding(.horizontal, 3)
-        .frame(height: 15 + 17 * scale + 8)
-        .background(Color.fg.opacity(0.055), in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.line))
+        // As tall as the number and its room: the two steps stretch to that.
         .fixedSize()
+        .padding(3)
+        .background(Color(hex: 0x1C1D21), in: box)
+        .overlay(box.strokeBorder(Color(hex: 0x37393E)))
     }
 
     private func step(_ icon: String, _ words: String, to target: CGFloat?) -> some View {
@@ -525,13 +529,14 @@ private struct ContentsLine: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.fg.opacity(on ? 0.07 : hover ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .litEdge(on, radius: 12)
+            // The line ends on the card's inset, where the two buttons above it end, with their corner and one
+            // plain hairline. It used to reach 6 points past them on each side.
+            .background(Color.fg.opacity(on ? 0.07 : hover ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.fg.opacity(on ? 0.34 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .padding(.horizontal, -6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Go to page \(number), \(title)")
         .accessibilityValue(note ?? "")
@@ -559,7 +564,12 @@ private struct Glance: View {
                 Text("Extra value from \(prog.name.lowercased())").eyebrow()
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
-                if let f = ShareFigures.impact(ws) { ShareResultButton(figures: f).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 } }
+                // Pulled out by the 9 points of air at the side of its 30-point button, so the drawing itself ends on
+                // the card's inset, as on the Overview.
+                if let f = ShareFigures.impact(ws) {
+                    ShareResultButton(figures: f).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                        .padding(.trailing, -9)
+                }
             }
             Numeral(Format.usdSigned(e.total), style: compact ? .bigMetric : .hero, tone: Theme.text)
                 .padding(.top, 2)
@@ -833,11 +843,21 @@ private struct PaperOnTable<Paper: View>: View {
             }
             .padding(.top, index == 0 ? 18 : 34).padding(.bottom, 14)
             .overlay { if index > 0 { Guides().padding(.horizontal, -Desk.mark) } }
-            paper
-                .environment(\.paperTone, Ink.warm)
-                .frame(width: ReportPages.size.width, height: ReportPages.size.height)
-                .scaleEffect(zoom, anchor: .topLeading)
+            // The page is drawn at the size it is shown. Drawn at its printed size and then stretched, its letters
+            // were a picture pulled larger, and soft: here every letter is drawn afresh at the zoom.
+            Canvas { ctx, _ in
+                guard let sheet = ctx.resolveSymbol(id: 0) else { return }
+                ctx.scaleBy(x: zoom, y: zoom)
+                ctx.draw(sheet, in: CGRect(origin: .zero, size: ReportPages.size))
+            } symbols: {
+                paper
+                    .environment(\.paperTone, Ink.warm)
+                    .frame(width: ReportPages.size.width, height: ReportPages.size.height)
+                    .tag(0)
+            }
                 .frame(width: w, height: h, alignment: .topLeading)
+                // A drawing has no words for VoiceOver: it reads the page itself.
+                .accessibilityRepresentation { paper.environment(\.paperTone, Ink.warm) }
                 .background {
                     // A sheet lying on glass: a soft shadow under it, and its own light spilling a little round it.
                     ZStack {

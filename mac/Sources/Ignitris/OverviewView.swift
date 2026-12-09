@@ -152,7 +152,9 @@ private struct ImpactPanel: View {
                 Text(prog.map { "\(Self.singular($0.name)) impact" } ?? "Impact").ov(19, .regular, tracking: -0.3).foregroundStyle(Ov.text)
                 Spacer(minLength: 12)
                 rangeMenu(all)
-                if let f = ShareFigures.impact(ws) { ShareResultButton(figures: f).padding(.leading, 2) }
+                // The drawing sits in the middle of a 30-point button: pulled out by the 9 points of air to its
+                // right, so the drawing itself ends on the card's inset, over the end of the chart.
+                if let f = ShareFigures.impact(ws) { ShareResultButton(figures: f).padding(.leading, 2).padding(.trailing, -9) }
             }
             .frame(minHeight: 32 * min(scale, 1.2))
 
@@ -849,10 +851,11 @@ private struct OvButton: View {
             configuration.label
         }
         .labelStyle(TrailingIconLabel(hover: hover))
-        .ov(14.5, .medium)
+        // The height, the letters and the room at the sides of every other large button (it was 44 tall).
+        .ov(14, .medium)
         .foregroundStyle(primary ? Theme.ink : Ov.soft)
-        .padding(.leading, 18).padding(.trailing, 16)
-        .frame(height: 44 * min(scale, 1.2))
+        .padding(.leading, 15).padding(.trailing, 13)
+        .frame(height: 36 * min(scale, 1.2))
         .background {
             if primary {
                 RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Color(hex: 0xF4F7FB) : Color(hex: 0xEAF0F8))
@@ -923,10 +926,12 @@ private struct ProgramsTable: View {
                 .animation(.easeOut(duration: 0.15), value: hoverMore)
             }
             VStack(spacing: 0) {
+                // The headings of every other table (see ConsoleList): the same letters, height and faint band.
                 ProgramRowLayout(icon: { EmptyView() }, name: Text("Program"), audience: Text("Audience"),
                                  stage: Text("Stage"), gain: Text("Gain per person"), unit: Text(""), chevron: false, header: true)
-                    .ov(13).foregroundStyle(Ov.text3)
-                    .frame(height: 42 * min(scale, 1.2))
+                    .eyebrow(Theme.text.opacity(0.78))
+                    .frame(height: 26 + 14 * scale)
+                    .background(Color.fg.opacity(0.022))
                 ForEach(progs) { prog in ProgramRow(ws: ws, prog: prog) }
             }
             .ovPanel([Ov.card, Ov.card], radius: 12)

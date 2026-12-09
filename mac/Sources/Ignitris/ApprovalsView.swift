@@ -154,7 +154,7 @@ struct ApprovalsView: View {
             case .goes:
                 GoesCell(dest: line.row.action.dest, done: line.row.status == .delivered, verdict: line.verdict, folded: cell.folded)
             case .decision:
-                DecisionCell(approve: { model.approve(line.row.person) }, decline: { model.decline(line.row.person) })
+                DecisionCell(width: cell.width, approve: { model.approve(line.row.person) }, decline: { model.decline(line.row.person) })
             }
         }
         .onOpen { open($0.row) }
@@ -179,13 +179,15 @@ struct ApprovalsView: View {
     private func columns(_ filter: ActionStatus, _ s: CGFloat) -> [ConsoleColumn<ApprovalLine, DeskColumn>] {
         let waiting = filter == .approval
         var out: [ConsoleColumn<ApprovalLine, DeskColumn>] = [
-            ConsoleColumn(.person, "Person", width: .flexible(min: 150 * s, max: 236 * s), sort: KeyPathComparator(\.name)),
-            ConsoleColumn(.place, model.vertical.site.upperFirst, width: .fixed(98 * s), sort: KeyPathComparator(\.club),
-                          foldsInto: .person, foldOrder: 1),
-            ConsoleColumn(.offer, "Offer", width: .flexible(min: 168 * s, max: 300 * s), sort: KeyPathComparator(\.cost),
+            // The offer has no widest: whatever the others leave is its, so the last column always ends at the
+            // card's inset however wide the window.
+            ConsoleColumn(.person, "Person", width: .flexible(min: 150 * s, max: 280 * s), sort: KeyPathComparator(\.name)),
+            ConsoleColumn(.place, model.vertical.site.upperFirst, width: .flexible(min: 98 * s, max: 136 * s, weight: 0.5),
+                          sort: KeyPathComparator(\.club), foldsInto: .person, foldOrder: 1),
+            ConsoleColumn(.offer, "Offer", width: .flexible(min: 168 * s), sort: KeyPathComparator(\.cost),
                           foldsInto: .person, foldOrder: 2),
             // The waiting list sets a second chance under the first: room for its few words.
-            ConsoleColumn(.chance, "Chance", width: .flexible(min: waiting ? 98 * s : 40 * s + 33, max: 40 * s + 96, weight: 2),
+            ConsoleColumn(.chance, "Chance", width: .flexible(min: waiting ? 98 * s : 40 * s + 33, max: 40 * s + 136, weight: 2),
                           sort: KeyPathComparator(\.chance, order: .reverse), foldsInto: .person, foldOrder: 3),
             ConsoleColumn(.goes, Dest.heading(filter), width: .fixed(126 * s + 26), sort: KeyPathComparator(\.goes),
                           foldsInto: .offer, foldOrder: 0),
@@ -467,15 +469,14 @@ private struct DeskHeader: View {
     let desk: Desk
 
     var body: some View {
-        PageHeader(title: "Approvals", lede: lede, eyebrow: "Before the \(Format.sendTime) send")
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .topTrailing) {
-                if desk.needing > 0 { DecidedChip(decided: desk.decided, total: desk.needing) }
-            }
+        PageHeader(title: "Approvals", lede: lede, eyebrow: "Before the \(Format.sendTime) send") {
+            if desk.needing > 0 { DecidedChip(decided: desk.decided, total: desk.needing).centredOnTitleRow() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// "3 of 29 decided" as a ring that fills as the decisions are made, on a small pane of glass.
+/// "3 of 29 decided" as a ring that fills as the decisions are made, on a small flat card like every other.
 private struct DecidedChip: View {
     let decided: Int
     let total: Int
@@ -497,7 +498,7 @@ private struct DecidedChip: View {
             .fixedSize()
         }
         .padding(.leading, 9).padding(.trailing, 14).padding(.vertical, 8)
-        .glass(radius: 14)
+        .panel(radius: 12)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(decided) of \(total) offers that need a yes are decided")
     }
@@ -562,12 +563,10 @@ private struct ChanceCell: View {
         } else {
             VStack(alignment: .leading, spacing: 3) {
                 // The number keeps its width; the bar takes what is left of the column.
-                ChanceBar(value: chance, width: max(width - 40 * scale - 9, 16))
+                ChanceLine(value: chance, width: width)
                 if let instead {
-                    HStack(spacing: 5) {
-                        Text(Format.pct(instead.chance / 100, 0)).monospacedDigit().frame(minWidth: 38, alignment: .trailing)
-                        Text("with \(Format.price(instead.cost))")
-                    }
+                    // Starts on the same edge as the number above it and the heading above that.
+                    Text("\(Format.pct(instead.chance / 100, 0)) with \(Format.price(instead.cost))")
                     .textStyle(.small).foregroundStyle(Theme.muted)
                     .lineLimit(1).fixedSize()
                     .help("Their chance with \(instead.label.lowerFirst) (\(Format.price(instead.cost))), which goes out if this offer is declined or nobody decides.")
@@ -622,16 +621,22 @@ private struct GoesCell: View {
 /// The decision on a waiting row. Quiet on purpose: a column of white buttons would be the brightest thing on the
 /// page. The same two actions are in the row's menu, for the right mouse button and for VoiceOver.
 private struct DecisionCell: View {
+    /// The width of the column.
+    let width: CGFloat
     let approve: () -> Void
     let decline: () -> Void
 
     var body: some View {
-        HStack(spacing: 11) {
+        // Approve starts under the heading and the word Decline ends on the card's inset, where every row of the
+        // list ends. (The plain button keeps 2 points of room round its word: taken back here.)
+        HStack(spacing: 0) {
             Button("Approve", action: approve).buttonStyle(.secondaryAction)
+            Spacer(minLength: 11)
             Button("Decline", action: decline).buttonStyle(.quietAction)
         }
         .controlSize(.regular)
-        .fixedSize()
+        .padding(.trailing, -2)
+        .frame(width: width)
     }
 }
 
@@ -671,9 +676,6 @@ private struct Bench: View {
             if cut == .band { band } else { wide }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            DrawingGrid(pitch: 44, strength: 0.9).clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
         .panel()
     }
 
@@ -690,21 +692,16 @@ private struct Bench: View {
         return HStack(spacing: 0) {
             OfferBench(groups: plan.groups, top: tally.dearest, limitLabel: "Over \(Format.usd(ws.meta.approvalOver)): needs a yes",
                        leader: plan.pointed, names: cut == .tall && plan.groups.count == 1, glyph: glyph,
-                       caption: plan.caption, hint: plan.hint)
+                       caption: plan.caption, hint: plan.hint, sheet: (18, pad))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.vertical, pad)
-            // The bar the hairline runs to: lit when the words beside it are about the lit slab alone.
-            ZStack {
-                RoundedRectangle(cornerRadius: 1.5).fill(Color.fg.opacity(0.16))
-                if plan.pointed { SheenBar(width: 3) }
-            }
-            .frame(width: 3)
-            .padding(.vertical, pad)
+            // The rule the hairline from the lit slab runs to: the same hairline, top to bottom, as the next one.
+            Rectangle().fill(Theme.line).frame(width: 1)
             Group {
                 if let picked {
                     PersonCallout(line: picked, sentence: three ? nil : sentence(picked), decide: !three, close: close, open: open)
                 } else {
-                    Figure(brief: brief, ways: tally.ways, roomy: cut == .tall)
+                    Figure(brief: brief, ways: tally.ways, roomy: cut == .tall, width: aside - 16 - (three ? 16 : 0))
                 }
             }
             .padding(.leading, 16).padding(.trailing, three ? 16 : 0).padding(.vertical, pad)
@@ -965,6 +962,9 @@ private struct OfferBench: View {
     var glyph: String? = nil
     var caption: String
     var hint: String
+    /// How far the card's corner is up and to the left of the drawing. Set to rule the drawing sheet's grid under
+    /// the slabs, out to that corner.
+    var sheet: (leading: CGFloat, top: CGFloat)? = nil
     @Environment(\.textScale) private var scale
 
     var body: some View {
@@ -972,6 +972,15 @@ private struct OfferBench: View {
             let row = BenchRow(groups, width: geo.size.width, run: leader ? 36 : 12)
             VStack(alignment: .leading, spacing: 2) {
                 Canvas { ctx, size in draw(&ctx, size, row) }
+                    .background {
+                        // Under the slabs only. Behind the prices and the figures beside the drawing, one of its
+                        // crosses could land after a number and read as part of it ("$100+").
+                        if let sheet {
+                            DrawingGrid(pitch: 44, strength: 0.9)
+                                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 15, style: .continuous))
+                                .padding(.leading, -sheet.leading).padding(.top, -sheet.top)
+                        }
+                    }
                     .overlay(alignment: .topLeading) { title(row) }
                 captions(row)
             }
@@ -1125,9 +1134,12 @@ private struct Figure: View {
     let ways: [Tally.Way]
     /// A tall bench has room for the largest numeral.
     let roomy: Bool
+    /// The room across. Each version is laid out at this width and judged by its height alone: judged both ways,
+    /// a note that wraps counts as too wide, and every version with the note was passed over.
+    let width: CGFloat
 
     var body: some View {
-        ViewThatFits {
+        ViewThatFits(in: .vertical) {
             if roomy { content(.hero, note: true, chips: true) }
             content(.bigMetric, note: true, chips: true)
             content(.bigMetric, note: true, chips: false)
@@ -1141,7 +1153,8 @@ private struct Figure: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(brief.caption).eyebrow(Theme.text.opacity(0.86)).fixedSize()
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Numeral(brief.value, style: style, rigid: true)
+                // A very long amount shrinks to the column rather than running out of it.
+                Numeral(brief.value, style: style)
                 if let unit = brief.unit { Text(unit).textStyle(.body).foregroundStyle(Theme.muted).fixedSize() }
             }
             .padding(.top, style == .hero ? 0 : 3)
@@ -1170,7 +1183,7 @@ private struct Figure: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(width: max(width, 120), alignment: .leading)
     }
 }
 
@@ -1191,7 +1204,9 @@ private struct PlacePanel: View {
                 EyebrowTick()
                 Text(title).eyebrow(Theme.text.opacity(0.86)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
-                if let map { MapButton(title: title, places: map) }
+                // The button is taller than the caption. It takes no more room than the caption does, so the caption
+                // stays on the line of the two captions to its left and is not pushed 3 points down.
+                if let map { MapButton(title: title, places: map).padding(.vertical, -4) }
             }
             GeometryReader { geo in
                 let top = max(places.map(\.n).max() ?? 1, 1)

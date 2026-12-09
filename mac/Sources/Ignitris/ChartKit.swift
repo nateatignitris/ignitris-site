@@ -13,7 +13,8 @@ enum ChartInk {
     /// The series colours, in the order a chart uses them. The first is the app's blue.
     static let series: [Color] = [Color(hex: 0x5DA8FF), Color(hex: 0xF0A35E), Color(hex: 0x8E96A5), Color(hex: 0x7FD1AE), Color(hex: 0xB5A2F2)]
     static let grid = Color.fg.opacity(0.13)
-    static let axis = Color(hex: 0x8F939B)
+    /// The words along a scale: the app's ordinary second ink, so they pass for contrast in the light look too.
+    static let axis = Theme.muted
     static let crosshair = Color(hex: 0x737985)
     static let up = Color(hex: 0x7FD1AE)
     static let down = Color(hex: 0xF0907E)
@@ -626,5 +627,52 @@ struct SankeyChart: View {
         .lineLimit(1).minimumScaleFactor(0.8)
         .frame(maxWidth: .infinity, alignment: leading ? .leading : .trailing)
         .opacity(hover == nil || hover == p.node.id ? 1 : 0.45)
+    }
+}
+
+// MARK: Pieces more than one screen shares
+
+/// A chance as a number and a bar. The number starts on the column's left edge, under its heading, and keeps its
+/// width so the bars of every row start on one line; the bar takes what is left of `width`.
+struct ChanceLine: View {
+    let value: Double
+    /// The room the whole line has: the width of its column.
+    let width: CGFloat
+    var tone: Color = ChartInk.color(0)
+    @Environment(\.textScale) private var scale
+
+    var body: some View {
+        let number = 34 * scale
+        let bar = max(width - number - 9, 16)
+        HStack(spacing: 9) {
+            Text(Format.pct(value / 100, 0)).textStyle(.bodyStrong).foregroundStyle(Theme.text)
+                .lineLimit(1).fixedSize()
+                .frame(width: number, alignment: .leading)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.fg.opacity(0.1))
+                Capsule().fill(tone).frame(width: max(3, bar * min(max(value, 0), 100) / 100))
+            }
+            .frame(width: bar, height: 4)
+        }
+        .accessibilityElement()
+        .accessibilityLabel(Format.pct(value / 100, 0))
+    }
+}
+
+extension View {
+    /// For whatever stands at the right of a page's title (a counter, a pair of chips): centred on the title's
+    /// capitals instead of sitting on its baseline, and without making the title row any taller.
+    func centredOnTitleRow() -> some View { modifier(CentredOnTitleRow()) }
+}
+
+private struct CentredOnTitleRow: ViewModifier {
+    @Environment(\.textScale) private var scale
+    func body(content: Content) -> some View {
+        // The middle of a capital in the 32-point title is about 11.5 points above its baseline.
+        let rise = 11.5 * scale
+        return content
+            .fixedSize()
+            .frame(height: 0)
+            .alignmentGuide(.firstTextBaseline) { _ in rise }
     }
 }

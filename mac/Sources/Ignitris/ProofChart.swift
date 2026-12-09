@@ -108,7 +108,12 @@ struct ProofChart: View {
                 .foregroundStyle(Color.fg.opacity(0.42))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 .annotation(position: .bottom, alignment: .leading, spacing: 4) {
-                    Text("No gain").eyebrow(Theme.muted).fixedSize().padding(.leading, 8).environment(\.textScale, scale)
+                    // On a tag the colour of the card, so the dotted edge of the range stops at the words
+                    // instead of running through them.
+                    Text("No gain").eyebrow(Theme.muted).fixedSize()
+                        .padding(.horizontal, 4)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        .padding(.leading, 4).environment(\.textScale, scale)
                 }
             trace(rows, clear: clear, sparse: sparse)
             if let clear, let clearSince {
@@ -345,8 +350,12 @@ private struct Readout: View {
             // The two ends in figures: beside their ends of the bracket, moved clear of the flag when the range is narrow.
             let hy = max(min(top, fy - fh / 2 - hs.height / 2 - 2), plot.minY + hs.height / 2)
             let ly = min(max(foot, fy + fh / 2 + ls.height / 2 + 2), plot.maxY - ls.height / 2 - 2)
-            ctx.draw(highText, at: CGPoint(x: fx + 1, y: hy), anchor: .leading)
-            ctx.draw(lowText, at: CGPoint(x: fx + 1, y: ly), anchor: .leading)
+            // Each figure on a patch of the card: where an end of the range is near zero, the dashed zero line
+            // would otherwise strike the figure through.
+            for (text, size, y) in [(highText, hs, hy), (lowText, ls, ly)] {
+                ctx.fill(Path(CGRect(x: fx - 1, y: y - size.height / 2, width: size.width + 4, height: size.height)), with: .color(Theme.card))
+                ctx.draw(text, at: CGPoint(x: fx + 1, y: y), anchor: .leading)
+            }
 
             // Its name, above, where there is room for it.
             let name = ctx.resolve(Text("Likely range").font(.ig(TextStyle.eyebrow.size * scale, .medium))
