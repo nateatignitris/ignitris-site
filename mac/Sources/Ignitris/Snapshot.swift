@@ -17,7 +17,8 @@ import IgnitrisStore
 @MainActor
 enum ScreenShots {
     static let all = ["intro", "welcome", "signin", "overview", "programs", "people", "person", "approvals", "data", "report",
-                      "setup1", "setup2", "setup3", "setup4", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb"]
+                      "setup1", "setup2", "setup3", "setup4", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb",
+                      "change-offer", "reimport"]
 
     static func argument(_ name: String) -> String? {
         let a = CommandLine.arguments

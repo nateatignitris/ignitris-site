@@ -113,7 +113,7 @@ enum Iso {
         ups.move(to: CGPoint(x: bb.minX + 0.5, y: topC.y)); ups.addLine(to: CGPoint(x: bb.minX + 0.5, y: c.y))
         ups.move(to: CGPoint(x: bb.maxX - 0.5, y: topC.y)); ups.addLine(to: CGPoint(x: bb.maxX - 0.5, y: c.y))
         ctx.stroke(ups, with: .color(Color.fg.opacity(lineAlpha * (m.look == .lit ? 0.5 : 0.8))), lineWidth: 1)
-        ctx.stroke(top, with: .color((m.edge ?? .white).opacity(m.edge == nil ? lineAlpha : 0.9)), lineWidth: m.look == .lit ? 1.4 : 1)
+        ctx.stroke(top, with: .color((m.edge ?? Color.fg).opacity(m.edge == nil ? lineAlpha : 0.9)), lineWidth: m.look == .lit ? 1.4 : 1)
 
         // A second line set in from the edge was decoration; the approved look leaves the top plain.
         if Iso.decorated, s >= 60 {
@@ -137,12 +137,13 @@ enum Iso {
             g.translateBy(x: topC.x, y: topC.y)
             g.scaleBy(x: 1.2247, y: 0.7071)
             let disc = CGRect(x: -d / 2, y: -d / 2, width: d, height: d)
-            // The flat Ignitris mark.
-            g.fill(Path(ellipseIn: disc), with: .color(MarkShape.blue))
+            // The flat Ignitris mark. Its eyes are holes: the slab's own top shows through them, never white.
+            var mark = Path(ellipseIn: disc)
             let ew = d * MarkShape.eyeWidth, eh = d * MarkShape.eyeHeight, gap = d * MarkShape.eyeGap
             for x in [-(gap / 2 + ew), gap / 2] {
-                g.fill(Path(ellipseIn: CGRect(x: x, y: -eh / 2, width: ew, height: eh)), with: .color(.white))
+                mark.addEllipse(in: CGRect(x: x, y: -eh / 2, width: ew, height: eh))
             }
+            g.fill(mark, with: .color(MarkShape.blue), style: FillStyle(eoFill: true))
         case .symbol(let name):
             var g = ctx
             g.translateBy(x: topC.x, y: topC.y)
@@ -161,7 +162,7 @@ enum Iso {
     }
 
     /// A hairline from a name plate to its slab, ending in a small square on the slab, as on a wiring drawing.
-    static func leader(from plate: CGPoint, to slab: CGPoint, tone: Color = .white, in ctx: inout GraphicsContext) {
+    static func leader(from plate: CGPoint, to slab: CGPoint, tone: Color = Color.fg, in ctx: inout GraphicsContext) {
         var line = Path()
         line.move(to: plate); line.addLine(to: slab)
         ctx.stroke(line, with: .color(tone.opacity(0.5)), lineWidth: 1)
@@ -209,7 +210,7 @@ struct SlabPlate: View {
         .padding(.horizontal, 9).padding(.vertical, 5)
         .background(Color(hex: 0x16171A, opacity: 0.94), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .strokeBorder((tone ?? .white).opacity(tone == nil ? (strong ? 0.38 : 0.16) : 0.5)))
+            .strokeBorder((tone ?? Color.fg).opacity(tone == nil ? (strong ? 0.38 : 0.16) : 0.5)))
         .fixedSize()
         .accessibilityElement(children: .combine)
     }
@@ -345,7 +346,7 @@ struct ClubField: View {
                         if let club = s.club {
                             let on = club.name == marked
                             Iso.draw(IsoSlab(center: s.center, side: side, height: s.height, look: .solid,
-                                             edge: club.value < 0 ? Theme.negative : on ? Theme.lime : club.name == pointed ? .white : nil),
+                                             edge: club.value < 0 ? Theme.negative : on ? Theme.lime : club.name == pointed ? Color.fg : nil),
                                      in: &ctx)
                         } else {
                             Iso.draw(IsoSlab(center: s.center, side: side * 1.18, height: s.height, look: .lit, glyph: .eyes, vents: false), in: &ctx)
@@ -354,7 +355,7 @@ struct ClubField: View {
                     // Leaders from the name plates down to their slabs.
                     for s in spots {
                         guard let club = s.club, named.contains(club.name) else { continue }
-                        let tone: Color = club.value < 0 ? Theme.negative : club.name == marked ? Theme.lime : .white
+                        let tone: Color = club.value < 0 ? Theme.negative : club.name == marked ? Theme.lime : Color.fg
                         Iso.leader(from: plate(for: s, side: side, worst: club.name == worst, in: size).leaderEnd,
                                    to: CGPoint(x: s.center.x, y: s.center.y - s.height), tone: tone, in: &ctx)
                     }

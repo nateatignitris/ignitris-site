@@ -174,22 +174,25 @@ struct LiveStartView: View {
         GeometryReader { geo in
             let width = max(560, min(geo.size.width, 1240) - 56)
             let narrow = width < 860 * min(scale, 1.25)
+            // The card and its drawing take what the window has left over the heading above and the tiles below,
+            // so the page fills the window instead of leaving its lower third empty.
+            let band = max(320, min(460, geo.size.height - 430)) * min(scale, 1.25)
             Page {
                 PageHeader(title: first.isEmpty ? "You’re set up" : "You’re set up, \(first)",
                            lede: "\(m.workspace) is ready for its data. Here is what’s done, and what comes next.",
                            eyebrow: "Getting started")
-                HStack(alignment: .top, spacing: 20) {
+                HStack(alignment: .top, spacing: 18) {
                     LaunchCard(steps: steps, shown: shown, next: next) { picked = $0 == next ? nil : $0 } openSample: { model.openSample() }
                     if !narrow {
-                        LaunchStack(steps: steps, shown: shown, head: 28, foot: 28)
+                        LaunchStack(steps: steps, shown: shown, head: 52, foot: 52)
                             .padding(.horizontal, 8)
-                            .frame(width: min(380, max(260, width * 0.3)))
+                            .frame(width: min(440, max(280, width * 0.34)).rounded())
                             .frame(maxHeight: .infinity)
                             .background(Theme.card, in: RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).strokeBorder(Theme.edge, lineWidth: 1))
                     }
                 }
-                .frame(minHeight: 300 * min(scale, 1.25))
+                .frame(minHeight: band)
                 .fixedSize(horizontal: false, vertical: true)
                 if let r = model.members {
                     MemberSummary(ws: ws, read: r, width: width)
@@ -221,17 +224,19 @@ private struct LaunchCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 StepTrack(names: steps.map(short), current: shown, reached: steps.count - 1,
                           done: Set(steps.indices.filter { steps[$0].state == .done }), go: open)
-                ZStack(alignment: .topLeading) {
-                    StepHeading(count: "Step \(shown + 1) of \(steps.count) · \(state)", title: step.title, sub: step.detail.keepAmountsTogether)
-                        .padding(.horizontal, 16).padding(.top, 22)
+                // The open step stands in the middle of the card, between the track and the foot, as a question does
+                // in gym setup. Lifted a little: its faint first line makes the true middle look low.
+                ZStack(alignment: .leading) {
+                    StepHeading(count: "Step \(shown + 1) of \(steps.count) · \(state)", title: step.title, sub: step.detail.keepAmountsTogether, size: 24)
+                        .padding(.horizontal, 16).padding(.vertical, 20)
                         .id(shown)
                         .transition(reduceMotion ? .opacity : .asymmetric(
                             insertion: .offset(x: forward ? 30 : -30).combined(with: .opacity),
                             removal: .opacity.animation(.easeOut(duration: 0.1))))
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .offset(y: -8)
                 .clipped()
-                Spacer(minLength: 20)
                 HStack(spacing: 12) {
                     Button(action: openSample) {
                         HStack(spacing: 7) { Glyph("testtube.2", size: 12 * scale); Text("Open the Sample Gym") }
@@ -476,7 +481,7 @@ private struct LiveTile<Extra: View>: View {
     let label: String
     let value: String
     var detail: String? = nil
-    /// nil is graphite glass.
+    /// The dot beside the label. Nil: none.
     var tone: Color? = Theme.butter
     var icon: String? = nil
     var compact = false
@@ -500,9 +505,9 @@ private struct LiveTile<Extra: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         let mark = icon.map {
-            Glyph($0, size: 11 * min(scale, 1.2)).foregroundStyle(on ? Theme.ink : Theme.muted)
+            Glyph($0, size: 11 * min(scale, 1.2)).foregroundStyle(on ? StepLook.doneInk : Theme.muted)
                 .frame(width: 26 * min(scale, 1.2), height: 26 * min(scale, 1.2))
-                .background(on ? Color(hex: 0xEAF0F8) : Color.fg.opacity(0.07), in: Circle())
+                .background(on ? StepLook.done : Color.fg.opacity(0.07), in: Circle())
         }
         Group {
             if compact {
@@ -534,16 +539,10 @@ private struct LiveTile<Extra: View>: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compact ? .leading : .topLeading)
-        .background {
-            if tone != nil {
-                shape.fill(LinearGradient(colors: [Color(hex: 0x222326), Color(hex: 0x1B1C20), Color(hex: 0x191A1D)],
-                                          startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay(shape.strokeBorder(on ? AnyShapeStyle(Color.fg.opacity(0.55))
-                                                   : AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x505258), Color(hex: 0x33353A)], startPoint: .top, endPoint: .bottom))))
-            }
-        }
-        .modifier(LiveTileGlass(glass: tone == nil, radius: radius))
-        .overlay(shape.strokeBorder(Color.fg.opacity(on ? 0.95 : tone == nil ? 0 : 0.35), lineWidth: on ? 2 : 0.75))
+        // Every tile is the same plain card as its neighbours, whether or not it has a colour dot. The chosen one
+        // gets a firm edge.
+        .panel(radius: radius)
+        .overlay(shape.strokeBorder(Theme.text.opacity(on ? 0.9 : 0), lineWidth: 1.5))
         .contentShape(shape)
     }
 }
@@ -551,14 +550,6 @@ private struct LiveTile<Extra: View>: View {
 extension LiveTile where Extra == EmptyView {
     init(label: String, value: String, detail: String? = nil, tone: Color? = Theme.butter, icon: String? = nil, compact: Bool = false, on: Bool = false) {
         self.init(label: label, value: value, detail: detail, tone: tone, icon: icon, compact: compact, on: on) { EmptyView() }
-    }
-}
-
-private struct LiveTileGlass: ViewModifier {
-    let glass: Bool
-    let radius: CGFloat
-    func body(content: Content) -> some View {
-        if glass { content.panel(radius: radius) } else { content }
     }
 }
 
@@ -961,8 +952,12 @@ private struct LiveDataPath: View {
                                    with: .color(Color.fg.opacity(0.7)), lineWidth: 1)
                     }
                     for sp in spots {
+                        // On the slab that carries the Ignitris mark the line stops at the back corner, so its
+                        // square doesn't sit between the eyes.
+                        var land = sp.slab.center.y - sp.slab.height
+                        if case .eyes = sp.slab.glyph { land -= sp.slab.side * Iso.cy * 0.74 }
                         Iso.leader(from: CGPoint(x: sp.slab.center.x, y: sp.plate.y + plate / 2),
-                                   to: CGPoint(x: sp.slab.center.x, y: sp.slab.center.y - sp.slab.height), in: &ctx)
+                                   to: CGPoint(x: sp.slab.center.x, y: land.rounded()), in: &ctx)
                     }
                 }
                 ForEach(Array(spots.enumerated()), id: \.offset) { i, sp in
@@ -1924,7 +1919,8 @@ struct LiveSetupView: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
             }
             Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 12)
-            Text(m.clubs.count == 1 ? site : sites).eyebrow(Theme.muted)
+            // A label, so it starts with a capital as "Members" above it does.
+            Text((m.clubs.count == 1 ? site : sites).prefix(1).uppercased() + (m.clubs.count == 1 ? site : sites).dropFirst()).eyebrow(Theme.muted)
             Numeral("\(m.clubs.count)", style: .metric, rigid: true).padding(.top, 2)
             if !named {
                 // Too many to name each one on the drawing.

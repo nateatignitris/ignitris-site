@@ -206,6 +206,8 @@ struct ChartReadout: View {
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(Color(hex: 0x1E2025, opacity: 0.96), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.fg.opacity(0.1)))
+        // One shape casts the shadow. Without this the words and pills inside each cast their own, as smudges.
+        .compositingGroup()
         .shadow(color: Color.shade.opacity(0.45), radius: 16, y: 10)
         .allowsHitTesting(false)
     }

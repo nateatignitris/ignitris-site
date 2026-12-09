@@ -88,24 +88,23 @@ enum MarkArt {
     }()
 }
 
-/// The approved artwork at `size`: the picture over a white circle, so its clear eyes read white on any ground.
-/// Falls back to the drawing if the picture is missing.
+/// The approved artwork at `size`. Its eyes are clear: whatever it sits on shows through them, so on white paper
+/// they read white and on a toned page they take the page's tone. Falls back to the drawing if the picture is missing.
 struct MarkArtwork: View {
     let size: CGFloat
     var body: some View {
         Group {
             if let art = MarkArt.image {
-                ZStack {
-                    Circle().fill(.white).padding(size * 0.06)
-                    Image(nsImage: art).resizable().interpolation(.high).antialiased(true)
-                }
+                Image(nsImage: art).resizable().interpolation(.high).antialiased(true)
             } else {
-                ZStack {
-                    Circle().fill(MarkShape.blue)
-                    HStack(spacing: size * MarkShape.eyeGap) {
-                        Ellipse().fill(.white).frame(width: size * MarkShape.eyeWidth, height: size * MarkShape.eyeHeight)
-                        Ellipse().fill(.white).frame(width: size * MarkShape.eyeWidth, height: size * MarkShape.eyeHeight)
+                Canvas { ctx, canvas in
+                    let d = min(canvas.width, canvas.height)
+                    var mark = Path(ellipseIn: CGRect(x: 0, y: 0, width: d, height: d))
+                    let ew = d * MarkShape.eyeWidth, eh = d * MarkShape.eyeHeight, gap = d * MarkShape.eyeGap
+                    for x in [d / 2 - gap / 2 - ew, d / 2 + gap / 2] {
+                        mark.addEllipse(in: CGRect(x: x, y: (d - eh) / 2, width: ew, height: eh))
                     }
+                    ctx.fill(mark, with: .color(MarkShape.blue), style: FillStyle(eoFill: true))
                 }
             }
         }

@@ -64,29 +64,23 @@ struct SetupView: View {
         let card = width - pad * 2 - (review ? 0 : right + gap)
         // The card's 8-point inset and the questions' own 16 on each side.
         let form = card - 16 - 32
-        let note: CGFloat = 34 * min(scale, 1.25)
+        // The card stands as tall as the drawing beside it, so the two end level whatever the question holds. Its
+        // track and foot stay where they are from one question to the next; only the middle changes.
         let tall = size.height - pad * 2
-        let room = max(120, tall - note - trackHeight - footHeight - 16)
+        let room = max(120, tall - trackHeight - footHeight - 16)
         return HStack(alignment: .top, spacing: gap) {
-            VStack(spacing: 0) {
-                StepCard {
-                    VStack(alignment: .leading, spacing: 0) {
-                        StepTrack(names: SetupStep.allCases.map(\.title), current: s.step.rawValue, reached: s.reached.rawValue) { i in
-                            if let step = SetupStep(rawValue: i) { showMissing = false; model.setupGo(step) }
-                        }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { trackHeight = $0 }
-                        questions(s, page: pg, pos: pos, form: form, room: room)
-                        foot(s, page: pg)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHeight = $0 }
+            StepCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    StepTrack(names: SetupStep.allCases.map(\.title), current: s.step.rawValue, reached: s.reached.rawValue) { i in
+                        if let step = SetupStep(rawValue: i) { showMissing = false; model.setupGo(step) }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { trackHeight = $0 }
+                    questions(s, page: pg, pos: pos, form: form, room: room)
+                    foot(s, page: pg)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHeight = $0 }
                 }
-                .frame(width: card)
-                HStack(spacing: 7) {
-                    StatusDot(color: Theme.positive, size: 6)
-                    Text("Your answers are saved as you go").eyebrow(StepLook.faint)
-                }
-                .frame(height: note)
             }
+            .frame(width: card)
             if !review {
                 picture(s, page: pg)
                     .frame(width: right, height: tall)
@@ -105,10 +99,10 @@ struct SetupView: View {
         let n = SetupPages.count(s, s.step)
         let forward = pos >= lastPos
         return ZStack(alignment: .top) {
-            StepScroll(max: room) {
-                VStack(alignment: .leading, spacing: 20) {
+            StepScroll(max: room, fill: .leading, lift: 14) {
+                VStack(alignment: .leading, spacing: 24) {
                     StepHeading(count: n > 1 ? "Question \(pg + 1) of \(n)" : "Step \(s.step.rawValue + 1) of \(SetupStep.allCases.count)",
-                                title: SetupPages.title(s, s.step, pg), sub: SetupPages.sub(s, s.step, pg))
+                                title: SetupPages.title(s, s.step, pg), sub: SetupPages.sub(s, s.step, pg), size: 24)
                     Group {
                         switch s.step {
                         case .gym: GymStep(width: form, page: pg, draft: $draftLocation)
@@ -2216,7 +2210,7 @@ private struct LocationField: View {
                             case .hub:
                                 Iso.draw(IsoSlab(center: s.center, side: side * 1.2, height: s.height, look: .lit, glyph: .eyes, vents: false), in: &ctx)
                             case .location:
-                                Iso.draw(IsoSlab(center: s.center, side: side, height: max(1, lift(s)), look: .solid, edge: bright ? .white : nil, vents: side >= 56), in: &ctx)
+                                Iso.draw(IsoSlab(center: s.center, side: side, height: max(1, lift(s)), look: .solid, edge: bright ? Color.fg : nil, vents: side >= 56), in: &ctx)
                             case .next:
                                 if !s.name.isEmpty {
                                     Iso.draw(IsoSlab(center: s.center, side: side, height: s.height, look: .wire, vents: false), in: &ctx)
@@ -2511,16 +2505,16 @@ private struct SourceLink: View {
                             ctx.stroke(wire, with: .color(Color.fg.opacity(0.22)), style: StrokeStyle(lineWidth: 1.2, dash: [3, 5]))
                         }
                         Iso.draw(IsoSlab(center: pl.system, side: s, height: s * 0.3, look: chosen ? .solid : .wire,
-                                         glyph: .symbol("cylinder.split.1x2"), edge: spot == .system ? .white : nil), in: &ctx)
+                                         glyph: .symbol("cylinder.split.1x2"), edge: spot == .system ? Color.fg : nil), in: &ctx)
                         Iso.draw(IsoSlab(center: pl.ignitris, side: s * 1.12, height: s * 0.34, look: .lit, glyph: .eyes), in: &ctx)
                         Iso.draw(IsoSlab(center: pl.file, side: s * 0.86, height: 6, look: table != nil ? .solid : .wire,
-                                         glyph: .symbol("tablecells"), edge: read ? Theme.positive : spot == .file ? .white : nil, vents: false), in: &ctx)
+                                         glyph: .symbol("tablecells"), edge: read ? Theme.positive : spot == .file ? Color.fg : nil, vents: false), in: &ctx)
                         if read {
                             // A point of light on its way in.
                             let dot = along(pl.file, pl.ignitris, 0.3 + 0.34 * phase)
                             ctx.fill(Path(ellipseIn: CGRect(x: dot.x - 8, y: dot.y - 8, width: 16, height: 16)),
                                      with: .radialGradient(Gradient(colors: [Color.fg.opacity(0.5), .clear]), center: dot, startRadius: 0, endRadius: 8))
-                            ctx.fill(Path(ellipseIn: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6)), with: .color(.white))
+                            ctx.fill(Path(ellipseIn: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6)), with: .color(Color.fg))
                         }
                         Iso.leader(from: CGPoint(x: systemX, y: systemPlate.y), to: systemLand, in: &ctx)
                         Iso.leader(from: CGPoint(x: hubX, y: hubPlate.y), to: hubLand, in: &ctx)
@@ -2854,7 +2848,7 @@ private func drawOfferRow(_ ctx: inout GraphicsContext, _ g: OfferRowGeometry, _
         let m = marks[j]
         let pointed = m.offer.id == style.pointed
         let solid = style.on && m.allowed
-        let edge: Color? = pointed ? .white : !style.on ? nil : m.today ? .white : m.waits && m.allowed ? Theme.butter : nil
+        let edge: Color? = pointed ? Color.fg : !style.on ? nil : m.today ? Color.fg : m.waits && m.allowed ? Theme.butter : nil
         Iso.draw(IsoSlab(center: g.centre(j), side: g.side, height: g.tall(m.offer.cost), look: solid ? .solid : .wire, edge: edge, vents: g.side >= 44), in: &ctx)
         if let y = level, m.waits, solid {
             // The limit carried round the front of the slab, as a waterline.
@@ -3205,7 +3199,7 @@ private struct OfferBoard: View {
         }
         if plan.mode != .tall { Iso.draw(hubSlab, in: &ctx) }
         for tag in tags {
-            let tone = tag.tone ?? .white
+            let tone = tag.tone ?? Color.fg
             if tag.lands.count > 1, let a = tag.lands.map(\.x).min(), let b = tag.lands.map(\.x).max() {
                 // One plate for several slabs: a bar under the plate with a leader dropping to each.
                 var bar = Path()

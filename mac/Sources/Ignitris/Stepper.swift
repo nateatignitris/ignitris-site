@@ -37,6 +37,8 @@ struct StepCard<Content: View>: View {
             .padding(8)
             .background(Theme.card, in: shape)
             .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
+            // One shape casts the shadow. Without this the words and pills inside each cast their own, as smudges.
+            .compositingGroup()
             .shadow(color: Color.shade.opacity(shadow ? 0.22 : 0), radius: 28, y: 14)
     }
 }
@@ -120,6 +122,8 @@ struct StepHeading: View {
     var count: String? = nil
     let title: String
     var sub: String? = nil
+    /// The title's size: 21 in a sheet, larger where the question has a whole page to itself.
+    var size: CGFloat = 21
     @Environment(\.textScale) private var scale
 
     var body: some View {
@@ -129,7 +133,7 @@ struct StepHeading: View {
                     .foregroundStyle(StepLook.faint)
                     .padding(.bottom, 8)
             }
-            Text(title).font(.ig(21 * scale, .medium)).tracking(-0.25).foregroundStyle(Theme.text)
+            Text(title).font(.ig(size * scale, .medium)).tracking(-0.012 * size).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let sub {
@@ -184,6 +188,7 @@ struct StepBackStyle: ButtonStyle {
                 .frame(minHeight: (40 * min(scale, 1.25)).rounded())
                 .background(configuration.isPressed ? StepLook.track : StepLook.back, in: shape)
                 .overlay(shape.strokeBorder(StepLook.backEdge, lineWidth: 1))
+                .compositingGroup()
                 .shadow(color: Color.shade.opacity(0.1), radius: 3, y: 1)
                 .scaleEffect(configuration.isPressed ? 0.96 : 1)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
@@ -276,6 +281,8 @@ struct StepChoice<Lead: View, Trail: View>: View {
             .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
             .background(on ? StepLook.chosen : hover ? StepLook.chosen.opacity(0.6) : StepLook.field, in: shape)
             .overlay(shape.strokeBorder(on ? StepLook.chosenEdge : StepLook.fieldEdge, lineWidth: 1))
+            // One shape casts the shadow. Without this the words and pills inside each cast their own, as smudges.
+            .compositingGroup()
             .shadow(color: Color.shade.opacity(on ? 0.16 : 0), radius: 4, y: 2)
             .contentShape(shape)
         }
@@ -337,6 +344,12 @@ struct StepMissing: View {
 /// A column that is as tall as what it holds, up to `max`, and scrolls past that.
 struct StepScroll<Content: View>: View {
     let max: CGFloat
+    /// Take all of `max` even when the content is shorter, and stand the content here in it. A card that keeps
+    /// one height from question to question holds its track and its foot still.
+    var fill: Alignment? = nil
+    /// How far above the middle the content stands when it is centred: its faint first line makes the true middle
+    /// look low.
+    var lift: CGFloat = 0
     @ViewBuilder var content: Content
     @State private var tall: CGFloat = 0
 
@@ -345,10 +358,12 @@ struct StepScroll<Content: View>: View {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
+                .frame(minHeight: fill == nil ? nil : max, alignment: fill ?? .top)
+                .offset(y: fill == nil ? 0 : -Swift.min(lift, Swift.max(0, (max - tall) / 2)))
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollContentBackground(.hidden)
-        .frame(height: Swift.max(40, Swift.min(tall, max)))
+        .frame(height: fill == nil ? Swift.max(40, Swift.min(tall, max)) : max)
         .footFade(tall > max ? 24 : 0)
     }
 }

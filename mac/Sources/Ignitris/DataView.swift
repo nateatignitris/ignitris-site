@@ -743,7 +743,7 @@ private struct FlowBoard: View {
                 let i = item.index, c = plan.slabs[i]
                 let on = i == picked, near = sources[i].id == hover
                 Iso.draw(IsoSlab(center: c, side: s, height: plan.heights[i], look: .solid,
-                                 edge: on ? .white : near ? Color.fg.opacity(0.6) : nil), in: &ctx)
+                                 edge: on ? Color.fg : near ? Color.fg.opacity(0.6) : nil), in: &ctx)
                 stamp(&ctx, feedSymbol(sources[i]), at: CGPoint(x: c.x, y: c.y - plan.heights[i]), box: s * 0.3,
                       tint: Color.fg.opacity(on ? 0.95 : near ? 0.82 : 0.62))
             case 1:
@@ -771,12 +771,12 @@ private struct FlowBoard: View {
         }
     }
 
-    /// A line drawn solid and white, with short signals travelling along it.
+    /// A line drawn solid in the look's ink (white on dark, near-black on light), with short signals travelling along it.
     private func light(_ ctx: inout GraphicsContext, _ lane: Path, length: CGFloat, time: Double?, strength: Double) {
         var glow = ctx
         glow.addFilter(.blur(radius: 5))
         glow.opacity = 0.42 * strength
-        glow.stroke(lane, with: .color(.white), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+        glow.stroke(lane, with: .color(Color.fg), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
         ctx.stroke(lane, with: .color(Theme.text.opacity(0.92 * strength)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
         // Signals about 200 points apart, moving at the same pace on a long line as on a short one.
         let length = max(Double(length), 1)
@@ -788,7 +788,7 @@ private struct FlowBoard: View {
             var halo = ctx
             halo.addFilter(.blur(radius: 3))
             halo.stroke(signal, with: .color(Color.fg.opacity(0.8 * strength)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-            ctx.stroke(signal, with: .color(.white), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+            ctx.stroke(signal, with: .color(Color.fg), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
         }
     }
 

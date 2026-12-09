@@ -623,7 +623,7 @@ private struct Scope: View {
         // The person under the pointer.
         if let h = dots.first(where: { $0.id == hover }) {
             let p = f.point(h)
-            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)), with: .color(.white))
+            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)), with: .color(Color.fg))
             ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)), with: .color(Color.fg.opacity(0.6)), lineWidth: 1)
         }
 
@@ -637,9 +637,9 @@ private struct Scope: View {
             ctx.fill(Path(ellipseIn: CGRect(x: p.x - 13, y: p.y - 13, width: 26, height: 26)), with: .color(ChartInk.color(0).opacity(0.18)))
             ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 7.5, y: p.y - 7.5, width: 15, height: 15)), with: .color(Color.fg.opacity(0.92)), lineWidth: 1.4)
             if m.control {
-                ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 3.2, y: p.y - 3.2, width: 6.4, height: 6.4)), with: .color(.white), lineWidth: 1.4)
+                ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 3.2, y: p.y - 3.2, width: 6.4, height: 6.4)), with: .color(Color.fg), lineWidth: 1.4)
             } else {
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3.4, y: p.y - 3.4, width: 6.8, height: 6.8)), with: .color(.white))
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3.4, y: p.y - 3.4, width: 6.8, height: 6.8)), with: .color(Color.fg))
             }
             let bold = Font.ig(11.5 * scale, .medium)
             func tag(_ value: Double, at: CGPoint, anchor: UnitPoint) {
@@ -669,6 +669,8 @@ private struct ScopeTag: View {
         // Solid, so the marks and the key under it can't show through the words.
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.raised))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.fg.opacity(0.2)))
+        // One shape casts the shadow. Without this the words and pills inside each cast their own, as smudges.
+        .compositingGroup()
         .shadow(color: Color.shade.opacity(0.45), radius: 10, y: 4)
         .fixedSize()
     }
