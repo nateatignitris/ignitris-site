@@ -380,7 +380,7 @@ struct IntroView: View {
         ZStack {
             ConsoleGround(kind: .glass, glow: false, grid: 0)
             // Light, not colour: the only blue on the screen is the character itself.
-            RadialGradient(colors: [.white.opacity(0.085), .white.opacity(0.025), .clear], center: .center, startRadius: 0, endRadius: 360)
+            RadialGradient(colors: [Color.fg.opacity(0.06), Color.fg.opacity(0.018), .clear], center: .center, startRadius: 0, endRadius: 360)
                 .frame(width: 720, height: 720)
                 .opacity(shown ? 1 : 0)
             EyesMark(size: 148, glow: 0.9, act: player.act, spot: .intro)
@@ -424,7 +424,7 @@ struct ScopeRing: View {
     var size: CGFloat
     var body: some View {
         // A single faint hairline round the mark. The approved look has no ticks or moving arcs.
-        Circle().stroke(.white.opacity(0.09), lineWidth: 1)
+        Circle().stroke(Color.fg.opacity(0.1), lineWidth: 1)
             .frame(width: size * 1.5, height: size * 1.5)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -470,29 +470,35 @@ struct SignInView: View {
                 VStack(spacing: 0) {
                     LivingEyes(size: 88, pointer: pointer, spot: .signIn, cue: cue)
                         .background { ScopeRing(size: 88).opacity(shown ? 1 : 0) }
-                        .padding(.top, 54)
+                        // The ring stands 22 points past the eyes: 24 from the card's edge to the ring, as at the
+                        // sides and the foot.
+                        .padding(.top, 46)
                     VStack(spacing: 8) {
                         Text(greeting).eyebrow(Theme.muted)
+                        // The size of the title on the screen shown when the data won't open: the two are one pair.
                         Text(model.firstName.map { "Welcome back, \($0)" } ?? "Welcome back")
-                            .textStyle(.display).foregroundStyle(Theme.text)
+                            .textStyle(.pageTitle).foregroundStyle(Theme.text)
                             .lineLimit(1).minimumScaleFactor(0.6)
                         Text("Sign in to open \(model.workspace?.meta.workspace ?? "your gym").")
                             .textStyle(.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     .multilineTextAlignment(.center)
-                    .padding(.top, 40).padding(.horizontal, 28)
+                    .padding(.top, 40).padding(.horizontal, 24)
                     .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 8)
-                    VStack(spacing: 10) {
+                    VStack(spacing: 12) {
                         workspaceCard
+                        // The stepper's main button, as wide as the gym above it. Touch ID and the lock stand
+                        // before the words, as marks of what will be asked; plain Sign In goes on, so its chevron
+                        // follows the words, as on Continue.
                         Button { model.signIn() } label: {
-                            HStack(spacing: 10) {
-                                Glyph(method.icon, size: 15)
+                            HStack(spacing: 8) {
+                                if method != .open { Glyph(method.icon, size: 15) }
                                 Text(method.label)
+                                if method == .open { Glyph("chevron.right", size: 10.5) }
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.primaryAction).controlSize(.extraLarge)
-                        .buttonIcon(.leading)
+                        .buttonStyle(StepGoStyle())
                         .keyboardShortcut(.defaultAction)
                         .disabled(model.signingIn)
                         if let m = model.signInMessage {
@@ -503,26 +509,21 @@ struct SignInView: View {
                             .padding(.top, 4)
                         }
                     }
-                    .padding(.horizontal, 22).padding(.top, 30).padding(.bottom, 22)
+                    .padding(.horizontal, 24).padding(.top, 32).padding(.bottom, 24)
                     .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 14)
                 }
                 .frame(width: 460)
                 .background {
-                    // The pane: lighter than the glass behind it, with an edge that catches the light.
-                    // Frosted, so the light behind the window softens as it passes through the pane.
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 30, style: .continuous).fill(.ultraThinMaterial)
-                        RoundedRectangle(cornerRadius: 30, style: .continuous).fill(.white.opacity(0.06))
-                        RoundedRectangle(cornerRadius: 30, style: .continuous)
-                            .fill(LinearGradient(colors: [.white.opacity(0.11), .white.opacity(0)], startPoint: .top, endPoint: .center))
-                    }
-                    .shadow(color: Color.shade.opacity(0.45), radius: 44, y: 22)
-                    .opacity(shown ? 1 : 0)
+                    // The same card as Gym setup and the screen shown when the data won't open: its fill, its
+                    // hairline and its soft shadow. (It was a pane of frosted glass, the same grey as the page
+                    // behind it, under a heavy shadow.)
+                    RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).fill(Theme.card)
+                        .shadow(color: Color.shade.opacity(0.22), radius: 28, y: 14)
+                        .opacity(shown ? 1 : 0)
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 30, style: .continuous)
-                        .strokeBorder(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.1), .white.opacity(0.06)],
-                                                     startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous)
+                        .strokeBorder(Theme.edge, lineWidth: 1)
                         .opacity(shown ? 1 : 0)
                 }
                 Spacer(minLength: 40)
@@ -558,11 +559,9 @@ struct SignInView: View {
             Spacer(minLength: 8)
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
-        // 8, as the Sign In button below it: the card is 30 with 22 of padding, so what sits in it is 30 − 22 = 8.
-        // Sunk into the pane in the dark look; in the light one a paler inset, as a field is. Black on the light
-        // pane read as a grey slab.
-        .background(Zinc.pair(dark: (0, 0, 0), light: (1, 1, 1), opacity: 0.28, lightOpacity: 0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.fg.opacity(0.1)))
+        // A choice card from the stepper kit, with the button's corners under it.
+        .background(StepLook.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(StepLook.fieldEdge, lineWidth: 1))
     }
 
     private var summary: String {

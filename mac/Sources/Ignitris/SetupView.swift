@@ -60,7 +60,10 @@ struct SetupView: View {
         let pad: CGFloat = 24, gap: CGFloat = 20
         let review = s.step == .review
         let width = min(size.width, 1760)
-        let right = review ? 0 : min(max((width - pad * 2) * 0.42, 404), 700).rounded()
+        let beside = min(max((width - pad * 2) * 0.42, 404), 700).rounded()
+        let right = review ? 0 : beside
+        // The card's width on the steps that have a drawing beside them.
+        let split = width - pad * 2 - beside - gap
         let card = width - pad * 2 - (review ? 0 : right + gap)
         // The card's 8-point inset and the questions' own 16 on each side.
         let form = card - 16 - 32
@@ -74,6 +77,9 @@ struct SetupView: View {
                     StepTrack(names: SetupStep.allCases.map(\.title), current: s.step.rawValue, reached: s.reached.rawValue) { i in
                         if let step = SetupStep(rawValue: i) { showMissing = false; model.setupGo(step) }
                     }
+                    // On the last step the card takes the whole width. The track keeps the width it had beside
+                    // the drawing, so its steps don't stretch and jump as that step opens.
+                    .frame(maxWidth: split - 16, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { trackHeight = $0 }
                     questions(s, page: pg, pos: pos, form: form, room: room)
                     foot(s, page: pg)
@@ -99,8 +105,12 @@ struct SetupView: View {
         let n = SetupPages.count(s, s.step)
         let forward = pos >= lastPos
         return ZStack(alignment: .top) {
-            StepScroll(max: room, fill: .leading, lift: 14) {
-                VStack(alignment: .leading, spacing: 24) {
+            // Every question starts at the same height under the track. Centred, the heading moved up and down by
+            // as much as 200 points from one step to the next.
+            StepScroll(max: room, fill: .topLeading) {
+                // The last step is three columns of answers: a little closer to its heading, so all of it fits the
+                // window without scrolling.
+                VStack(alignment: .leading, spacing: s.step == .review ? 16 : 24) {
                     StepHeading(count: n > 1 ? "Question \(pg + 1) of \(n)" : "Step \(s.step.rawValue + 1) of \(SetupStep.allCases.count)",
                                 title: SetupPages.title(s, s.step, pg), sub: SetupPages.sub(s, s.step, pg), size: 24)
                     Group {
@@ -113,7 +123,7 @@ struct SetupView: View {
                     }
                     .environment(\.flatPanels, s.step != .review)
                 }
-                .padding(.horizontal, 16).padding(.top, 22).padding(.bottom, 6)
+                .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 6)
             }
             .id(pos)
             .transition(reduceMotion ? .opacity : .asymmetric(
@@ -158,7 +168,8 @@ struct SetupView: View {
                 }
                 StepGoButton(title: s.step == .review ? "Start Ignitris" : "Continue") { goOn(s, page: pg) }
             }
-            .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 12)
+            // 24 from the card's edge on every side: 16 here and the card's own 8.
+            .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 16)
         }
         .animation(.easeOut(duration: 0.16), value: showMissing)
     }
@@ -381,7 +392,8 @@ struct SetupTopBar: View {
                 .help("Your answers are kept. Open setup again from the File menu to carry on.")
                 .fixedSize()
         }
-        .padding(.trailing, 20)
+        // The button ends on the cards' right edge under it.
+        .padding(.trailing, 24)
         .frame(height: 58)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.edge).frame(height: 1) }
     }
@@ -398,17 +410,13 @@ extension EnvironmentValues {
 
 // MARK: Building blocks
 
-/// The letter or number before a caption, in a small square like the ones at the ends of the drawing's leaders.
+/// The number before a caption: plain and faint, as on the cards of Your setup. (It used to sit in a small box,
+/// which made the same 01 02 03 look like two different things on two pages.)
 private struct IndexMark: View {
     let text: String
-    @Environment(\.textScale) private var scale
 
     var body: some View {
-        Text(text).eyebrow(Theme.text.opacity(0.9))
-            .frame(minWidth: 9 * scale)
-            .padding(.horizontal, 5).padding(.vertical, 2)
-            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.fg.opacity(0.3), lineWidth: 1))
-            .accessibilityHidden(true)
+        Text(text).eyebrow(Theme.faint).accessibilityHidden(true)
     }
 }
 
@@ -583,9 +591,11 @@ struct StepperField: View {
                 .frame(minWidth: 104 * scale)
             step("plus", enabled: value < range.upperBound) { value += 1 }
         }
-        .padding(3.5)
-        .background(Theme.well, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.lineStrong))
+        // The same box as the ones to type in beside it.
+        .frame(minHeight: 40)
+        .padding(.horizontal, 3)
+        .background(StepLook.input, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(StepLook.inputEdge))
         .fixedSize()
         .modifier(HoverSpot(spot: spot))
         .accessibilityElement(children: .ignore)
@@ -625,26 +635,27 @@ private struct ChoicePills<Value: Hashable>: View {
                 Button { selection = value } label: {
                     Text(label).textStyle(on ? .bodyStrong : .body)
                         .foregroundStyle(on ? Theme.text : Theme.muted)
-                        .padding(.horizontal, 15).padding(.vertical, 5.5)
-                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 15)
+                        .frame(maxWidth: .infinity, minHeight: 34)
                         .background {
                             if on {
-                                Capsule().fill(Theme.lift)
-                                    .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.24), Color.fg.opacity(0.06)],
-                                                                                   startPoint: .top, endPoint: .bottom)))
-                                    .shadow(color: Color.shade.opacity(0.35), radius: 4, y: 2)
+                                // The same raised piece as the current step on the track above.
+                                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(StepLook.raised)
+                                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(StepLook.raisedEdge, lineWidth: 1))
+                                    .shadow(color: Color.shade.opacity(0.18), radius: 4, y: 2)
                                     .matchedGeometryEffect(id: "pill", in: pill)
                             }
                         }
-                        .contentShape(Capsule())
+                        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(3.5)
-        .background(Theme.well, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.lineStrong))
+        // 40 tall with 12-point corners, as the boxes to type in beside it: a full pill next to them read as a
+        // different kind of thing.
+        .padding(3)
+        .background(StepLook.track, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .animation(reduceMotion || AppModel.isSnapshot ? nil : .spring(response: 0.3, dampingFraction: 0.86), value: selection)
         .fixedSize()
     }
@@ -782,8 +793,9 @@ private struct LampSwitch: View {
             HStack(spacing: 9) {
                 Text(on ? "On" : "Off").eyebrow(on ? Theme.positive : Theme.muted)
                 ZStack(alignment: on ? .trailing : .leading) {
-                    Capsule().fill(on ? Theme.positive.opacity(0.26) : Theme.well)
-                    Capsule().strokeBorder(on ? Theme.positive.opacity(0.7) : Color.fg.opacity(0.3), lineWidth: 1)
+                    // On is a solid green track with a white knob. A pale tint read as switched off in the light look.
+                    Capsule().fill(on ? Color(dark: 0x22A355, light: 0x16A34A) : Theme.well)
+                    Capsule().strokeBorder(on ? Color.clear : Color.fg.opacity(0.3), lineWidth: 1)
                     Circle().fill(on ? Color.white : Theme.muted)
                         .shadow(color: Color.shade.opacity(0.4), radius: 2, y: 1)
                         .padding(3)
@@ -822,10 +834,11 @@ private struct ChoiceMenu<Value: Hashable>: View {
                 Spacer(minLength: 4)
                 Glyph("chevron.up.chevron.down", size: 9.5 * scale).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
-            .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.lineStrong))
+            // The same box as the ones to type in: their height, corners, fill and edge.
+            .padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .background(StepLook.input, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(StepLook.inputEdge))
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
@@ -846,6 +859,8 @@ struct GymStep: View {
     var page = 0
     var draft: Binding<String>? = nil
     @Environment(\.textScale) private var scale
+    /// The width of the name-and-role row, which the gym's name matches.
+    @State private var rowWide: CGFloat = 476
 
     var body: some View {
         let s = model.setupBinding
@@ -858,8 +873,9 @@ struct GymStep: View {
 
     private func business(_ s: Binding<GymSetup>) -> some View {
         VStack(alignment: .leading, spacing: 18) {
+            // As wide as the row under it, so the two end on one line.
             Question(title: "Your gym’s name") {
-                WordsField(prompt: "For example, Larkhill Fitness", text: s.business, width: 460, spot: .business)
+                WordsField(prompt: "For example, Larkhill Fitness", text: s.business, width: rowWide, spot: .business)
             }
             let name = Question(title: "Your name") { WordsField(prompt: "Your full name", text: s.ownerName, width: 300, spot: .owner) }
             let role = Question(title: "Your role") {
@@ -868,7 +884,9 @@ struct GymStep: View {
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 16) { name.frame(minWidth: 150); role }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWide = max(300, $0) }
                 VStack(alignment: .leading, spacing: 18) { name; role }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWide = max(300, $0) }
             }
         }
     }
@@ -923,7 +941,7 @@ struct MembersStep: View {
     private func system(_ s: Binding<GymSetup>, _ v: GymSetup) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             let columns = width >= 520 * scale ? 2 : 1
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 12) {
                 ForEach(MemberSystem.allCases) { sys in
                     SystemChoice(system: sys, selected: v.system == sys) { s.wrappedValue.system = sys }
                 }
@@ -1025,12 +1043,10 @@ private struct MatchLine: View {
         Canvas { ctx, size in
             let y = (size.height / 2).rounded() + 0.5
             var p = Path()
-            p.move(to: CGPoint(x: on ? 5 : 0, y: y)); p.addLine(to: CGPoint(x: size.width - (on ? 5 : 0), y: y))
+            p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: size.width, y: y))
             if on {
-                ctx.stroke(p, with: .color(Color.fg.opacity(0.42)), lineWidth: 1)
-                for x in [0.5, size.width - 5.5] {
-                    ctx.stroke(Path(CGRect(x: x, y: y - 2.5, width: 5, height: 5)), with: .color(Color.fg.opacity(0.7)), lineWidth: 1)
-                }
+                // One plain line from box to box. (With a small square at each end it read as the letters "u—u".)
+                ctx.stroke(p, with: .color(Color.fg.opacity(0.4)), lineWidth: 1)
             } else {
                 ctx.stroke(p, with: .color(Color.fg.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
             }
@@ -1430,6 +1446,12 @@ struct ProgramSetupCard: View {
                 } else {
                     VStack(alignment: .leading, spacing: 14) { would; value }
                 }
+            } else if width >= 640 * scale {
+                // The same two columns as the questions under the line, so "worth" starts where the offers do.
+                HStack(alignment: .top, spacing: 24) {
+                    who.frame(width: ((width - 36 - 24) * 0.42).rounded(), alignment: .leading)
+                    value.frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else if width >= 560 * scale {
                 HStack(alignment: .top, spacing: 20) {
                     who.frame(maxWidth: .infinity, alignment: .leading)
@@ -1584,11 +1606,7 @@ struct ReviewStep: View {
                         start(v, fill: true)
                     }
                     .frame(width: second)
-                    VStack(spacing: 16) {
-                        offers(v, width: third)
-                        limits(v).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(width: third)
+                    offers(v, width: third).frame(width: third)
                 }
                 .frame(maxHeight: .infinity)
             } else {
@@ -1599,11 +1617,7 @@ struct ReviewStep: View {
                         members(v).fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(width: first)
-                    VStack(spacing: 16) {
-                        offers(v, width: width - 16 - first)
-                        limits(v).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(width: width - 16 - first)
+                    offers(v, width: width - 16 - first).frame(width: width - 16 - first)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 start(v, fill: false)
@@ -1622,7 +1636,7 @@ struct ReviewStep: View {
             VStack(alignment: .leading, spacing: 14) {
                 business(v)
                 LocationField(names: v.locations, counts: counts(v), showsNext: v.locations.isEmpty)
-                    .frame(maxWidth: .infinity, minHeight: v.locations.isEmpty ? 110 : 170, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: v.locations.isEmpty ? 110 : 140, maxHeight: .infinity)
                 if v.locations.isEmpty {
                     Missing(label: "Locations", text: "Not added", button: "Add") { model.setupGo(.gym) }
                 }
@@ -1764,7 +1778,9 @@ struct ReviewStep: View {
                     if p.on {
                         let words = VStack(alignment: .leading, spacing: 4) {
                             Text(info.name).eyebrow()
-                            Text("Today’s offer: \(v.todayOffer(p).label.lowerFirst). Ignitris may choose: \(v.allowedOffers(p).map { $0.label.lowerFirst }.joined(separator: ", ")). \(p.budget.map { "Up to \(Format.usd($0)) a month." } ?? "No monthly limit.")")
+                            // A line never ends on a "+": it stays with the words either side of it.
+                            Text("Today’s offer: \(v.todayOffer(p).label.lowerFirst). Ignitris may choose: \(v.allowedOffers(p).map { $0.label.lowerFirst }.joined(separator: ", ")). \(p.budget.map { "Up to \(Format.usd($0)) a month." } ?? "No monthly limit.")"
+                                .replacingOccurrences(of: " + ", with: "\u{00A0}+\u{00A0}"))
                                 .textStyle(.label).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                         }
                         Group {
@@ -1823,20 +1839,29 @@ struct ReviewStep: View {
                         if !(v.textsConsent && v.easyCancel) { confirm }
                     }
                 }
+                Rectangle().fill(Theme.line).frame(height: 1)
+                // The two limits that decide the most. In the card, not on tiles of their own under it: with the
+                // tiles this column ran past the foot of the window and was cut.
+                HStack(alignment: .top, spacing: 18) {
+                    limit("Bigger offers", "Over \(Format.usd(v.approvalOver ?? 0))", OfferMarks.needs(v, verb: "needs"), Theme.butter)
+                    limit("Kept on today’s offer", "\(v.control)%", "of people, chosen at random", Theme.lilac)
+                }
             }
         }
     }
 
-    /// The two limits that decide the most, on colour tiles.
-    private func limits(_ v: GymSetup) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            StatTile(label: "Bigger offers", value: "Over \(Format.usd(v.approvalOver ?? 0))",
-                     detail: OfferMarks.needs(v, verb: "needs"), tone: Theme.butter)
-            StatTile(label: "Kept on today’s offer", value: "\(v.control)%",
-                     detail: "of people, chosen at random", tone: Theme.lilac) {
-                InkBar(share: Double(v.control) / 100).padding(.top, 10)
+    private func limit(_ label: String, _ value: String, _ detail: String, _ tone: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 7) {
+                StatusDot(color: tone, size: 6)
+                Text(label).eyebrow()
             }
+            Numeral(value, style: .metric, tone: Theme.text)
+            Text(detail.keepAmountsTogether).textStyle(.small).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func start(_ v: GymSetup, fill: Bool) -> some View {
@@ -1848,7 +1873,7 @@ struct ReviewStep: View {
                       : "You see your members by location, and who has gone quiet.", tone: Theme.muted),
                 .init(when: "Every morning", text: "Once your data reaches Ignitris, it chooses offers within these limits before the \(Format.sendTime) send. \(v.control)% of people stay on today’s offer to prove the gain.", tone: Theme.muted),
                 .init(when: "What you pay", text: "20% of the extra money Ignitris proves, and nothing if there is none.", tone: Theme.muted),
-            ], lead: false)
+            ], lead: false, gap: 7)
         }
     }
 }
@@ -1864,7 +1889,8 @@ private struct Answer: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).eyebrow()
             if let value, !value.isBlank {
-                Text(value).textStyle(mono ? .data : .bodyStrong).foregroundStyle(Theme.text)
+                // A number sits at the same size and on the same line as the words beside it, with even digits.
+                Text(value).textStyle(.bodyStrong).monospacedDigit().foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail {
                     Text(detail).textStyle(.small).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
@@ -1923,11 +1949,12 @@ private struct Sheet<Top: View, Drawing: View, Reading: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            top.padding(.leading, 20).padding(.trailing, 16).padding(.top, 14)
+            // 20 from the panel's edge on every side, top line and reading alike.
+            top.padding(.horizontal, 20).padding(.top, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             drawing.frame(maxWidth: .infinity, maxHeight: .infinity)
             Rectangle().fill(Theme.edge).frame(height: 1)
-            reading.padding(.leading, 20).padding(.trailing, 18).padding(.top, 15).padding(.bottom, 17)
+            reading.padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 20)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, 4)
@@ -1949,7 +1976,10 @@ private struct SheetTop<Trailing: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
+            // One height on every step, the tallest reading's, so the gym's name does not move down a few points
+            // on the step whose reading has two lines.
             HStack(alignment: .center, spacing: 10) { caption.fixedSize(); Spacer(minLength: 12); trailing }
+                .frame(minHeight: 42)
             if compact {
                 trailing
             } else if nameOnly {
@@ -2579,10 +2609,14 @@ private struct StatusSplit: View {
         let total = max(1, parts.reduce(0) { $0 + $1.count })
         VStack(alignment: .leading, spacing: 8) {
             GeometryReader { geo in
+                // Only the gaps that are drawn are taken off, so the bar ends on the card's right edge whether it
+                // has two parts or four. (With three always taken off, two parts stopped 4 points short.)
+                let shown = parts.filter { $0.count > 0 }
+                let room = geo.size.width - CGFloat(max(0, shown.count - 1)) * 2
                 HStack(spacing: 2) {
-                    ForEach(parts.filter { $0.count > 0 }, id: \.label) { p in
+                    ForEach(shown, id: \.label) { p in
                         RoundedRectangle(cornerRadius: 2.5).fill(p.color)
-                            .frame(width: max(3, (geo.size.width - 6) * CGFloat(p.count) / CGFloat(total)))
+                            .frame(width: max(3, room * CGFloat(p.count) / CGFloat(total)))
                     }
                 }
             }
@@ -3236,10 +3270,15 @@ private struct ShareMarks: View {
         Canvas { ctx, size in
             let pitch = min(size.width / CGFloat(columns), size.height / CGFloat(rows))
             let d = pitch * 0.56
+            // The first dot of a row touches the left edge and the last the right one, and the bottom row stands on
+            // the floor, so the grid lines up with whatever is set beside and under it. (Centred in its cells, it
+            // stopped a few points short of the card's edge.)
+            let step = columns > 1 ? (size.width - d) / CGFloat(columns - 1) : 0
+            let top = size.height - CGFloat(rows - 1) * step - d
             let hollow = Set(Self.order.prefix(min(max(kept, 0), 100)))
             var dots = Path(), rings = Path()
             for k in 0..<100 {
-                let r = CGRect(x: CGFloat(k % columns) * pitch + (pitch - d) / 2, y: CGFloat(k / columns) * pitch + (pitch - d) / 2, width: d, height: d)
+                let r = CGRect(x: CGFloat(k % columns) * step, y: top + CGFloat(k / columns) * step, width: d, height: d)
                 if hollow.contains(k) { rings.addEllipse(in: r.insetBy(dx: 0.6, dy: 0.6)) } else { dots.addEllipse(in: r) }
             }
             // Those Ignitris decides for in its blue, as on every chart; the comparison group as plain rings.
@@ -3274,7 +3313,7 @@ private struct ShareReading: View {
                 HStack(alignment: .bottom, spacing: 20) {
                     number.fixedSize()
                     ShareMarks(kept: kept, columns: 20, bright: lit)
-                        .frame(maxWidth: 320).frame(height: tight ? 60 : 78)
+                        .frame(maxWidth: 320, alignment: .trailing).frame(height: tight ? 60 : 78, alignment: .bottomTrailing)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.bottom, tight ? 8 : 12)
                 }

@@ -170,7 +170,9 @@ private struct SideRail: View {
                 .accessibilityLabel("Settings")
                 .padding(.bottom, 14)
         }
-        .frame(width: 92 + (s - 1) * 34)
+        // Grows with the text by as much as its longest label does ("Getting started"), so no page's name is cut
+        // short at the largest size.
+        .frame(width: 92 + (s - 1) * 80)
         .frame(maxHeight: .infinity)
         .background(Ov.rail.ignoresSafeArea())
         .overlay(alignment: .trailing) { Rectangle().fill(Ov.hair).frame(width: 1).ignoresSafeArea() }
@@ -193,7 +195,7 @@ private struct RailIcon: View {
             Text(title).ov(11.5, .medium).lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundStyle(on ? Ov.text : hover ? Ov.text2 : Ov.text3)
-        .frame(width: 76 + (s - 1) * 30, height: 58 * s)
+        .frame(width: 76 + (s - 1) * 80, height: 58 * s)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? Ov.tile : hover ? Ov.controlHover : .clear))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Ov.tileEdge : .clear))
         .overlay(alignment: .topTrailing) {

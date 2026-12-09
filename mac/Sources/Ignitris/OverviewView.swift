@@ -13,17 +13,13 @@ struct OverviewView: View {
         GeometryReader { geo in
             // Side by side when there is room; one above the other in a narrow window or at large text.
             let wide = geo.size.width >= 1040 * min(scale, 1.3)
-            let flowWidth = max(470 * min(scale, 1.2), (min(geo.size.width, 1480) - 56) * 0.385)
+            let flowWidth = max(470 * min(scale, 1.2), (min(geo.size.width, PageSize.widest) - 56) * 0.385)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 16) {
-                            heading
-                            Spacer(minLength: 16)
-                            DayControl(ws: ws, day: $day).padding(.top, 22)
-                        }
+                        heading(withDay: true)
                         VStack(alignment: .leading, spacing: 18) {
-                            heading
+                            heading(withDay: false)
                             DayControl(ws: ws, day: $day)
                         }
                     }
@@ -58,7 +54,7 @@ struct OverviewView: View {
                 }
                 // The same margins as every other page: 28 either side, 24 above.
                 .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 24)
-                .frame(maxWidth: 1420, alignment: .leading)
+                .frame(maxWidth: PageSize.widest, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
             .scrollContentBackground(.hidden)
@@ -66,11 +62,19 @@ struct OverviewView: View {
         }
     }
 
-    private var heading: some View {
-        // The same three lines as every other page's header: a small line, the title, and what the page covers.
+    /// The same three lines as every other page's header: a small line, the title, and what the page covers. With
+    /// room, the day control stands at the right of the title, centred on its capitals at every text size, as a
+    /// button beside any other page's title is.
+    private func heading(withDay: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("At a glance").eyebrow(Theme.muted).padding(.bottom, 2)
-            Text("Overview").textStyle(.pageTitle).foregroundStyle(Theme.text)
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text("Overview").textStyle(.pageTitle).foregroundStyle(Theme.text)
+                if withDay {
+                    Spacer(minLength: 16)
+                    DayControl(ws: ws, day: $day).centredOnTitleRow()
+                }
+            }
             HStack(spacing: 9) {
                 LocationsLink(ws: ws, label: Format.plural(ws.meta.clubs.count, model.vertical.site, model.vertical.sites), map: model.isSample)
                 Circle().fill(Ov.text3).frame(width: 3.4, height: 3.4).padding(.horizontal, 4)

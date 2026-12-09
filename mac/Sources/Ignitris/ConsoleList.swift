@@ -130,6 +130,8 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
     /// Where the selected row is in `rows`, when that is known.
     @State private var cursor: Int?
     @State private var memo = ConsoleListMemo<Row>()
+    /// The width a standing scroll bar takes from the rows; 0 when bars only show while scrolling.
+    @State private var gutter: CGFloat = 0
     @FocusState private var focused: Bool
     @Environment(\.controlActiveState) private var window
 
@@ -205,7 +207,10 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
         // The same 15 as .panel() below, so the clip, the edge and the focus ring are one curve.
         let card = RoundedRectangle(cornerRadius: 15, style: .continuous)
         GeometryReader { geo in
-            let layout = ConsoleListLayout.fit(columns, width: geo.size.width - ConsoleListMetrics.pad * 2)
+            // With scroll bars set to always show (or a mouse plugged in), the bar takes about 15 points from the
+            // rows but not from the headings: the columns are fitted to what the rows really have, and the
+            // headings stop where the rows stop, so every heading stays over its column.
+            let layout = ConsoleListLayout.fit(columns, width: geo.size.width - gutter - ConsoleListMetrics.pad * 2)
             VStack(spacing: 0) {
                 if let banner {
                     banner
@@ -217,8 +222,9 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
                 } else {
                     ConsoleListHeader(columns: columns, layout: layout, sorted: sort?.wrappedValue.first,
                                       sorts: sort != nil, toggle: toggle)
+                        .padding(.trailing, gutter)
                     hairline
-                    scroller(layout, picked: picked)
+                    scroller(layout, picked: picked, width: geo.size.width)
                 }
                 if let footer {
                     hairline
@@ -260,7 +266,7 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
 
     private var hairline: some View { Rectangle().fill(Theme.line).frame(height: 1) }
 
-    private func scroller(_ layout: ConsoleListLayout<ID>, picked: Row.ID?) -> some View {
+    private func scroller(_ layout: ConsoleListLayout<ID>, picked: Row.ID?, width: CGFloat) -> some View {
         // The row above the selected one drops its rule, so nothing runs along the top of the glass.
         let at = picked == nil ? nil : cursor.flatMap { $0 < rows.count && rows[$0].id == picked ? $0 : nil }
         return ScrollViewReader { proxy in
@@ -272,6 +278,11 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
                                        selected: item.id == picked, ruled: item.index + 1 < rows.count && item.index + 1 != at,
                                        label: rowLabel, cell: cell, tap: tapped, open: open, menu: menu, memo: memo)
                     }
+                }
+                // What a standing scroll bar takes from the rows (nothing, when bars only show while scrolling).
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowsWidth in
+                    let taken = max(0, (width - rowsWidth).rounded())
+                    if taken != gutter { gutter = taken }
                 }
             }
             // Margins of the scroll view, not padding on the rows: a jump to the first row then leaves the list

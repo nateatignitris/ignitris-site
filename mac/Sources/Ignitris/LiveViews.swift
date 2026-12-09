@@ -172,21 +172,22 @@ struct LiveStartView: View {
         let next = steps.firstIndex { $0.state == .next } ?? max(0, steps.count - 1)
         let shown = min(picked ?? next, steps.count - 1)
         GeometryReader { geo in
-            let width = max(560, min(geo.size.width, 1240) - 56)
+            let width = max(560, min(geo.size.width, PageSize.widest) - 56)
             let narrow = width < 860 * min(scale, 1.25)
-            // The card and its drawing take what the window has left over the heading above and the tiles below,
-            // so the page fills the window instead of leaving its lower third empty.
-            let band = max(320, min(460, geo.size.height - 430)) * min(scale, 1.25)
+            // One fixed height, enough for the longest step's words: the card is a card, not a hall. (Stretched to
+            // fill the window it held three lines of words in 450 points of nothing.)
+            let band = (336 * min(scale, 1.25)).rounded()
             Page {
                 PageHeader(title: first.isEmpty ? "You’re set up" : "You’re set up, \(first)",
                            lede: "\(m.workspace) is ready for its data. Here is what’s done, and what comes next.",
                            eyebrow: "Getting started")
-                HStack(alignment: .top, spacing: 18) {
+                HStack(alignment: .top, spacing: 16) {
                     LaunchCard(steps: steps, shown: shown, next: next) { picked = $0 == next ? nil : $0 } openSample: { model.openSample() }
                     if !narrow {
-                        LaunchStack(steps: steps, shown: shown, head: 52, foot: 52)
+                        // One column of the four the rules under it stand in, so its left edge is the last rule's.
+                        LaunchStack(steps: steps, shown: shown, head: 34, foot: 34)
                             .padding(.horizontal, 8)
-                            .frame(width: min(440, max(280, width * 0.34)).rounded())
+                            .frame(width: ((width - 48) / 4).rounded())
                             .frame(maxHeight: .infinity)
                             .background(Theme.card, in: RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).strokeBorder(Theme.edge, lineWidth: 1))
@@ -197,7 +198,7 @@ struct LiveStartView: View {
                 if let r = model.members {
                     MemberSummary(ws: ws, read: r, width: width)
                 } else {
-                    LiveRuleTiles(ws: ws, columns: narrow ? 2 : 4)
+                    LiveRuleTiles(ws: ws, columns: narrow ? 2 : 4, joined: true)
                 }
             }
         }
@@ -224,24 +225,23 @@ private struct LaunchCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 StepTrack(names: steps.map(short), current: shown, reached: steps.count - 1,
                           done: Set(steps.indices.filter { steps[$0].state == .done }), go: open)
-                // The open step stands in the middle of the card, between the track and the foot, as a question does
-                // in gym setup. Lifted a little: its faint first line makes the true middle look low.
-                ZStack(alignment: .leading) {
+                // The open step starts at one height under the track, as a question does in gym setup, whichever step
+                // it is and however long its words.
+                ZStack(alignment: .topLeading) {
                     StepHeading(count: "Step \(shown + 1) of \(steps.count) · \(state)", title: step.title, sub: step.detail.keepAmountsTogether, size: 24)
-                        .padding(.horizontal, 16).padding(.vertical, 20)
+                        .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 12)
                         .id(shown)
                         .transition(reduceMotion ? .opacity : .asymmetric(
                             insertion: .offset(x: forward ? 30 : -30).combined(with: .opacity),
                             removal: .opacity.animation(.easeOut(duration: 0.1))))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .offset(y: -8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .clipped()
                 HStack(spacing: 12) {
                     Button(action: openSample) {
                         HStack(spacing: 7) { Glyph("testtube.2", size: 12 * scale); Text("Open the Sample Gym") }
                     }
-                    .buttonStyle(StepQuietStyle())
+                    .buttonStyle(StepQuietStyle(leads: true))
                     .help("See Ignitris with a year of results")
                     .fixedSize()
                     Spacer(minLength: 0)
@@ -250,7 +250,8 @@ private struct LaunchCard: View {
                     }
                     action(step)
                 }
-                .padding(.horizontal, 16).padding(.bottom, 12)
+                // 24 from the card's edge: 16 here and the card's own 8.
+                .padding(.horizontal, 16).padding(.bottom, 16)
             }
             .frame(maxHeight: .infinity, alignment: .top)
         }
@@ -328,68 +329,40 @@ private struct LiveRuleTiles: View {
     let ws: Workspace
     /// Four in a row, or two rows of two in a narrow window.
     var columns = 4
+    /// Under the stepper card on Getting started: the four on tiles with that card's corners, so the page is one
+    /// family of shapes.
+    var joined = false
 
     var body: some View {
         let m = ws.meta
         let s = ws.snapshot.setup
         let control = Int(((ws.snapshot.programs.first?.controlShare ?? 0.2) * 100).rounded())
         let months = s?.stayMonths ?? 12
-        let worth = StatTile(label: "A new member is worth", value: Format.usd(s?.newMemberValue ?? (m.joiningFee + m.dues * Double(months))),
-                             detail: m.joiningFee > 0 ? "\(Format.price(m.joiningFee)) joining fee, then \(Format.plural(months, "month", "months")) at \(Format.price(m.dues))."
-                                                      : "\(Format.plural(months, "month", "months")) at \(Format.price(m.dues)).",
-                             tone: Theme.butter, icon: "person.badge.plus") {
-            LiveWorthBar(fee: m.joiningFee, dues: m.dues, months: months).padding(.top, 10)
+        // Each tile is the same three lines, a caption, a number and a sentence, so the four end level. (Two of
+        // them used to carry a small bar as well, of two different heights.) No colour dots: here the four colours
+        // stood for nothing, and two of them were not the colours the same limits have in Gym setup.
+        let all: [(label: String, value: String, detail: String)] = [
+            ("A new member is worth", Format.usd(s?.newMemberValue ?? (m.joiningFee + m.dues * Double(months))),
+             m.joiningFee > 0 ? "\(Format.price(m.joiningFee)) joining fee, then \(Format.plural(months, "month", "months")) at \(Format.price(m.dues))."
+                              : "\(Format.plural(months, "month", "months")) at \(Format.price(m.dues))."),
+            ("Needs a yes", "Over \(Format.usd(m.approvalOver))", "\(m.approver ?? m.director) decides before a bigger offer goes out."),
+            ("Kept on today’s offer", "\(control)%", "Of people, chosen at random, so every gain is proven."),
+            ("Ignitris’s fee", Format.pct(m.feeShare, 0), "Of the extra money it proves. Nothing is owed until a gain is proven."),
+        ]
+        let tiles = all.map { t in
+            StatTile(label: t.label, value: t.value, detail: t.detail, tone: nil, radius: joined ? StepLook.radius : nil)
         }
-        let yes = StatTile(label: "Needs a yes", value: "Over \(Format.usd(m.approvalOver))",
-                           detail: "\(m.approver ?? m.director) decides before a bigger offer goes out.", tone: Theme.tangerine, icon: "checkmark.seal")
-        let kept = StatTile(label: "Kept on today’s offer", value: "\(control)%",
-                            detail: "Of people, chosen at random, so every gain is proven.", tone: Theme.lime, icon: "dice") {
-            InkBar(share: Double(control) / 100).padding(.top, 10)
-        }
-        let fee = StatTile(label: "Ignitris’s fee", value: Format.pct(m.feeShare, 0),
-                           detail: "Of the extra money it proves. Nothing is owed until a gain is proven.", tone: Theme.lilac, icon: "creditcard")
         Group {
             if columns >= 4 {
-                HStack(spacing: 14) { worth; yes; kept; fee }
+                HStack(spacing: 16) { ForEach(0..<4, id: \.self) { tiles[$0] } }
             } else {
-                VStack(spacing: 14) {
-                    HStack(spacing: 14) { worth; yes }.fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 14) { kept; fee }.fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 16) {
+                    HStack(spacing: 16) { tiles[0]; tiles[1] }.fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 16) { tiles[2]; tiles[3] }.fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// What a new member is worth, as light blocks on its tile: one for the joining fee, then one for each month
-/// of dues a member usually stays.
-private struct LiveWorthBar: View {
-    let fee: Double
-    let dues: Double
-    let months: Int
-
-    var body: some View {
-        Canvas { ctx, size in
-            let total = fee + dues * Double(months)
-            guard dues > 0, total > 0, months > 0 else { return }
-            let gap: CGFloat = months > 36 ? 1 : 2
-            let blocks = months + (fee > 0 ? 1 : 0)
-            let usable = size.width - gap * CGFloat(blocks - 1)
-            var x: CGFloat = 0
-            if fee > 0 {
-                let w = max(2, usable * CGFloat(fee / total))
-                ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: w, height: size.height), cornerRadius: 2), with: .color(Theme.text.opacity(0.8)))
-                x += w + gap
-            }
-            let w = (size.width - x - gap * CGFloat(months - 1)) / CGFloat(months)
-            for _ in 0..<months {
-                ctx.fill(Path(roundedRect: CGRect(x: x, y: 0, width: max(1, w), height: size.height), cornerRadius: 2), with: .color(Color.fg.opacity(0.18)))
-                x += w + gap
-            }
-        }
-        .frame(height: 8)
-        .accessibilityHidden(true)
     }
 }
 
@@ -487,11 +460,13 @@ private struct LiveTile<Extra: View>: View {
     var compact = false
     /// Chosen: a plain white edge.
     var on = false
+    /// The corners of the cards it stands among: 15 on a page of plain cards, the stepper card's 28 on Getting
+    /// started. (It had corners of its own, 18 or 20, that matched nothing beside it.)
+    var radius: CGFloat = 15
     @ViewBuilder var extra: Extra
     @Environment(\.textScale) private var scale
 
     var body: some View {
-        let radius: CGFloat = compact ? 18 : 20
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let ink = Theme.text
         let soft = Theme.muted
@@ -507,7 +482,8 @@ private struct LiveTile<Extra: View>: View {
         let mark = icon.map {
             Glyph($0, size: 11 * min(scale, 1.2)).foregroundStyle(on ? StepLook.doneInk : Theme.muted)
                 .frame(width: 26 * min(scale, 1.2), height: 26 * min(scale, 1.2))
-                .background(on ? StepLook.done : Color.fg.opacity(0.07), in: Circle())
+                // The rounded square every other small mark in the app sits in (a program's, a system's).
+                .background(on ? StepLook.done : Color.fg.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         Group {
             if compact {
@@ -535,7 +511,8 @@ private struct LiveTile<Extra: View>: View {
                     extra
                     Spacer(minLength: 0)
                 }
-                .padding(16)
+                // Beside a stepper card, 24: where that card's own words start (its 8 and their 16).
+                .padding(radius > 20 ? 24 : 16)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compact ? .leading : .topLeading)
@@ -548,8 +525,9 @@ private struct LiveTile<Extra: View>: View {
 }
 
 extension LiveTile where Extra == EmptyView {
-    init(label: String, value: String, detail: String? = nil, tone: Color? = Theme.butter, icon: String? = nil, compact: Bool = false, on: Bool = false) {
-        self.init(label: label, value: value, detail: detail, tone: tone, icon: icon, compact: compact, on: on) { EmptyView() }
+    init(label: String, value: String, detail: String? = nil, tone: Color? = Theme.butter, icon: String? = nil, compact: Bool = false, on: Bool = false,
+         radius: CGFloat = 15) {
+        self.init(label: label, value: value, detail: detail, tone: tone, icon: icon, compact: compact, on: on, radius: radius) { EmptyView() }
     }
 }
 
@@ -623,18 +601,23 @@ private struct LiveQuietTile: View {
     let of: Int
     var on = false
     var compact = false
+    var radius: CGFloat = 15
+    /// It leads to the Members page (from Getting started) and doesn't filter a list in sight: an arrow, not the
+    /// filter mark.
+    var leads = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             LiveTile(label: "Gone quiet", value: Format.int(Double(count)),
                      detail: on ? "Shown in the list. Click to show everyone." : "No visit in \(MemberFacts.quietDays) days or more.",
-                     tone: Theme.butter, icon: on ? "checkmark" : "line.3.horizontal.decrease", compact: compact, on: on) {
+                     tone: Theme.butter, icon: on ? "checkmark" : leads ? "chevron.right" : "line.3.horizontal.decrease", compact: compact, on: on,
+                     radius: radius) {
                 if !compact { InkBar(share: of > 0 ? Double(count) / Double(of) : 0).padding(.top, 10) }
             }
         }
         .buttonStyle(.plain)
-        .help(on ? "Show every member" : "Show only members who have gone quiet")
+        .help(on ? "Show every member" : leads ? "See the members who have gone quiet" : "Show only members who have gone quiet")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Gone quiet only, \(Format.plural(count, "member", "members"))")
         .accessibilityValue(on ? "On" : "Off")
@@ -650,8 +633,13 @@ struct MemberSummary: View {
     /// The width it has to lay itself out in.
     var width: CGFloat = 1000
 
+    @Environment(\.textScale) private var scale
+
     var body: some View {
         let facts = MemberFacts(read: read, clubs: ws.meta.clubs, now: Date())
+        let narrow = width < 860 * min(scale, 1.25)
+        // One of the page's four columns, as the drawing above is.
+        let column = ((width - 48) / 4).rounded()
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 9) {
                 EyebrowTick()
@@ -661,14 +649,68 @@ struct MemberSummary: View {
                     .layoutPriority(1)
             }
             .padding(.top, 6)
-            LiveMemberBand(facts: facts, compact: false) { model.membersQuietOnly = true; model.liveScreen = .members }
-            HStack(spacing: 10) {
-                Button("See All Members") { model.membersQuietOnly = false; model.liveScreen = .members }
-                if facts.hasVisits && facts.quiet > 0 {
-                    Button("See Who’s Gone Quiet") { model.membersQuietOnly = true; model.liveScreen = .members }
+            if narrow {
+                VStack(spacing: 16) {
+                    total(facts)
+                    HStack(spacing: 16) { quiet(facts); fresh(facts) }.fixedSize(horizontal: false, vertical: true)
                 }
+            } else {
+                // The list's count across the first two columns, then a column each: the last tile stands under
+                // the drawing, and the gap before it under the gap above. (Three equal tiles lined up with nothing,
+                // with two loose buttons under them.)
+                HStack(spacing: 16) {
+                    total(facts)
+                    quiet(facts).frame(width: column)
+                    fresh(facts).frame(width: column)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .controlSize(.large)
+        }
+    }
+
+    /// How many are in the list, where, and the way to the list.
+    private func total(_ facts: MemberFacts) -> some View {
+        HStack(alignment: .bottom, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("In your member list").textStyle(.eyebrow).foregroundStyle(Theme.muted)
+                    .frame(minHeight: 30 * scale, alignment: .top)
+                Numeral(Format.int(Double(facts.total)), style: .tile, tone: Theme.text, rigid: true).padding(.top, 8)
+                Text(facts.placesLine.keepAmountsTogether).textStyle(.small).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 3)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button("See All Members") { model.membersQuietOnly = false; model.liveScreen = .members }
+                .buttonStyle(StepBackStyle()).fixedSize()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .panel(radius: StepLook.radius)
+    }
+
+    @ViewBuilder private func quiet(_ facts: MemberFacts) -> some View {
+        if facts.hasVisits {
+            LiveQuietTile(count: facts.quiet, of: facts.watched, radius: StepLook.radius, leads: true) {
+                model.membersQuietOnly = true; model.liveScreen = .members
+            }
+        } else {
+            LiveTile(label: "Gone quiet", value: "Not known", detail: "Needs a list with last visits.", tone: nil, radius: StepLook.radius)
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder private func fresh(_ facts: MemberFacts) -> some View {
+        if facts.hasJoined {
+            LiveTile(label: "New", value: Format.int(Double(facts.fresh)), detail: "Joined in the last \(MemberFacts.freshDays) days.",
+                     tone: Theme.lime, icon: "sparkles", radius: StepLook.radius) {
+                InkBar(share: facts.total > facts.left ? Double(facts.fresh) / Double(facts.total - facts.left) : 0).padding(.top, 10)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            LiveTile(label: "New", value: "Not known", detail: "Needs a list with join dates.", tone: nil, radius: StepLook.radius)
+                .accessibilityElement(children: .combine)
         }
     }
 }
@@ -983,7 +1025,7 @@ private struct NoMembersYet: View {
 
     var body: some View {
         GeometryReader { geo in
-            let width = max(520, min(geo.size.width, 1240) - 56)
+            let width = max(520, min(geo.size.width, PageSize.widest) - 56)
             let wide = width >= 860 * min(scale, 1.25)
             // The card takes most of the window; what is left shows the first rows of the list to come.
             let card = min(470, max(340 * min(scale, 1.2), geo.size.height - 96 * scale - 24 - 16 - 16 - 196))
@@ -1034,7 +1076,8 @@ private struct NoMembersYet: View {
                 Text("Three steps").eyebrow(Theme.muted)
             }
             LiveStepRail(steps: ["In \(system), export your client list as a CSV file.",
-                                 "Choose it below, or drop it on the Ignitris icon in the Dock.",
+                                 // The last three words stay together, so "the Dock." is never left on a line alone.
+                                 "Choose it below, or drop it on the Ignitris icon in\u{00A0}the\u{00A0}Dock.",
                                  "Check the columns Ignitris matched, then import."])
                 .padding(.top, 8)
             Button(action: choose) {
@@ -1515,8 +1558,9 @@ private struct LiveDaysBar: View {
     var body: some View {
         if days >= 0 {
             HStack(spacing: 10) {
-                Text(Format.int(Double(days))).textStyle(.bodyStrong).foregroundStyle(quiet ? Theme.butter : Theme.text)
-                    .frame(minWidth: 26 * scale, alignment: .trailing).fixedSize()
+                // The number starts where the column's heading starts, as the chance does on People.
+                Text(Format.int(Double(days))).textStyle(.bodyStrong).monospacedDigit().foregroundStyle(quiet ? Theme.butter : Theme.text)
+                    .fixedSize().frame(width: 26 * scale, alignment: .leading)
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.fg.opacity(0.1))
                     if days > 0 {
@@ -1532,7 +1576,8 @@ private struct LiveDaysBar: View {
     }
 }
 
-/// A menu that reads as a soft pill, the same as the filters on People. What it filters by is its accessibility name.
+/// A menu that looks like a small field, the same box as the filters on People and the search field beside it.
+/// (It was a grey pill here and a white box there.) What it filters by is its accessibility name.
 private struct LiveMenuChip<Content: View>: View {
     let title: String
     let value: String
@@ -1540,6 +1585,7 @@ private struct LiveMenuChip<Content: View>: View {
     @ViewBuilder var content: Content
     @State private var hover = false
     @Environment(\.textScale) private var scale
+    private let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
     var body: some View {
         Menu {
@@ -1551,9 +1597,9 @@ private struct LiveMenuChip<Content: View>: View {
                 Glyph("chevron.down", size: 10 * scale).foregroundStyle(Theme.muted).accessibilityHidden(true)
             }
             .padding(.horizontal, 12).padding(.vertical, 7.5)
-            .background(Capsule().fill(Color.fg.opacity(on ? 0.14 : hover ? 0.1 : 0.055)))
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(on ? 0.34 : 0.17), Color.fg.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
-            .contentShape(Capsule())
+            .background(hover || on ? Ov.controlHover : Ov.control, in: shape)
+            .overlay(shape.strokeBorder(on ? Color.fg.opacity(0.34) : hover ? Ov.controlEdgeHover : Ov.controlEdge))
+            .contentShape(shape)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -1564,12 +1610,13 @@ private struct LiveMenuChip<Content: View>: View {
     }
 }
 
-/// A filter that is on or off, as the same soft pill.
+/// A filter that is on or off, in the same box.
 private struct LiveToggleChip: View {
     let title: String
     @Binding var isOn: Bool
     @State private var hover = false
     @Environment(\.textScale) private var scale
+    private let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
     var body: some View {
         Button { isOn.toggle() } label: {
@@ -1585,9 +1632,9 @@ private struct LiveToggleChip: View {
                 Text(title).textStyle(.label).foregroundStyle(isOn ? Theme.text : Theme.text.opacity(0.82)).lineLimit(1)
             }
             .padding(.horizontal, 12).padding(.vertical, 7.5)
-            .background(Capsule().fill(Color.fg.opacity(isOn ? 0.14 : hover ? 0.1 : 0.055)))
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(isOn ? 0.34 : 0.17), Color.fg.opacity(0.06)], startPoint: .top, endPoint: .bottom)))
-            .contentShape(Capsule())
+            .background(hover || isOn ? Ov.controlHover : Ov.control, in: shape)
+            .overlay(shape.strokeBorder(isOn ? Color.fg.opacity(0.34) : hover ? Ov.controlEdgeHover : Ov.controlEdge))
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -1666,7 +1713,7 @@ private struct LiveMemberPicture: View {
                     EyebrowTick()
                     Text("Members by \(site)").eyebrow(Theme.muted)
                 }
-                Text(facts.hasVisits ? "Taller means more members. The yellow top is the share gone quiet."
+                Text(facts.hasVisits ? "Taller means more members. The marked top is the share gone quiet."
                                      : "Taller means more members.")
                     .textStyle(.small).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1714,7 +1761,8 @@ private struct LiveStatusSplit: View {
 
     var body: some View {
         let parts = [Part(label: "Active", count: facts.active, tone: Theme.positive, hollow: false),
-                     Part(label: "Frozen", count: facts.frozen, tone: Theme.text, hollow: true),
+                     // A filled grey dot, as its piece of the bar is filled. A ring is for what has gone (Left).
+                     Part(label: "Frozen", count: facts.frozen, tone: Theme.faint, hollow: false),
                      Part(label: "Left", count: facts.left, tone: Theme.neutral, hollow: true)]
             + (facts.unsure > 0 ? [Part(label: "Not sure", count: facts.unsure, tone: Theme.caution, hollow: true)] : [])
         let total = max(facts.total, 1)
@@ -1728,7 +1776,7 @@ private struct LiveStatusSplit: View {
                 let room = geo.size.width - 2 * CGFloat(max(shown.count - 1, 0))
                 HStack(spacing: 2) {
                     ForEach(shown) { p in
-                        Capsule().fill(p.hollow ? p.tone.opacity(p.label == "Frozen" ? 0.4 : 0.22) : p.tone.opacity(0.9))
+                        Capsule().fill(p.hollow ? p.tone.opacity(0.3) : p.tone.opacity(0.9))
                             .frame(width: max(4, room * CGFloat(p.count) / CGFloat(total)))
                     }
                 }
@@ -1749,7 +1797,7 @@ private struct LiveStatusSplit: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .panel(radius: 18)
+        .panel()
     }
 }
 
@@ -1800,7 +1848,7 @@ private struct LiveVisitBars: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .panel(radius: 18)
+        .panel()
     }
 }
 
@@ -1848,10 +1896,13 @@ struct LiveSetupView: View {
     var body: some View {
         let s = ws.snapshot.setup
         GeometryReader { geo in
-            let width = max(560, min(geo.size.width, 1240) - 56)
+            let width = max(560, min(geo.size.width, PageSize.widest) - 56)
             // Bigger text needs the room sooner.
             let narrow = width < 900 * scale
-            let left = ((width - 16) * 0.52).rounded()
+            // Every row stands on the same four columns, 16 apart: two and two, then the four rules, then three
+            // and one. (Each row used to split at a place of its own.)
+            let column = ((width - 48) / 4).rounded(.down)
+            let left = column * 2 + 16
             Page {
                 PageHeader(title: "Your setup",
                            lede: "Saved \(Format.when(ws.asOf, now: .now)). It is part of your audit trail and can’t be changed without it showing.",
@@ -1874,7 +1925,7 @@ struct LiveSetupView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     LiveRuleTiles(ws: ws)
                     HStack(alignment: .top, spacing: 16) {
-                        offers(narrow: false).frame(width: ((width - 16) * 0.66).rounded())
+                        offers(narrow: false).frame(width: column * 3 + 32)
                         // The audit trail is as tall as the offers beside it, and scrolls when it is longer.
                         Color.clear.frame(maxWidth: .infinity, minHeight: 260).overlay { auditTrail }
                     }
@@ -1953,14 +2004,16 @@ struct LiveSetupView: View {
                         field.frame(maxWidth: .infinity, minHeight: 190 * min(scale, 1.2))
                     }
                 } else {
-                    HStack(alignment: .top, spacing: 14) {
+                    // The numbers stand in the middle of the well's height, as the drawing beside them does. (From
+                    // the top they left 17 points above and 60 below.)
+                    HStack(alignment: .center, spacing: 14) {
                         numbers.frame(width: 190 * min(scale, 1.2), alignment: .leading)
                         field.frame(maxWidth: .infinity, minHeight: 210, maxHeight: .infinity)
                     }
                 }
             }
             .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: stacked ? .topLeading : .leading)
             .background { DrawingGrid(pitch: 40, strength: 0.8) }
             .well(radius: 16)
             .padding(.top, 16)
@@ -1972,9 +2025,8 @@ struct LiveSetupView: View {
     private func data(width: CGFloat) -> some View {
         let m = ws.meta
         let r = model.members
+        // That daily data is not connected is said once, in the bar across the top of every page.
         return LivePanel(title: "Your data", index: "02") {
-            Chip(text: "Daily data not connected", color: Theme.caution, hollow: true)
-        } content: {
             LiveDataPath(system: .init(name: m.system ?? "Your system", caption: "Member records"),
                          file: .init(name: "Member list", caption: r.map { Format.plural($0.members.count, "member", "members") } ?? "Not added yet"),
                          hasFile: r != nil)
@@ -2128,7 +2180,7 @@ struct ReimportSheet: View {
         } foot: {
             HStack(spacing: 10) {
                 Button("Cancel") { model.cancelReimport() }
-                    .buttonStyle(StepQuietStyle())
+                    .buttonStyle(StepQuietStyle(leads: true))
                     .keyboardShortcut(.cancelAction)
                 Spacer(minLength: 0)
                 if step > 0 { StepBackButton { step = 0 } }
@@ -2149,12 +2201,11 @@ struct ReimportSheet: View {
             StepHeading(title: "Import a newer member list", sub: "Check Ignitris has read each column the right way.")
             StepScroll(max: 470) {
                 if let t = model.reimportTable {
+                    // Straight on the sheet, with no panel of its own round it: the sheet is the card. (In a panel
+                    // the fields sat four boxes deep, and its words wrapped 36 points early.)
                     MemberFileCard(table: t, mapping: model.reimportMapping, preview: model.reimportPreview, locations: ws.meta.clubs,
                                    setColumn: { model.setReimportColumn($0, $1) },
                                    chooseAnother: { model.cancelReimport(); model.choosingNewerFile = true })
-                        .padding(18)
-                        .background(StepLook.field.opacity(0.5), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(StepLook.fieldEdge.opacity(0.8), lineWidth: 1))
                 }
             }
         }

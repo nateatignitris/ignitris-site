@@ -15,7 +15,7 @@ struct ProgramsView: View {
     var body: some View {
         // The reader has no smallest size of its own, so nothing on the page can set the window's.
         GeometryReader { geo in
-            let inner = max(min(geo.size.width, 1240) - 56, 280)
+            let inner = max(min(geo.size.width, PageSize.widest) - 56, 280)
             Page {
                 if let prog = ws.programs[model.programID] ?? ws.snapshot.programs.first {
                     // A new gym or a new program starts with clean settings: nothing typed for the last one stays.
@@ -54,7 +54,7 @@ private struct ProgramDetail: View {
         if let e {
             // The result, the stage and the four tiles are one screen: the row takes the height that is left.
             if roomy {
-                Bento(weights: [1.6, 1], limits: [1: 340...440], minHeight: hero(tiles: true)) {
+                Bento(weights: Side.weights, limits: Side.limits, minHeight: hero(tiles: true)) {
                     ResultCard(ws: ws, prog: prog, e: e, index: index("result", e))
                     VStack(spacing: 16) {
                         StageCard(ws: ws, prog: prog, stepsBack: unsaved).fixedSize(horizontal: false, vertical: true)
@@ -72,13 +72,15 @@ private struct ProgramDetail: View {
             ResultTiles(ws: ws, prog: prog, e: e, columns: roomy ? 4 : 2)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tilesHeight = $0 }
                 .railMark("Numbers")
-            Bento(weights: [2.3, 1], stackBelow: roomy ? 0 : .infinity) {
+            // Every row on the page that is a wide card beside a narrow one splits at the same place, so the narrow
+            // cards make one column down the right. (The rows used to split at three different places.)
+            Bento(weights: Side.weights, stackBelow: roomy ? 0 : .infinity, limits: Side.limits) {
                 OffersCard(ws: ws, prog: prog, index: index("offers", e))
                 NetValueCard(prog: prog, e: e)
             }
             .railMark("Offers")
             if prog.daily?.isEmpty == false {
-                Bento(weights: [2.3, 1], stackBelow: roomy ? 0 : .infinity) {
+                Bento(weights: Side.weights, stackBelow: roomy ? 0 : .infinity, limits: Side.limits) {
                     ActivityCard(ws: ws, prog: prog)
                     OfferMixCard(prog: prog)
                 }
@@ -86,7 +88,7 @@ private struct ProgramDetail: View {
             }
         } else if roomy {
             // A draft has nothing measured yet: its offers are the picture.
-            Bento(weights: [1.6, 1], limits: [1: 340...440], minHeight: hero(tiles: false)) {
+            Bento(weights: Side.weights, limits: Side.limits, minHeight: hero(tiles: false)) {
                 OffersCard(ws: ws, prog: prog, index: index("offers", e))
                 VStack(spacing: 16) {
                     StageCard(ws: ws, prog: prog, stepsBack: unsaved).fixedSize(horizontal: false, vertical: true)
@@ -137,6 +139,12 @@ private extension EnvironmentValues {
         get { self[RoomyKey.self] }
         set { self[RoomyKey.self] = newValue }
     }
+}
+
+/// The page's one split: a wide card and, down the right, a narrow one between 340 and 440 points.
+private enum Side {
+    static let weights: [CGFloat] = [1.6, 1]
+    static let limits: [Int: ClosedRange<CGFloat>] = [1: 340...440]
 }
 
 /// One row of the bento: pieces side by side, each as wide as its weight and all as tall as the tallest. Narrower
@@ -1298,7 +1306,7 @@ private struct SettingsCard: View {
         let current = draft ?? saved
         let unsaved = draft != nil && draft != saved
         let binding = Binding<PolicySettings>(get: { draft ?? saved }, set: { draft = $0 })
-        Bento(weights: [1.3, 1], stackBelow: roomy ? 0 : .infinity) {
+        Bento(weights: Side.weights, stackBelow: roomy ? 0 : .infinity, limits: Side.limits) {
             Tile {
                 Caption("Settings", index: index)
                 Text("Change a setting and the projection updates straight away. Nothing changes for real until you save.")
@@ -1737,7 +1745,8 @@ private struct TrustSection: View {
                 // One small check fits beside the locations even on a narrower page; two need the full width.
                 let both = cal != nil && fair != nil
                 if let clubs, cal != nil || fair != nil, roomy || (!both && room >= 700) {
-                    Bento(weights: [1, 1.25]) {
+                    // Two halves: the gap between them is the gap between the second and third tile above.
+                    Bento(weights: [1, 1]) {
                         VStack(spacing: 16) {
                             if let cal { CalibrationCard(prog: prog, points: cal) }
                             if let fair { FairnessCard(prog: prog, rows: fair).fixedSize(horizontal: false, vertical: cal != nil) }

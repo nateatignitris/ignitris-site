@@ -148,7 +148,12 @@ enum OrbLibrary {
                             path.closeSubpath()
                         }
                     }
-                    layers.append(OrbLayer(path: path, color: Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha), face: kind == 0))
+                    // White ink drawn round the disc (the opening's ring and its track, a sparkle, a Z) is the page's
+                    // ink: white in the dark look, near-black in the light one, where white on white could not be seen.
+                    // White inside the disc stays white.
+                    let disc = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0).insetBy(dx: -1, dy: -1)
+                    let pageInk = kind != 0 && red > 0.9 && green > 0.9 && blue > 0.9 && !disc.contains(path.boundingBoxOfPath)
+                    layers.append(OrbLayer(path: path, color: pageInk ? Color.fg.opacity(alpha) : Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha), face: kind == 0))
                 }
                 frames.append(OrbFrame(detail: det, disc: CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0), layers: layers))
             }
@@ -195,7 +200,14 @@ struct OrbView: View {
             let side = min(g.size.width, g.size.height)
             ZStack {
                 if glow > 0 {
+                    // A halo round the disc only. Inside the disc it is cut away, so the eyes, which are holes,
+                    // show the page behind and not a blue haze (pale blue eyes, in the light look).
                     Circle().fill(MarkShape.blue).frame(width: side, height: side).blur(radius: side * 0.28).opacity(glow * 0.5)
+                        .mask {
+                            Rectangle().padding(-side)
+                                .overlay { Circle().frame(width: side * 0.98, height: side * 0.98).blendMode(.destinationOut) }
+                                .compositingGroup()
+                        }
                 }
                 OrbCanvas(size: side, gx: gaze.width, gy: gaze.height, act: act, blinkAt: blinkAt)
                     .animation(.spring(response: 0.3, dampingFraction: 0.78), value: gaze)

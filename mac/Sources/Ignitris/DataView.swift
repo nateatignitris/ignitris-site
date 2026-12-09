@@ -30,7 +30,7 @@ struct DataView: View {
         GeometryReader { geo in
             // The width Page gives its content. The drawing and the cards are laid out from it, so nothing is
             // squeezed in a small window or left bare in a large one.
-            let width = max(420, min(geo.size.width, 1240) - 56)
+            let width = max(420, min(geo.size.width, PageSize.widest) - 56)
             Page {
                 PageHeader(title: "Data", lede: "Where your gym’s data comes from, what Ignitris reads and never reads, and where its offers go.",
                            eyebrow: "Connected systems") {
@@ -1097,31 +1097,29 @@ private struct DailyBars: View {
     }
 }
 
-/// The checks on a source, the numbers that matter most here, on colour tiles.
+/// The checks on a source, the numbers that matter most here, each on a plain tile. No colour dots: the four
+/// colours they used to carry stood for nothing, and a dot here means a status everywhere else in the app.
 private struct CheckTiles: View {
     let checks: [Check]
     let words: Wording
     let perRow: Int
-    private static let tones = [Theme.butter, Theme.sky, Theme.lilac, Theme.lime]
 
     var body: some View {
         let step = max(perRow, 1)
         let rows = stride(from: 0, to: checks.count, by: step).map { Array($0..<min($0 + step, checks.count)) }
-        VStack(alignment: .leading, spacing: 12) {
+        // 16 between the tiles, the page's one gutter, so the third tile starts where the right-hand card above
+        // it starts. (At 12 it stood 2 points to its left.)
+        VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 EyebrowTick()
                 Text("Checks").eyebrow()
                 Rectangle().fill(Theme.line).frame(height: 1)
             }
+            .padding(.bottom, -4)
             ForEach(rows, id: \.self) { row in
-                HStack(spacing: 12) {
+                HStack(spacing: 16) {
                     ForEach(row, id: \.self) { i in
-                        if i < Self.tones.count {
-                            StatTile(label: words(checks[i].label), value: words(checks[i].value), tone: Self.tones[i])
-                        } else {
-                            // Only four numbers on a screen get a colour tile; any more are plain.
-                            Card(padding: 16, fill: true) { Metric(label: words(checks[i].label), value: words(checks[i].value)) }
-                        }
+                        StatTile(label: words(checks[i].label), value: words(checks[i].value), tone: nil)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)

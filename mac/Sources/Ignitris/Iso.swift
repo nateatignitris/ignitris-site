@@ -175,7 +175,9 @@ enum Iso {
     static func connect(_ upper: IsoSlab, _ lower: IsoSlab, in ctx: inout GraphicsContext) {
         let s = min(upper.side, lower.side)
         var p = Path()
-        for (u, v) in [(-s / 2, s / 2), (s / 2, -s / 2), (s / 2, s / 2), (-s / 2, -s / 2)] {
+        // The left and right corners only. An upright from the near corner ran straight down through the mark on
+        // the slab below, and the one from the far corner was mostly hidden.
+        for (u, v) in [(-s / 2, s / 2), (s / 2, -s / 2)] {
             let k: CGFloat = 0.78
             let a = point(u * k, v * k, 0, origin: upper.center)
             let b = point(u * k, v * k, lower.height, origin: lower.center)

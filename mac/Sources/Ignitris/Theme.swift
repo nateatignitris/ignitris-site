@@ -235,120 +235,21 @@ struct Grain: View {
     }
 }
 
-/// The desktop behind the window, blurred: what real glass shows.
-private struct BehindWindow: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .hudWindow
-        v.blendingMode = .behindWindow
-        v.state = .active
-        v.isEmphasized = true
-        return v
-    }
-    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
-}
-
-/// A pane of dark glass the size of whatever it is behind. `tint` is how much graphite is laid over the blur:
-/// 0.4 for a sidebar that glows, 0.6 for a whole page that must stay easy to read.
-private struct GlassBaseKey: EnvironmentKey { static let defaultValue = false }
-
-extension EnvironmentValues {
-    /// True under a view that already draws the window's glass once for every page in it (RootView). Pages there
-    /// add only their light: the blur of the desktop can't be faded, so two pages each drawing their own would show
-    /// it twice, washed out, while one fades into the other.
-    var glassBase: Bool {
-        get { self[GlassBaseKey.self] }
-        set { self[GlassBaseKey.self] = newValue }
-    }
-}
-
-struct WindowGlass: View {
-    var tint = 0.5
-    /// Draw the glass itself even under a shared base (the base is drawn this way).
-    var base = false
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.glassBase) private var glassBase
-    var body: some View {
-        ZStack {
-            if glassBase && !base {
-                // The glass and its tint are drawn once, under every page.
-            } else if reduceTransparency {
-                // With Reduce Transparency on, the glass is plain graphite.
-                Color(hex: 0x16171A)
-            } else if AppModel.isSnapshot {
-                // A picture drawn by --snapshot has no desktop behind it, so a still of one stands in.
-                DesktopStandIn()
-            } else {
-                BehindWindow()
-            }
-            if !glassBase || base { Color(hex: 0x0A0B0C).opacity(tint) }
-            // Light of its own, so the glass has depth even over a black desktop: cool from the top left, warm
-            // from the lower right. Neutral, never blue.
-            GeometryReader { geo in
-                let r = max(geo.size.width, geo.size.height)
-                ZStack {
-                    RadialGradient(colors: [Color.fg.opacity(0.1), Color.fg.opacity(0.03), .clear],
-                                   center: UnitPoint(x: 0.08, y: -0.05), startRadius: 0, endRadius: r * 0.7)
-                    RadialGradient(colors: [Color(hex: 0x6E7C92).opacity(0.05), .clear],
-                                   center: UnitPoint(x: 0.92, y: 1.02), startRadius: 0, endRadius: r * 0.6)
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// A misty grey scene, as a blurred desktop picture would look through glass. Only used in snapshots.
-private struct DesktopStandIn: View {
-    var body: some View {
-        GeometryReader { geo in
-            let r = max(geo.size.width, geo.size.height)
-            ZStack {
-                LinearGradient(colors: [Color(hex: 0x565A60), Color(hex: 0x4B4A49), Color(hex: 0x2C2D30)], startPoint: .top, endPoint: .bottom)
-                RadialGradient(colors: [Color(hex: 0xA9ADB3).opacity(0.85), .clear], center: UnitPoint(x: 0.22, y: 0.08), startRadius: 0, endRadius: r * 0.55)
-                RadialGradient(colors: [Color(hex: 0xB79E82).opacity(0.7), .clear], center: UnitPoint(x: 0.72, y: 0.5), startRadius: 0, endRadius: r * 0.5)
-                RadialGradient(colors: [Color(hex: 0x1D1F22).opacity(0.9), .clear], center: UnitPoint(x: 0.25, y: 0.95), startRadius: 0, endRadius: r * 0.6)
-                RadialGradient(colors: [Color(hex: 0x8E9AA0).opacity(0.5), .clear], center: UnitPoint(x: 0.98, y: 0.12), startRadius: 0, endRadius: r * 0.35)
-            }
-        }
-    }
-}
-
-/// Behind every screen. `.matte` is the work surface: a darker pane set into the window's glass, with a fine
-/// drawing grid and grain. `.glass` is the way in (opening, sign in, welcome, setup): the whole window is one pane
-/// of dark glass over the desktop.
+/// Behind the screens on the way in (opening, welcome, sign in, the error screen) and Settings: the same flat page
+/// as everywhere else in the app. It used to be a pane of glass over the blurred desktop, which turned whatever
+/// wallpaper was behind the window into a muddy grey gradient, and made these screens look like another app.
 struct ConsoleGround: View {
     enum Kind { case matte, glass }
+    /// Kept for the callers' sake: both kinds are the flat page now.
     var kind: Kind = .matte
-    /// A soft light from above.
     var glow = true
-    /// The pitch of the drawing grid, in points. 0 for none.
     var grid: CGFloat = 72
 
     var body: some View {
-        GeometryReader { geo in
-            let w = max(geo.size.width, 1), h = max(geo.size.height, 1)
-            ZStack {
-                switch kind {
-                case .matte:
-                    LinearGradient(colors: [Color(hex: 0x18191C), Color(hex: 0x111214), Color(hex: 0x101114)],
-                                   startPoint: UnitPoint(x: 0.15, y: 0), endPoint: UnitPoint(x: 0.85, y: 1))
-                case .glass:
-                    WindowGlass(tint: 0.8)
-                }
-                if glow {
-                    RadialGradient(colors: [Color.fg.opacity(0.04), Color.fg.opacity(0.01), .clear],
-                                   center: UnitPoint(x: 0.3, y: -0.1), startRadius: 0, endRadius: max(w, h) * 0.8)
-                }
-                // `grid` is kept for the callers' sake; the approved look has no drawing grid.
-                let _ = grid
-            }
-            .frame(width: w, height: h)
-            .clipped()
-        }
-        .allowsHitTesting(false)
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
+        Theme.page
+            .allowsHitTesting(false)
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
     }
 }
 
@@ -408,6 +309,7 @@ struct PageHeader<Trailing: View>: View {
     let lede: String
     var eyebrow: String? = nil
     @ViewBuilder var trailing: Trailing
+    @Environment(\.textScale) private var scale
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let eyebrow {
@@ -417,7 +319,14 @@ struct PageHeader<Trailing: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: 24) {
                 Text(title).textStyle(.pageTitle).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
+                // Centred on the title's capitals (their middle is about 11.5 points above the baseline at this
+                // size), and counted as no height at all, so a button here never pushes the lede down: every
+                // page's header is the same height, with or without one.
+                let rise = 11.5 * scale
                 trailing
+                    .fixedSize()
+                    .frame(height: 0)
+                    .alignmentGuide(.firstTextBaseline) { _ in rise }
             }
             Text(lede).textStyle(.body).foregroundStyle(Theme.muted)
                 .frame(maxWidth: 720, alignment: .leading)
@@ -575,8 +484,16 @@ extension View {
 
 /// The standard page: scrolls over the ground and keeps a readable width. The ground itself is drawn once,
 /// behind the whole work surface, by the frame around the page.
+/// How wide a scrolling page grows before it stops and stands in the middle of the window. A full-screen window on
+/// a 1920-point display is 1828 across beside the rail: up to there these pages start at the same left edge as the
+/// pages that are a list beside a panel (People, Approvals, Members), so the title doesn't jump sideways from one
+/// page to the next. (At 1240 it stood 74 points further in on an ordinary window, and 290 full screen.)
+enum PageSize {
+    static let widest: CGFloat = 1828
+}
+
 struct Page<Content: View>: View {
-    var maxWidth: CGFloat = 1240
+    var maxWidth: CGFloat = PageSize.widest
     @ViewBuilder var content: Content
     var body: some View {
         ScrollViewReader { proxy in
@@ -659,7 +576,9 @@ private struct ConsoleButton: View {
             .background {
                 switch kind {
                 case .primary:
-                    shape.fill(Color(hex: hover ? 0xF4F7FB : 0xEAF0F8)).brightness(pressed ? -0.08 : 0)
+                    // The same fill and ink as Continue in a stepper card: one main button across the app, white in
+                    // the dark look and near-black in the light one. (This one used to be a pale blue-white.)
+                    shape.fill(StepLook.done).opacity(pressed ? 0.8 : hover ? 0.9 : 1)
                 case .secondary:
                     shape.fill(Color(hex: pressed ? 0x2A2C31 : hover ? 0x222429 : 0x1C1D21))
                 case .quiet:
@@ -669,7 +588,7 @@ private struct ConsoleButton: View {
             .overlay {
                 switch kind {
                 case .primary:
-                    shape.strokeBorder(Color(hex: 0xF4F8FF), lineWidth: 1)
+                    EmptyView()
                 case .secondary:
                     shape.strokeBorder(Color(hex: hover ? 0x474A51 : 0x37393E), lineWidth: 1)
                 case .quiet:
@@ -688,9 +607,9 @@ private struct ConsoleButton: View {
 
     private var foreground: Color {
         switch kind {
-        case .primary: Theme.ink
+        case .primary: StepLook.doneInk
         case .secondary: Color(hex: 0xD7D9DD)
-        case .quiet: hover ? .white : Theme.text
+        case .quiet: hover ? Color.fg : Theme.text
         }
     }
 }
@@ -707,28 +626,40 @@ extension View {
     /// Draws an input box whose edge brightens while it has the cursor. A click anywhere in the box, not only on the
     /// line of text, puts the cursor in it.
     func fieldWell(_ focus: FocusState<Bool>.Binding, warning: Bool = false) -> some View {
+        modifier(FieldWell(focus: focus, warning: warning))
+    }
+}
+
+private struct FieldWell: ViewModifier {
+    let focus: FocusState<Bool>.Binding
+    let warning: Bool
+    /// In a stepper card the box is as tall as the buttons there (40) with softer corners, to sit with them.
+    @Environment(\.inStepper) private var soft
+
+    func body(content: Content) -> some View {
         let focused = focus.wrappedValue
-        return self
+        let r: CGFloat = soft ? 12 : 8
+        content
             .textFieldStyle(.plain)
             .textStyle(.body)
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 12).padding(.vertical, 9)
+            .padding(.horizontal, soft ? 14 : 12).padding(.vertical, soft ? 11 : 9)
             .background {
                 Button { focus.wrappedValue = true } label: {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x16171A))
+                    RoundedRectangle(cornerRadius: r, style: .continuous).fill(soft ? StepLook.input : Color(hex: 0x16171A))
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
                 .accessibilityHidden(true)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(warning ? Theme.caution.opacity(0.75) : focused ? Color.fg.opacity(0.55) : Color(hex: 0x37393E), lineWidth: 1)
+                RoundedRectangle(cornerRadius: r, style: .continuous)
+                    .strokeBorder(warning ? Theme.caution.opacity(0.75) : focused ? Color.fg.opacity(0.55) : soft ? StepLook.inputEdge : Color(hex: 0x37393E), lineWidth: 1)
                     .allowsHitTesting(false)
             }
             .overlay {
                 if focused {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: r + 2, style: .continuous)
                         .stroke(Color.fg.opacity(0.08), lineWidth: 3)
                         .padding(-2)
                         .allowsHitTesting(false)

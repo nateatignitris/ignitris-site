@@ -206,8 +206,6 @@ enum ScreenShots {
                 if page { MainHost().allowsHitTesting(false) } else { Theme.page }
                 Color.black.opacity(0.32)
                 sheet
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.edge, lineWidth: 1))
                     .shadow(color: .black.opacity(0.4), radius: 30, y: 16)
                     .padding(.top, 60)
             }

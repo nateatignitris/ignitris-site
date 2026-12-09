@@ -36,9 +36,8 @@ struct RootView: View {
         // Every change of page fades, however it was asked for, so nothing is ever cut away at once.
         .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: page)
         .environment(\.brandOnly, flight != nil ? .inFlight : shown)
-        // The window's glass, once for every page, so fading between two glass pages never shows it twice.
-        .environment(\.glassBase, true)
-        .background { WindowGlass(tint: 0.8, base: true).ignoresSafeArea() }
+        // The flat page under everything, so a fade between two screens never shows the desktop through.
+        .background { Theme.page.ignoresSafeArea() }
         // One character flies between screens: from where the last screen kept it to where the next one does.
         // (The spots are read in one layer and the flyer drawn in another: what is drawn in the layer that reads
         // them doesn't animate.)
@@ -209,7 +208,8 @@ struct FailureView: View {
                     Text("Nothing has been changed or deleted. Your data is kept in one file on this Mac, and Ignitris saves a backup copy of it every day.")
                         .textStyle(.body).foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    Text("Try again first. If it still won’t open, open the backups folder and send the newest file to support.")
+                    // The last four words stay together, so "file to support." is never left on a line of its own.
+                    Text("Try again first. If it still won’t open, open the backups folder and send the newest\u{00A0}file\u{00A0}to\u{00A0}support.")
                         .textStyle(.bodyStrong).foregroundStyle(Theme.text)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     // The buttons sit side by side when there is room and stack when there isn't. Nothing is cut.
@@ -217,7 +217,6 @@ struct FailureView: View {
                         HStack(spacing: 10) { buttons }
                         VStack(spacing: 10) { buttons }
                     }
-                    .controlSize(.large)
                     .padding(.top, 8)
                     VStack(alignment: .leading, spacing: 7) {
                         Text("Details for support").eyebrow(Theme.muted)
@@ -225,12 +224,17 @@ struct FailureView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.well.opacity(0.7), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.line))
+                    .background(StepLook.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(StepLook.fieldEdge, lineWidth: 1))
                     .padding(.top, 10)
                 }
                 .padding(40).frame(maxWidth: 600)
-                .panel(radius: 30)
+                // The sign-in card: its corners and its soft shadow.
+                .background {
+                    RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).fill(Theme.card)
+                        .shadow(color: Color.shade.opacity(0.22), radius: 28, y: 14)
+                }
+                .overlay(RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).strokeBorder(Theme.edge, lineWidth: 1))
                 .padding(28)
                 .frame(maxWidth: .infinity)
             }
@@ -241,14 +245,15 @@ struct FailureView: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        Button("Try Again") { model.load() }.keyboardShortcut(.defaultAction).buttonStyle(.primaryAction)
+        // The stepper's buttons, as on every screen on the way in.
+        Button("Try Again") { model.load() }.keyboardShortcut(.defaultAction).buttonStyle(StepGoStyle()).fixedSize()
         Button("Open Backups") {
             try? FileManager.default.createDirectory(at: AppModel.backupsDirectory, withIntermediateDirectories: true)
             NSWorkspace.shared.open(AppModel.backupsDirectory)
         }
-        .buttonStyle(.secondaryAction)
+        .buttonStyle(StepBackStyle()).fixedSize()
         Button("Open Data Folder") { NSWorkspace.shared.open(AppModel.dataDirectory) }
-            .buttonStyle(.secondaryAction)
+            .buttonStyle(StepBackStyle()).fixedSize()
     }
 }
 

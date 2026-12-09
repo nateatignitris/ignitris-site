@@ -44,15 +44,12 @@ struct WelcomeView: View {
                 let plan = plan(width: w - split, height: h)
                 let stack = IsoStack(lit: step, side: plan.side, gap: plan.gap)
                 let size = CGSize(width: plan.stackWidth, height: stack.height)
-                // A rule above each note, so each one sits at the top of its own cell.
-                let rules = (0..<3).map { i in plan.top + stack.corner(i, in: size).y - 36 }
                 ZStack(alignment: .topLeading) {
-                    Frame(split: split, rules: rules).opacity(shown ? 0.4 : 0)
                     HStack(spacing: 0) {
                         // The compact column when the full one (444 points tall at the standard text size) won't fit.
                         // Worked out from the height, not picked by trying both: a view inside a pick-what-fits
                         // container can't take part in the flight from the opening, and the eyes would jump.
-                        intro(compact: h - 88 < 444 * max(scale, 1))
+                        intro(compact: h - 88 < 444 * max(scale, 1), room: split - (w < 1200 ? 52 : 64) - 36)
                         .padding(.leading, w < 1200 ? 52 : 64).padding(.trailing, 36)
                         // Kept clear of the ruled border at the top and the foot.
                         .padding(.vertical, 44)
@@ -87,10 +84,13 @@ struct WelcomeView: View {
         }
     }
 
-    private func intro(compact: Bool) -> some View {
+    private func intro(compact: Bool, room: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             LivingEyes(size: compact ? 56 : 84, pointer: pointer, spot: .welcome, cue: hello)
                 .background { if !compact { ScopeRing(size: 84).opacity(shown ? 1 : 0) } }
+                // The ring stands 21 points past the eyes. Counted in the block's height, so the block that is
+                // centred beside the stack is the one that is seen, ring and all, not one 21 points shorter.
+                .padding(.top, compact ? 0 : 21)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 9) {
                     EyebrowTick()
@@ -101,43 +101,41 @@ struct WelcomeView: View {
                     .textStyle(compact ? .pageTitle : .display).foregroundStyle(Theme.text)
                     .lineLimit(2).minimumScaleFactor(0.7)
                     .padding(.top, compact ? 8 : 12)
+                // One measure for the whole column: the words, the two buttons and the line under them all end on
+                // the same right edge. (They used to end on three.)
+                // Never wider than the column: with the biggest text in a small window it ran under the drawing.
+                let measure = min(372 * min(scale, 1.25), room)
                 Text("Ignitris finds the people who are ready to join or about to leave, offers each one the right thing within limits you set, and proves what that earned you.")
                     .textStyle(.body).foregroundStyle(Theme.muted)
-                    .frame(maxWidth: 400 * min(scale, 1.25), alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .frame(width: measure, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                     .padding(.top, compact ? 10 : 14)
-                // Both buttons take the width of the wider one, at any text size.
+                // The stepper's buttons, as in Gym setup, which the first of them opens.
                 VStack(alignment: .leading, spacing: 10) {
                     Button { model.startSetup() } label: {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 6) {
                             Text(model.draftExists ? (model.draftName.map { "Continue Setting Up \($0)" } ?? "Continue Setting Up Your Gym") : "Set Up Your Gym")
-                            Glyph("arrow.right", size: 12 * scale)
+                                .lineLimit(1).minimumScaleFactor(0.85)
+                            Glyph("chevron.right", size: 10.5 * scale)
                         }
-                        .frame(minWidth: 250, maxWidth: .infinity)
+                        .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.primaryAction).controlSize(compact ? .large : .extraLarge)
-                    .buttonIcon(.trailing)
+                    .buttonStyle(StepGoStyle())
                     .keyboardShortcut(.defaultAction)
-                    Button { model.openSample() } label: { Text("Look Around a Sample Gym First").frame(minWidth: 250, maxWidth: .infinity) }
-                        .buttonStyle(.secondaryAction).controlSize(compact ? .large : .extraLarge)
+                    Button { model.openSample() } label: { Text("Look Around a Sample Gym First").lineLimit(1).frame(maxWidth: .infinity) }
+                        .buttonStyle(StepBackStyle())
                 }
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.top, compact ? 18 : 34)
+                .frame(width: measure)
+                .padding(.top, compact ? 18 : 32)
                 if !compact {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 16) { specs }
-                        VStack(alignment: .leading, spacing: 8) { specs }
-                    }
-                    .padding(.top, 30)
+                    Text("4 short steps  ·  Saved as you go  ·  Stays on this Mac")
+                        .font(.ig(12.5 * scale)).foregroundStyle(StepLook.faint)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(width: measure, alignment: .leading)
+                        .padding(.top, 20)
                 }
             }
             .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 8)
         }
-    }
-
-    @ViewBuilder private var specs: some View {
-        Spec(text: "Setup takes 4 short steps")
-        Spec(text: "Saved as you go")
-        Spec(text: "Stays on this Mac")
     }
 
     /// The largest slabs that leave every note room to be read. A slab stands a full slab above the next, so every
@@ -180,39 +178,6 @@ struct WelcomeView: View {
         }
         .frame(width: width, height: height, alignment: .topLeading)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: step)
-    }
-}
-
-/// The ruled lines of the drawing: a border, an upright between the two halves, and a rule across the right half
-/// between each pair of notes.
-private struct Frame: View {
-    let split: CGFloat
-    let rules: [CGFloat]
-    var body: some View {
-        Canvas { ctx, size in
-            let inset: CGFloat = 22
-            var p = Path()
-            p.addRect(CGRect(x: inset, y: inset, width: size.width - inset * 2, height: size.height - inset * 2))
-            p.move(to: CGPoint(x: split, y: inset)); p.addLine(to: CGPoint(x: split, y: size.height - inset))
-            ctx.stroke(p, with: .color(Color.fg.opacity(0.1)), lineWidth: 1)
-            var cells = Path(), ticks = Path()
-            for y in rules where y > inset + 20 && y < size.height - inset - 20 {
-                cells.move(to: CGPoint(x: split, y: y.rounded() + 0.5)); cells.addLine(to: CGPoint(x: size.width - inset, y: y.rounded() + 0.5))
-                // A small cross where the rule meets the upright and the border, as on a drawing sheet.
-                for x in [split, size.width - inset] {
-                    ticks.move(to: CGPoint(x: x - 5, y: y.rounded() + 0.5)); ticks.addLine(to: CGPoint(x: x + 5, y: y.rounded() + 0.5))
-                    ticks.move(to: CGPoint(x: x, y: y - 5)); ticks.addLine(to: CGPoint(x: x, y: y + 5))
-                }
-            }
-            for k in 0...8 {
-                let y = inset + (size.height - inset * 2) * CGFloat(k) / 8
-                ticks.move(to: CGPoint(x: split - 4, y: y)); ticks.addLine(to: CGPoint(x: split + 4, y: y))
-            }
-            ctx.stroke(cells, with: .color(Color.fg.opacity(0.075)), lineWidth: 1)
-            ctx.stroke(ticks, with: .color(Color.fg.opacity(0.24)), lineWidth: 1)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -270,16 +235,5 @@ private struct StepNote: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct Spec: View {
-    let text: String
-    var body: some View {
-        HStack(spacing: 7) {
-            Rectangle().fill(Theme.lineStrong).frame(width: 10, height: 1)
-            Text(text).eyebrow(Theme.muted)
-        }
-        .fixedSize()
     }
 }

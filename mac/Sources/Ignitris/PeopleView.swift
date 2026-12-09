@@ -1284,7 +1284,7 @@ struct ChangeOfferSheet: View {
                 if let nudge { StepMissing(lines: [nudge]).transition(.opacity) }
                 HStack(spacing: 10) {
                     Button("Cancel") { dismiss() }
-                        .buttonStyle(StepQuietStyle())
+                        .buttonStyle(StepQuietStyle(leads: true))
                         .keyboardShortcut(.cancelAction)
                     Spacer(minLength: 0)
                     if step > 0 { StepBackButton { nudge = nil; step -= 1 } }

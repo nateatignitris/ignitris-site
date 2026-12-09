@@ -59,6 +59,9 @@ struct Numeral: View {
                     .minimumScaleFactor(0.5)
             }
         }
+        // A leading 1 stands in the middle of a digit's full width, so a number that starts with one ("184", "16")
+        // looked set in from the label above it. Pulled back to the label's edge.
+        .padding(.leading, value.hasPrefix("1") ? -(style.size * scale * 0.06).rounded() : 0)
         .contentTransition(rolls ? .numericText() : .identity)
         .animation(rolls ? .smooth(duration: 0.5) : nil, value: value)
         .accessibilityLabel(value)
@@ -110,17 +113,20 @@ struct StatTile<Extra: View>: View {
     let label: String
     let value: String
     var detail: String? = nil
-    var tone: Color = Theme.butter
+    /// The dot before the caption. Nil: none, for a number whose colour would mean nothing.
+    var tone: Color? = Theme.butter
     var icon: String? = nil
     /// Stand the extra on the tile's floor, so small lines in a row of tiles sit level whatever the words above.
     var floor = false
+    /// Rounder corners, for a tile that sits with the stepper's cards. Nil: the corners of every other card.
+    var radius: CGFloat? = nil
     @ViewBuilder var extra: Extra
     @Environment(\.textScale) private var scale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                StatusDot(color: tone, size: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                if let tone { StatusDot(color: tone, size: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 } }
                 Text(label).textStyle(.label).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
@@ -142,16 +148,17 @@ struct StatTile<Extra: View>: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(16)
+        // Rounder corners want the words a little further in.
+        .padding(radius == nil ? 16 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .panel(radius: 13)
+        .panel(radius: radius ?? 15)
         .accessibilityElement(children: .combine)
     }
 }
 
 extension StatTile where Extra == EmptyView {
-    init(label: String, value: String, detail: String? = nil, tone: Color = Theme.butter, icon: String? = nil) {
-        self.init(label: label, value: value, detail: detail, tone: tone, icon: icon) { EmptyView() }
+    init(label: String, value: String, detail: String? = nil, tone: Color? = Theme.butter, icon: String? = nil, radius: CGFloat? = nil) {
+        self.init(label: label, value: value, detail: detail, tone: tone, icon: icon, radius: radius) { EmptyView() }
     }
 }
 
@@ -381,29 +388,6 @@ struct Callout: View {
 
 // MARK: Bars, rails and lit edges
 
-/// A chance from 0 to 100 as a number and a thin bar. Safe in a table cell: it reads nothing from the model.
-struct ChanceBar: View {
-    let value: Double
-    var tone: Color = ChartInk.color(0)
-    var width: CGFloat = 60
-
-    var body: some View {
-        HStack(spacing: 9) {
-            Text(Format.pct(value / 100, 0)).textStyle(.bodyStrong).monospacedDigit().foregroundStyle(Theme.text)
-                .frame(minWidth: 38, alignment: .trailing)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.fg.opacity(0.1))
-                // Deep at the start, light at the tip, like the bars and lines in the charts.
-                Capsule().fill(LinearGradient(colors: [tone.opacity(0.55), tone == ChartInk.color(0) ? Color(hex: 0x8CC2FF) : tone], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(3, width * min(max(value, 0), 100) / 100))
-            }
-            .frame(width: width, height: 4)
-        }
-        .accessibilityElement()
-        .accessibilityLabel(Format.pct(value / 100, 0))
-    }
-}
-
 /// Things that happened, in order, on a hairline rail. The first one is the brightest.
 struct Rail: View {
     struct Entry {
@@ -415,6 +399,8 @@ struct Rail: View {
     let entries: [Entry]
     /// Whether the first entry is the bright one (the newest).
     var lead = true
+    /// The room under each entry but the last.
+    var gap: CGFloat = 14
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -439,7 +425,7 @@ struct Rail: View {
                             Text(d).textStyle(.small).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(.bottom, i < entries.count - 1 ? 14 : 0)
+                    .padding(.bottom, i < entries.count - 1 ? gap : 0)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityElement(children: .combine)

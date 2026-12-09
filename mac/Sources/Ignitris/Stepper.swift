@@ -18,8 +18,13 @@ enum StepLook {
     static let chosenEdge = Color(dark: 0x52525B, light: 0xA1A1AA)
     static let back = Color(dark: 0x18181B, light: 0xFFFFFF)
     static let backEdge = Color(dark: 0x2A2A2F, light: 0xE4E4E7)
-    /// The steps still to come, and the question count.
-    static let faint = Color(dark: 0x71717A, light: 0x8A8A93)
+    /// The steps still to come, and the question count. Quiet, but still easy to read: 5 to 1 against the card in
+    /// both looks. (At 0x71717A and 0x8A8A93 it was nearer 3 to 1.)
+    static let faint = Color(dark: 0x8B8B94, light: 0x6B6B74)
+    /// A box to type in: a shade off the card in the dark look, white with a clear edge in the light one, so it never
+    /// reads as switched off.
+    static let input = Color(dark: 0x18181B, light: 0xFFFFFF)
+    static let inputEdge = Color(dark: 0x2E2E33, light: 0xD4D4D8)
 
     static let radius: CGFloat = 28
     /// The spring a new step slides in with.
@@ -35,6 +40,7 @@ struct StepCard<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous)
         content
             .padding(8)
+            .environment(\.inStepper, true)
             .background(Theme.card, in: shape)
             .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
             // One shape casts the shadow. Without this the words and pills inside each cast their own, as smudges.
@@ -147,6 +153,15 @@ struct StepHeading: View {
     }
 }
 
+/// True inside a stepper card or sheet, where boxes to type in take the stepper's softer corners.
+private struct InStepperKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var inStepper: Bool {
+        get { self[InStepperKey.self] }
+        set { self[InStepperKey.self] = newValue }
+    }
+}
+
 // MARK: Buttons
 
 /// Continue: the one dark pill, with a chevron.
@@ -161,7 +176,7 @@ struct StepGoStyle: ButtonStyle {
             configuration.label
                 .font(.ig(14 * scale, .medium))
                 .foregroundStyle(StepLook.doneInk)
-                .padding(.leading, 18).padding(.trailing, 15)
+                .padding(.horizontal, 18)
                 .frame(minHeight: (40 * min(scale, 1.25)).rounded())
                 .background(StepLook.done, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .opacity(enabled ? (configuration.isPressed ? 0.86 : 1) : 0.35)
@@ -184,7 +199,7 @@ struct StepBackStyle: ButtonStyle {
             configuration.label
                 .font(.ig(14 * scale, .medium))
                 .foregroundStyle(Theme.text)
-                .padding(.leading, 13).padding(.trailing, 16)
+                .padding(.horizontal, 16)
                 .frame(minHeight: (40 * min(scale, 1.25)).rounded())
                 .background(configuration.isPressed ? StepLook.track : StepLook.back, in: shape)
                 .overlay(shape.strokeBorder(StepLook.backEdge, lineWidth: 1))
@@ -199,17 +214,21 @@ struct StepBackStyle: ButtonStyle {
 
 /// Cancel in a sheet: plain grey words.
 struct StepQuietStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Look(configuration: configuration) }
+    /// First in the foot: its words start on the card's content edge, level with the heading above, not a
+    /// button's padding in from it.
+    var leads = false
+    func makeBody(configuration: Configuration) -> some View { Look(configuration: configuration, leads: leads) }
 
     private struct Look: View {
         let configuration: Configuration
+        let leads: Bool
         @Environment(\.textScale) private var scale
         @State private var hover = false
         var body: some View {
             configuration.label
                 .font(.ig(14 * scale, .medium))
                 .foregroundStyle(hover ? Theme.text : Theme.muted)
-                .padding(.horizontal, 14)
+                .padding(.leading, leads ? 0 : 14).padding(.trailing, 14)
                 .frame(minHeight: (40 * min(scale, 1.25)).rounded())
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
@@ -224,7 +243,8 @@ struct StepBackButton: View {
     @Environment(\.textScale) private var scale
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) { Glyph("chevron.left", size: 10.5 * scale); Text("Back") }
+            // The chevron's own side bearing makes it look further in than the word: pulled 3 points toward the edge.
+            HStack(spacing: 6) { Glyph("chevron.left", size: 10.5 * scale); Text("Back") }.padding(.leading, -3)
         }
         .buttonStyle(StepBackStyle())
         .fixedSize()
@@ -237,8 +257,12 @@ struct StepGoButton: View {
     let action: () -> Void
     @Environment(\.textScale) private var scale
     var body: some View {
+        // A title that ends in "…" opens a panel instead of going on, so it carries no chevron: one mark, not two.
+        let opens = title.hasSuffix("…")
         Button(action: action) {
-            HStack(spacing: 6) { Text(title); Glyph("chevron.right", size: 10.5 * scale) }
+            // The chevron's own side bearing makes it look further in than the word: pulled 3 points toward the edge.
+            HStack(spacing: 6) { Text(title); if !opens { Glyph("chevron.right", size: 10.5 * scale) } }
+                .padding(.trailing, opens ? 0 : -3)
         }
         .buttonStyle(StepGoStyle())
         .keyboardShortcut(.defaultAction)
@@ -364,7 +388,8 @@ struct StepScroll<Content: View>: View {
         .scrollBounceBehavior(.basedOnSize)
         .scrollContentBackground(.hidden)
         .frame(height: fill == nil ? Swift.max(40, Swift.min(tall, max)) : max)
-        .footFade(tall > max ? 24 : 0)
+        // A long list fades out over the height of a row, so it reads as "there is more" and not as cut off.
+        .footFade(tall > max ? 44 : 0)
     }
 }
 
@@ -387,7 +412,7 @@ struct StepSheet<Content: View, Foot: View>: View {
             StepTrack(names: steps, current: current)
             ZStack(alignment: .top) {
                 content
-                    .padding(.horizontal, 16).padding(.top, 22)
+                    .padding(.horizontal, 16).padding(.top, 24)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .id(current)
                     .transition(reduceMotion ? .opacity : .asymmetric(
@@ -395,11 +420,18 @@ struct StepSheet<Content: View, Foot: View>: View {
                         removal: .opacity.animation(.easeOut(duration: 0.1))))
             }
             .clipped()
-            foot.padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 10)
+            // 24 from the card's edge on every side: 16 here and the card's own 8.
+            foot.padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 16)
         }
         .padding(8)
+        .environment(\.inStepper, true)
         .frame(width: width)
-        .background(Theme.card)
+        // The sheet is the same card as Gym setup: its 28-point corners, so the track inside it (20, and 8 in) stays
+        // concentric. The system's own sheet has tighter corners than the track, which made the inside rounder than
+        // the outside; the window behind the card is cleared and the card draws its own shape.
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).strokeBorder(Theme.edge, lineWidth: 1))
+        .presentationBackground(.clear)
         .animation(reduceMotion ? .easeOut(duration: 0.16) : StepLook.spring, value: current)
         .onChange(of: current) { _, new in last = new }
     }
