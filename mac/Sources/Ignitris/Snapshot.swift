@@ -11,7 +11,8 @@ import IgnitrisStore
 //                                                  [--program <id>] [--text 0…3]
 //
 // It uses its own throwaway data folder, never real data. Scenes: intro, welcome, signin, overview, programs, people,
-// person, approvals, data, report, setup1…setup4, start, members-empty, members, yoursetup, settings, failure.
+// person, approvals, data, report, setup1…setup4, start, members-empty, members, yoursetup, settings, failure,
+// change-offer and reimport. `--page N` opens a setup step or a sheet at its Nth question.
 
 @MainActor
 enum ScreenShots {
@@ -95,6 +96,39 @@ enum ScreenShots {
                 model.liveScreen = scene == "start" ? .start : scene == "yoursetup" ? .setup : .members
                 view = AnyView(MainHost())
                 wait = 1.2
+            case "change-offer":
+                // The Change offer sheet over the People page. --page 0…2 opens it at Offer, Reason or Check.
+                sample(model)
+                model.personID = nil
+                model.screen = .people
+                guard let ws = model.workspace, let p = ws.snapshot.people.first(where: { ws.programs[$0.program] != nil }),
+                      let prog = ws.programs[p.program] else { continue }
+                let at = Int(argument("--page") ?? "") ?? 0
+                view = AnyView(OverSheet(sheet: AnyView(ChangeOfferSheet(ws: ws, person: p, prog: prog, startAt: at))))
+                wait = 1.4
+            case "reimport":
+                // The newer member list sheet over Members. --page 0…1 opens it at Your file or Import.
+                if !liveReady {
+                    model.discardSetup()
+                    model.signedIn = true
+                    var s = filledSetup(owner: model.actor)
+                    s.reached = .review
+                    s.step = .review
+                    model.setup = s
+                    model.finishSetup()
+                    liveReady = true
+                }
+                if let live = model.newestLive, model.record?.id != live.id { model.switchTo(live) }
+                if model.reimportTable == nil, let url = memberFile() {
+                    model.chooseMemberFile(url, forSetup: false)
+                    await pause(1.0)
+                }
+                model.liveScreen = .members
+                guard let ws = model.workspace else { continue }
+                let at = Int(argument("--page") ?? "") ?? 0
+                // On the bare page: the page itself would attach the real sheet, which greys the picture.
+                view = AnyView(OverSheet(sheet: AnyView(ReimportSheet(ws: ws, startAt: at)), page: false))
+                wait = 1.4
             case "orb":
                 // Frames from every animation, as the app draws them, on dark and on white (the eyes must show
                 // whatever is behind), plus the live blink and gaze.
@@ -159,6 +193,23 @@ enum ScreenShots {
             }
             .frame(width: size * 1.8, height: size * 1.8)
             .frame(width: size, height: size)
+        }
+    }
+
+    /// A sheet as the Mac shows it: over the page it belongs to, which is dimmed behind it.
+    struct OverSheet: View {
+        let sheet: AnyView
+        var page = true
+        var body: some View {
+            ZStack(alignment: .top) {
+                if page { MainHost().allowsHitTesting(false) } else { Theme.page }
+                Color.black.opacity(0.32)
+                sheet
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.edge, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.4), radius: 30, y: 16)
+                    .padding(.top, 60)
+            }
         }
     }
 

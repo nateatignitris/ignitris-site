@@ -1234,127 +1234,124 @@ struct Timeline: View {
 struct ChangeOfferSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.textScale) private var scale
     let ws: Workspace
     let person: Person
     let prog: Program
     @State private var choice: Int
     @State private var reason = ""
+    /// Offer, Reason, Check.
+    @State private var step = 0
+    /// What Continue still needs, said when it is pressed.
+    @State private var nudge: String? = nil
 
-    init(ws: Workspace, person: Person, prog: Program) {
+    init(ws: Workspace, person: Person, prog: Program, startAt: Int = 0) {
         self.ws = ws; self.person = person; self.prog = prog
-        _choice = State(initialValue: ws.given(person))
+        let now = ws.given(person)
+        // For pictures of the later steps: a different offer and a reason already given.
+        let pick = startAt > 0 ? (now == 0 ? min(1, prog.rungs.count - 1) : 0) : now
+        _choice = State(initialValue: pick)
+        _reason = State(initialValue: startAt > 1 ? "Already agreed this at the desk" : "")
+        _step = State(initialValue: startAt)
     }
 
     var body: some View {
         let now = ws.given(person)
-        let ready = !reason.trimmingCharacters(in: .whitespaces).isEmpty && choice != now
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 9) {
-                EyebrowTick()
-                Text(prog.name).eyebrow(Theme.muted)
-            }
-            Text("Change \(person.name)’s offer").textStyle(.pageTitle).foregroundStyle(Theme.text)
-                .lineLimit(2).minimumScaleFactor(0.7).padding(.top, 10)
-            Text("Staff know things Ignitris doesn’t. Your change and your reason go in the audit trail.").textStyle(.body).foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
-
-            ZStack(alignment: .top) {
-                HStack(alignment: .top, spacing: 0) {
-                    ForEach(Array(prog.rungs.enumerated()), id: \.offset) { k, r in
-                        OfferChoice(rung: r, chance: person.chances[safe: k] ?? 0, on: k == choice, now: k == now, best: k == person.best) { choice = k }
-                            .padding(.horizontal, 4)
-                    }
+        StepSheet(steps: ["Offer", "Reason", "Check"], current: step) {
+            VStack(alignment: .leading, spacing: 18) {
+                StepWho(name: person.name, line: "\(person.club) · \(prog.name)")
+                switch step {
+                case 0: offers(now)
+                case 1: why
+                default: check(now)
                 }
-                OfferSteps(steps: prog.rungs.map { OfferSteps.Step(label: $0.label, cost: $0.cost) }, lit: choice, height: 104, labels: false)
-                    .padding(.top, 30)
-                    .allowsHitTesting(false)
             }
-            .padding(.horizontal, -4)
-            .padding(.top, 22)
-
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Reason").textStyle(.bodyStrong).foregroundStyle(Theme.text)
-                    Spacer()
-                    Text("Needed").eyebrow(Theme.muted)
+        } foot: {
+            VStack(alignment: .leading, spacing: 14) {
+                if let nudge { StepMissing(lines: [nudge]).transition(.opacity) }
+                HStack(spacing: 10) {
+                    Button("Cancel") { dismiss() }
+                        .buttonStyle(StepQuietStyle())
+                        .keyboardShortcut(.cancelAction)
+                    Spacer(minLength: 0)
+                    if step > 0 { StepBackButton { nudge = nil; step -= 1 } }
+                    StepGoButton(title: step == 2 ? "Change Offer" : "Continue") { goOn(now) }
                 }
-                ConsoleField(prompt: "For example: already agreed this at the desk", text: $reason)
             }
-            .padding(.top, 20)
-
-            HStack(spacing: 10) {
-                Text(choice == now ? "Pick a different offer to change it." : ready ? "" : "Give a reason to change it.")
-                    .textStyle(.label).foregroundStyle(Theme.muted)
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.secondaryAction)
-                Button("Change Offer") {
-                    model.changeOffer(person, to: choice, reason: reason.trimmingCharacters(in: .whitespaces))
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.primaryAction)
-                .disabled(!ready)
-            }
-            .controlSize(.large)
-            .padding(.top, 22)
-        }
-        .padding(28)
-        .frame(width: 640)
-        .background {
-            ZStack {
-                Theme.card
-                DrawingGrid(pitch: 44, strength: 0.8)
-                Grain()
-            }
-            .ignoresSafeArea()
+            .animation(.easeOut(duration: 0.16), value: nudge)
         }
     }
-}
 
-/// One offer in the sheet: a card under its step. The picked one carries the lit edge.
-private struct OfferChoice: View {
-    let rung: Rung
-    let chance: Double
-    let on: Bool
-    /// The offer the person has now.
-    let now: Bool
-    let best: Bool
-    let pick: () -> Void
-    @Environment(\.textScale) private var scale
-    @State private var hover = false
-
-    var body: some View {
-        Button(action: pick) {
-            VStack(spacing: 3) {
-                HStack {
-                    ZStack {
-                        Circle().strokeBorder(on ? Theme.text : Theme.lineStrong, lineWidth: 1.4)
-                        if on { Circle().fill(Theme.text).padding(4) }
+    private func offers(_ now: Int) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            StepHeading(title: "Which offer should they get?", sub: "Staff know things Ignitris doesn’t. Pick the one that fits.")
+            VStack(spacing: 8) {
+                ForEach(Array(prog.rungs.enumerated()), id: \.offset) { k, r in
+                    let notes = [k == now ? "Has it now" : nil, k == person.best ? "Best value" : nil,
+                                 "\(Format.pct((person.chances[safe: k] ?? 0) / 100, 1)) chance"].compactMap { $0 }
+                    StepChoice(title: r.label, caption: notes.joined(separator: " · "), on: k == choice,
+                               pick: { choice = k; nudge = nil }) {
+                        Glyph(r.cost > 0 ? "gift" : "xmark", size: 13 * scale).frame(width: 20)
+                    } trail: {
+                        Text(r.cost > 0 ? Format.price(r.cost) : "Free").font(.ig(14 * scale, .medium)).monospacedDigit()
+                            .foregroundStyle(Theme.text)
                     }
-                    .frame(width: 16, height: 16)
-                    Spacer(minLength: 4)
-                    if now { Text("Now").eyebrow(Theme.text) }
                 }
-                // The step is drawn here, over every card at once.
-                Color.clear.frame(height: 108)
-                Numeral(Format.price(rung.cost), style: .title, tone: Theme.text)
-                Text(rung.label).textStyle(.label).foregroundStyle(on ? Theme.text : Theme.text.opacity(0.82))
-                    .multilineTextAlignment(.center).lineLimit(scale > 1.15 ? 3 : 2, reservesSpace: true)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(Format.pct(chance / 100, 1)) chance").textStyle(.label).foregroundStyle(Theme.muted).padding(.top, 2)
-                Text("Best value").textStyle(.small).foregroundStyle(Theme.positive).opacity(best ? 1 : 0)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity)
-            .background(Color.fg.opacity(on ? 0.075 : hover ? 0.05 : 0.025), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.line).opacity(on ? 0 : 1))
-            .litEdge(on, radius: 16)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(rung.label) · \(Format.price(rung.cost)) · \(Format.pct(chance / 100, 1)) chance\(now ? ", the offer now" : "")\(best ? ", best value" : "")")
-        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var why: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            StepHeading(title: "Why change it?", sub: "Your reason goes in the audit trail with the change, so it still makes sense later.")
+            ConsoleField(prompt: "For example: already agreed this at the desk", text: $reason) { goOn(ws.given(person)) }
+        }
+    }
+
+    private func check(_ now: Int) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            StepHeading(title: "Check the change", sub: "Ignitris sends the new offer instead, and keeps a note of who changed it and why.")
+            VStack(spacing: 0) {
+                line("From", prog.rungs[safe: now])
+                Rectangle().fill(StepLook.fieldEdge).frame(height: 1)
+                line("To", prog.rungs[safe: choice])
+                Rectangle().fill(StepLook.fieldEdge).frame(height: 1)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("Reason").font(.ig(13 * scale)).foregroundStyle(Theme.muted).frame(width: 60, alignment: .leading)
+                    Text(reason.trimmingCharacters(in: .whitespaces)).font(.ig(14 * scale)).foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 13)
+            }
+            .background(StepLook.field, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(StepLook.fieldEdge, lineWidth: 1))
+        }
+    }
+
+    private func line(_ label: String, _ rung: Rung?) -> some View {
+        HStack(spacing: 12) {
+            Text(label).font(.ig(13 * scale)).foregroundStyle(Theme.muted).frame(width: 60, alignment: .leading)
+            Text(rung?.label ?? "No offer").font(.ig(14 * scale, .medium)).foregroundStyle(Theme.text)
+            Spacer(minLength: 8)
+            Text((rung?.cost ?? 0) > 0 ? Format.price(rung?.cost ?? 0) : "Free").font(.ig(14 * scale, .medium)).monospacedDigit()
+                .foregroundStyle(Theme.text)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 13)
+    }
+
+    private func goOn(_ now: Int) {
+        switch step {
+        case 0:
+            if choice == now { nudge = "Pick a different offer to change it."; return }
+        case 1:
+            if reason.trimmingCharacters(in: .whitespaces).isEmpty { nudge = "Give a reason to change it."; return }
+        default:
+            model.changeOffer(person, to: choice, reason: reason.trimmingCharacters(in: .whitespaces))
+            dismiss()
+            return
+        }
+        nudge = nil
+        step += 1
     }
 }

@@ -2200,63 +2200,66 @@ struct ReimportSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
     let ws: Workspace
+    /// Your file, then Import.
+    @State private var step: Int
+
+    init(ws: Workspace, startAt: Int = 0) {
+        self.ws = ws
+        _step = State(initialValue: startAt)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .bottom, spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 9) {
-                        EyebrowTick()
-                        Text("Member list").eyebrow(Theme.muted)
+        StepSheet(steps: ["Your file", "Import"], current: step, width: 780) {
+            if step == 0 { file } else { ready }
+        } foot: {
+            HStack(spacing: 10) {
+                Button("Cancel") { model.cancelReimport() }
+                    .buttonStyle(StepQuietStyle())
+                    .keyboardShortcut(.cancelAction)
+                Spacer(minLength: 0)
+                if step > 0 { StepBackButton { step = 0 } }
+                if step == 0 {
+                    StepGoButton { step = 1 }.disabled(model.reimportPreview == nil)
+                } else {
+                    StepGoButton(title: model.reimportPreview.map { "Import \(Format.plural($0.members.count, "Member", "Members"))" } ?? "Import") {
+                        model.confirmReimport()
                     }
-                    Text("Import a newer member list").textStyle(.pageTitle).foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Your earlier lists are kept. Ignitris shows the newest one.").textStyle(.body).foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 12)
-                if let now = model.members {
-                    HStack(alignment: .center, spacing: 14) {
-                        ReimportCount(label: "In your list now", value: Format.int(Double(now.members.count)))
-                        Glyph("arrow.right", size: 12 * scale).foregroundStyle(Theme.muted)
-                        ReimportCount(label: "In this file", value: model.reimportPreview.map { Format.int(Double($0.members.count)) } ?? "…", lit: true)
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .glass(radius: 18)
-                    .fixedSize()
+                    .disabled(model.reimportPreview == nil)
                 }
             }
-            .padding(.horizontal, 26).padding(.top, 26).padding(.bottom, 20)
-            Rectangle().fill(Theme.line).frame(height: 1)
-            ScrollView {
+        }
+    }
+
+    private var file: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            StepHeading(title: "Import a newer member list", sub: "Check Ignitris has read each column the right way.")
+            StepScroll(max: 470) {
                 if let t = model.reimportTable {
                     MemberFileCard(table: t, mapping: model.reimportMapping, preview: model.reimportPreview, locations: ws.meta.clubs,
                                    setColumn: { model.setReimportColumn($0, $1) },
                                    chooseAnother: { model.cancelReimport(); model.choosingNewerFile = true })
-                        .padding(20)
-                        .panel()
-                        .padding(.horizontal, 22).padding(.vertical, 20)
+                        .padding(18)
+                        .background(StepLook.field.opacity(0.5), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(StepLook.fieldEdge.opacity(0.8), lineWidth: 1))
                 }
             }
-            .scrollContentBackground(.hidden)
-            Rectangle().fill(Theme.line).frame(height: 1)
-            HStack(spacing: 10) {
-                Glyph("lock", size: 11 * scale).foregroundStyle(Theme.muted)
-                Text("Ignitris keeps only the columns it matches.").textStyle(.label).foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                Button("Cancel") { model.cancelReimport() }.keyboardShortcut(.cancelAction).fixedSize()
-                Button(model.reimportPreview.map { "Import \(Format.plural($0.members.count, "Member", "Members"))" } ?? "Import") { model.confirmReimport() }
-                    .buttonStyle(.primaryAction)
-                    .disabled(model.reimportPreview == nil)
-                    .fixedSize()
-            }
-            .controlSize(.large)
-            .padding(.horizontal, 22).padding(.vertical, 16)
-            .background(Color.fg.opacity(0.025))
         }
-        .frame(width: 820, height: 680)
-        .background(ConsoleGround(glow: true, grid: 40))
+    }
+
+    private var ready: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            StepHeading(title: "Ready to import", sub: "Your earlier lists are kept. Ignitris shows the newest one.")
+            HStack(spacing: 10) {
+                ReimportCount(label: "In your list now", value: model.members.map { Format.int(Double($0.members.count)) } ?? "None")
+                Glyph("arrow.right", size: 12 * scale).foregroundStyle(Theme.muted)
+                ReimportCount(label: "In this file", value: model.reimportPreview.map { Format.int(Double($0.members.count)) } ?? "…", lit: true)
+            }
+            HStack(spacing: 8) {
+                Glyph("lock", size: 11 * scale).foregroundStyle(Theme.muted)
+                Text("Ignitris keeps only the columns it matches, never card details or notes.").font(.ig(12.5 * scale)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
@@ -2267,10 +2270,14 @@ private struct ReimportCount: View {
     var lit = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(label).eyebrow(lit ? Theme.text.opacity(0.9) : Theme.muted)
             Numeral(value, style: .metric, tone: lit ? Theme.text : Theme.muted, rigid: true)
         }
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(lit ? StepLook.chosen : StepLook.field, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(lit ? StepLook.chosenEdge : StepLook.fieldEdge, lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 }

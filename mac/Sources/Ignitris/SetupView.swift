@@ -2,55 +2,43 @@ import SwiftUI
 import UniformTypeIdentifiers
 import IgnitrisCore
 
-// Setting up a gym: four steps. Every answer is saved as it's given, so setup can be closed and picked up later.
-// Continue is never greyed out: pressing it says plainly what's still missing, and shows where.
+// Setting up a gym: four steps, asked a question at a time in the stepper card. Every answer is saved as it's
+// given, so setup can be closed and picked up later. Continue is never greyed out: pressing it says plainly what's
+// still missing, and opens the question that needs it.
 //
-// The window is one pane of dark glass, ruled like the drawing sheet of the welcome screen. The form sits on the
-// left in lighter panes. On the right, across an upright rule, is a live drawing of what the owner is describing:
-// slabs on a floor with name plates on hairline leaders, one slab lit (Ignitris itself), and under a rule the one
-// number the drawing leads to. The part of the drawing a field changes brightens while that field has the cursor.
-//
-// The third step has four parts (one for each program, then the limits and rules) so that each fits one screen.
-// Continue walks through them; the tabs under the title jump between them. The last step is a board of every answer.
+// The card sits on the left. On the right, in a panel of its own, is a live drawing of what the owner is
+// describing: slabs on a floor with name plates on hairline leaders, one slab lit (Ignitris itself), and under a
+// rule the one number the drawing leads to. The part of the drawing a field changes brightens while that field has
+// the cursor. The last step, the board of every answer, takes the whole width.
 
 struct SetupView: View {
     @Environment(AppModel.self) private var model
     @State private var showMissing = false
     /// The location being typed before it is added. The drawing shows it as an outline.
     @State private var draftLocation = ""
-    /// Which part of "Offers and limits" is open: one for each program, then the limits and rules.
-    @State private var part = SetupDebug.part
-    /// Set by Back on the last step, so "Offers and limits" opens at its last part.
-    @State private var enterPart: Int? = nil
+    /// Which question of the step is open.
+    @State private var page = SetupDebug.page
+    /// Set by Back on a step's first question, so the step before opens at its last one.
+    @State private var enterPage: Int? = nil
     @State private var light = SetupLight()
-    /// Where the form stood a moment ago, step and part, so a new page slides in from the side it lies on.
+    /// Where the form stood a moment ago, step and question, so a new question slides in from the side it lies on.
     @State private var lastPos = 0
+    /// The heights of the card's track and foot, so the questions get the rest of the window.
+    @State private var trackHeight: CGFloat = 56
+    @State private var footHeight: CGFloat = 72
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.textScale) private var scale
 
     var body: some View {
         let s = model.setup ?? GymSetup()
-        let pos = s.step.rawValue * 10 + (s.step == .offers ? part : 0)
-        let forward = pos >= lastPos
-        let progress = s.step == .review ? 0.94
-            : (Double(s.step.rawValue) + (s.step == .offers ? Double(part + 1) / Double(OfferParts.count(s) + 1) : 0.5)) / 4
+        let n = SetupPages.count(s, s.step)
+        let pg = min(page, n - 1)
+        let pos = s.step.rawValue * 10 + pg
         ZStack {
-            ConsoleGround(kind: .glass, grid: 0)
+            Theme.page.ignoresSafeArea()
             VStack(spacing: 0) {
-                SetupTopBar(step: s.step, reached: s.reached, progress: progress)
-                GeometryReader { geo in
-                    Group {
-                        if s.step == .review { review(in: geo.size) } else { split(s, in: geo.size) }
-                    }
-                    // A new scroll view for each step and each part, so every one opens at its top.
-                    .id(pos)
-                    // The new page comes in from the side it lies on; the old one just fades, softer than the entrance.
-                    .transition(reduceMotion ? .opacity : .asymmetric(
-                        insertion: .offset(x: forward ? 34 : -34).combined(with: .opacity),
-                        removal: .opacity.animation(.easeOut(duration: 0.12))))
-                }
-                .clipped()
-                .animation(reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.44, dampingFraction: 0.92), value: pos)
-                SetupBottomBar(showMissing: $showMissing, part: $part, enterPart: $enterPart)
+                SetupTopBar()
+                GeometryReader { geo in layout(s, page: pg, pos: pos, in: geo.size) }
             }
         }
         .environment(light)
@@ -58,68 +46,157 @@ struct SetupView: View {
             showMissing = false
             draftLocation = ""
             light.spot = nil
-            if new == .offers {
-                // Coming forward, start at the first part. Coming back, open where something is still missing.
-                let fresh = model.setup ?? GymSetup()
-                part = enterPart ?? (old.rawValue > new.rawValue ? OfferParts.firstMissing(fresh) ?? 0 : 0)
-            }
-            enterPart = nil
+            // Coming forward, start at the first question. Coming back, open where something is still missing.
+            let fresh = model.setup ?? GymSetup()
+            page = enterPage ?? (old.rawValue > new.rawValue ? SetupPages.firstMissing(fresh, new) ?? 0 : 0)
+            enterPage = nil
         }
-        .onChange(of: part) { _, _ in light.spot = nil }
+        .onChange(of: page) { _, _ in light.spot = nil }
         .onChange(of: pos, initial: true) { _, new in lastPos = new }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
     }
 
-    /// Steps one to three: the form on the left, the drawing sheet on the right.
-    private func split(_ s: GymSetup, in size: CGSize) -> some View {
+    private func layout(_ s: GymSetup, page pg: Int, pos: Int, in size: CGSize) -> some View {
+        let pad: CGFloat = 24, gap: CGFloat = 20
+        let review = s.step == .review
         let width = min(size.width, 1760)
-        let right = min(max(width * 0.41, 404), 700).rounded()
-        let left = width - right
-        let lead: CGFloat = 24, trail: CGFloat = 20
-        let form = left - lead - trail
-        return HStack(alignment: .top, spacing: 0) {
-            StageScroll(leading: lead, trailing: trail) {
-                StepHeader(step: s.step)
-                switch s.step {
-                case .gym: GymStep(width: form, draft: $draftLocation)
-                case .members: MembersStep(width: form)
-                case .offers:
-                    PartTabs(setup: s, part: $part)
-                    OffersStep(width: form, part: part)
-                case .review: EmptyView()
+        let right = review ? 0 : min(max((width - pad * 2) * 0.42, 404), 700).rounded()
+        let card = width - pad * 2 - (review ? 0 : right + gap)
+        // The card's 8-point inset and the questions' own 16 on each side.
+        let form = card - 16 - 32
+        let note: CGFloat = 34 * min(scale, 1.25)
+        let tall = size.height - pad * 2
+        let room = max(120, tall - note - trackHeight - footHeight - 16)
+        return HStack(alignment: .top, spacing: gap) {
+            VStack(spacing: 0) {
+                StepCard {
+                    VStack(alignment: .leading, spacing: 0) {
+                        StepTrack(names: SetupStep.allCases.map(\.title), current: s.step.rawValue, reached: s.reached.rawValue) { i in
+                            if let step = SetupStep(rawValue: i) { showMissing = false; model.setupGo(step) }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { trackHeight = $0 }
+                        questions(s, page: pg, pos: pos, form: form, room: room)
+                        foot(s, page: pg)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHeight = $0 }
+                    }
                 }
-            }
-            .frame(width: left)
-            Group {
-                switch s.step {
-                case .gym: GymPicture(setup: s, draft: draftLocation, preview: model.setupTable == nil ? nil : model.setupPreview)
-                case .members: MembersPicture(setup: s, table: model.setupTable, preview: model.setupPreview, reading: model.readingFile)
-                default: OffersPicture(setup: s, part: part)
+                .frame(width: card)
+                HStack(spacing: 7) {
+                    StatusDot(color: Theme.positive, size: 6)
+                    Text("Your answers are saved as you go").eyebrow(StepLook.faint)
                 }
+                .frame(height: note)
             }
-            .frame(width: right)
+            if !review {
+                picture(s, page: pg)
+                    .frame(width: right, height: tall)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).strokeBorder(Theme.edge, lineWidth: 1))
+            }
         }
-        .frame(maxWidth: .infinity)
+        .padding(pad)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    /// The last step: every answer on one board.
-    private func review(in size: CGSize) -> some View {
-        let pad: CGFloat = 24
-        let inner = min(max(size.width - pad * 2, 640), 1680)
-        return StageScroll(leading: pad, trailing: pad, bottom: 20) {
-            VStack(alignment: .leading, spacing: 16) {
-                StepHeader(step: .review)
-                ReviewStep(width: inner)
-                    .frame(maxHeight: .infinity, alignment: .top)
+    /// The open question, with its count and its fields. A new one slides in from the side it lies on; the old one
+    /// just fades, softer than the entrance.
+    private func questions(_ s: GymSetup, page pg: Int, pos: Int, form: CGFloat, room: CGFloat) -> some View {
+        let n = SetupPages.count(s, s.step)
+        let forward = pos >= lastPos
+        return ZStack(alignment: .top) {
+            StepScroll(max: room) {
+                VStack(alignment: .leading, spacing: 20) {
+                    StepHeading(count: n > 1 ? "Question \(pg + 1) of \(n)" : "Step \(s.step.rawValue + 1) of \(SetupStep.allCases.count)",
+                                title: SetupPages.title(s, s.step, pg), sub: SetupPages.sub(s, s.step, pg))
+                    Group {
+                        switch s.step {
+                        case .gym: GymStep(width: form, page: pg, draft: $draftLocation)
+                        case .members: MembersStep(width: form, page: pg)
+                        case .offers: OffersStep(width: form, part: pg)
+                        case .review: ReviewStep(width: form)
+                        }
+                    }
+                    .environment(\.flatPanels, s.step != .review)
+                }
+                .padding(.horizontal, 16).padding(.top, 22).padding(.bottom, 6)
             }
-            .frame(minHeight: max(0, size.height - 40), alignment: .top)
+            .id(pos)
+            .transition(reduceMotion ? .opacity : .asymmetric(
+                insertion: .offset(x: forward ? 30 : -30).combined(with: .opacity),
+                removal: .opacity.animation(.easeOut(duration: 0.12))))
         }
-        .frame(width: inner + pad * 2)
-        .frame(maxWidth: .infinity)
+        .clipped()
+        .animation(reduceMotion ? .easeOut(duration: 0.18) : StepLook.spring, value: pos)
+    }
+
+    @ViewBuilder private func picture(_ s: GymSetup, page pg: Int) -> some View {
+        switch s.step {
+        case .gym: GymPicture(setup: s, draft: draftLocation, preview: model.setupTable == nil ? nil : model.setupPreview)
+        case .members: MembersPicture(setup: s, table: model.setupTable, preview: model.setupPreview, reading: model.readingFile)
+        default: OffersPicture(setup: s, part: pg)
+        }
+    }
+
+    /// What is still missing, then Back and Continue.
+    private func foot(_ s: GymSetup, page pg: Int) -> some View {
+        let missing = SetupPages.missing(s, s.step, pg)
+        let first = s.step == .gym && pg == 0
+        return VStack(alignment: .leading, spacing: 0) {
+            if showMissing && !missing.isEmpty {
+                Group {
+                    if missing.count > 4 {
+                        // The last step lists what every step still needs, which can be long.
+                        ScrollView { StepMissing(lines: missing) }.frame(height: 110)
+                    } else {
+                        StepMissing(lines: missing)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 14)
+                .transition(.opacity)
+            }
+            HStack(spacing: 12) {
+                if !first { StepBackButton { back(s, page: pg) } }
+                Spacer(minLength: 0)
+                if let next = nextName(s, page: pg) {
+                    Text("Next: \(next)").font(.ig(12.5 * scale)).foregroundStyle(StepLook.faint)
+                        .lineLimit(1)
+                }
+                StepGoButton(title: s.step == .review ? "Start Ignitris" : "Continue") { goOn(s, page: pg) }
+            }
+            .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 12)
+        }
+        .animation(.easeOut(duration: 0.16), value: showMissing)
+    }
+
+    /// What Continue leads to, for the line beside it.
+    private func nextName(_ s: GymSetup, page pg: Int) -> String? {
+        if s.step == .review { return nil }
+        if pg < SetupPages.count(s, s.step) - 1 { return SetupPages.title(s, s.step, pg + 1) }
+        return SetupStep(rawValue: s.step.rawValue + 1)?.title
+    }
+
+    private func back(_ s: GymSetup, page pg: Int) {
+        showMissing = false
+        if pg > 0 { page = pg - 1; return }
+        guard let back = SetupStep(rawValue: s.step.rawValue - 1) else { return }
+        // Back from a step's first question lands on the last question of the step before it.
+        enterPage = SetupPages.count(s, back) - 1
+        model.setupGo(back)
+    }
+
+    private func goOn(_ s: GymSetup, page pg: Int) {
+        // A question at a time. Each says what it still needs; the step's last one also checks the ones before it.
+        if !SetupPages.missing(s, s.step, pg).isEmpty { showMissing = true; return }
+        showMissing = false
+        if pg < SetupPages.count(s, s.step) - 1 { page = pg + 1; return }
+        if let first = SetupPages.firstMissing(s, s.step) { showMissing = true; page = first; return }
+        if s.step == .review { model.finishSetup() }
+        else if let next = SetupStep(rawValue: s.step.rawValue + 1) { model.setupGo(next) }
     }
 }
 
-/// For pictures drawn by `--snapshot` in a debug build: `--part 0…3` opens "Offers and limits" at that part, and
+/// For pictures drawn by `--snapshot` in a debug build: `--page 0…3` opens the step at that question, and
 /// `--spot dues` (or fee, stay, members, locations, limit, share, file, system) draws the picture as it is while
 /// that field has the cursor. Does nothing anywhere else.
 @MainActor private enum SetupDebug {
@@ -134,7 +211,7 @@ struct SetupView: View {
         #endif
     }
 
-    static var part: Int { argument("--part").flatMap { Int($0) }.map { max(0, min($0, GymSetup.programIDs.count)) } ?? 0 }
+    static var page: Int { (argument("--page") ?? argument("--part")).flatMap { Int($0) }.map { max(0, min($0, GymSetup.programIDs.count)) } ?? 0 }
 
     static var spot: SetupSpot? {
         switch argument("--spot") {
@@ -225,427 +302,103 @@ private enum OfferParts {
 
     static func firstMissing(_ s: GymSetup) -> Int? { sorted(s).map(\.part).min() }
 }
+// MARK: The questions
 
-/// The parts of step three as pill tabs: its letter, its name, and a light that says how it stands.
-private struct PartTabs: View {
-    let setup: GymSetup
-    @Binding var part: Int
-
-    var body: some View {
-        let n = OfferParts.count(setup)
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) { ForEach(0..<n, id: \.self) { tab($0).frame(maxWidth: .infinity) } }
-            ChipFlow(spacing: 4) { ForEach(0..<n, id: \.self) { tab($0) } }
-        }
-        .padding(4)
-        .background(Color.shade.opacity(0.24), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.06), Color.fg.opacity(0.13)], startPoint: .top, endPoint: .bottom)))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Parts of this step")
-    }
-
-    private func tab(_ i: Int) -> some View {
-        let on = i == part
-        let program = i < setup.programs.count ? setup.programs[i] : nil
-        let needs = !OfferParts.missing(setup, part: i).isEmpty
-        let state = needs ? "needs an answer" : program.map { $0.on ? "on" : "off" } ?? "done"
-        return Button { part = i } label: {
-            HStack(spacing: 8) {
-                Text(["A", "B", "C", "D", "E"][safe: i] ?? "\(i + 1)").eyebrow(on ? Theme.text : Theme.muted)
-                Text(OfferParts.name(setup, i)).textStyle(on ? .bodyStrong : .body)
-                    .foregroundStyle(on ? Theme.text : Theme.text.opacity(0.8)).lineLimit(1)
-                if needs {
-                    StatusDot(color: Theme.caution, size: 6)
-                } else if let program {
-                    if program.on { StatusDot(color: Theme.positive, size: 6) }
-                    else { Text("Off").eyebrow(Theme.muted) }
-                } else {
-                    Glyph("checkmark", size: 9.5).foregroundStyle(Theme.positive)
-                }
-            }
-            .fixedSize()
-            .padding(.horizontal, 13).padding(.vertical, 7.5)
-            .frame(maxWidth: .infinity)
-            .background {
-                if on {
-                    Capsule().fill(Theme.lift)
-                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.36), Color.fg.opacity(0.08)], startPoint: .top, endPoint: .bottom)))
-                        .shadow(color: Color.shade.opacity(0.35), radius: 5, y: 2)
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(OfferParts.name(setup, i)), \(state)")
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
-// MARK: The scrolling column
-
-/// The scrolling column of a step. When some of it lies under the bottom edge, a small pill says so and takes
-/// the reader there.
-private struct StageScroll<Content: View>: View {
-    var leading: CGFloat = 24
-    var trailing: CGFloat = 20
-    var bottom: CGFloat = 24
-    @ViewBuilder var content: Content
-    /// How much of the column lies below the bottom edge, in points.
-    @State private var below: CGFloat = 0
-    @Environment(\.textScale) private var scale
-
-    var body: some View {
-        GeometryReader { geo in
-            ScrollViewReader { proxy in
-                VStack(spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            content
-                            Color.clear.frame(height: 0).id("foot")
-                        }
-                        .padding(.leading, leading).padding(.trailing, trailing)
-                        .padding(.top, 20).padding(.bottom, bottom)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        // Measured against the whole column, shelf included, so showing the shelf does not change the answer.
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("stage")).maxY } action: { below = $0 - geo.size.height }
-                    }
-                    .coordinateSpace(.named("stage"))
-                    .scrollContentBackground(.hidden)
-                    if below > 18 {
-                        // A shelf of its own under the column: the form ends at a ruled line and the pill stands
-                        // below it, so it never covers a line of the form.
-                        Button { withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("foot", anchor: .bottom) } } label: {
-                            HStack(spacing: 7) {
-                                Text("More Below")
-                                Glyph("arrow.down", size: 9.5 * scale)
-                            }
-                        }
-                        .buttonStyle(MorePillStyle())
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity)
-                        .overlay(alignment: .top) {
-                            Rectangle().fill(Color.fg.opacity(0.09)).frame(height: 1).padding(.leading, leading).padding(.trailing, trailing)
-                        }
-                        .accessibilityLabel("More below. Scroll to the end of this step.")
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The "More Below" pill, on the shelf under a column that runs on.
-private struct MorePillStyle: ButtonStyle {
-    @Environment(\.textScale) private var scale
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.ig(12 * scale, .medium))
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 13).padding(.vertical, 5.5)
-            .background(Capsule().fill(Color.fg.opacity(0.06)))
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.36), Color.fg.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(Capsule())
-    }
-}
-
-/// "Step 02 of 04", the step's name and one plain sentence about it.
-private struct StepHeader: View {
-    let step: SetupStep
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 9) {
-                EyebrowTick()
-                Text("Step \(String(format: "%02d", step.rawValue + 1)) of \(String(format: "%02d", SetupStep.allCases.count))")
-                    .eyebrow(Theme.muted)
-            }
-            .padding(.bottom, 2)
-            Text(step.title).textStyle(.pageTitle).foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text(lede).textStyle(.body).foregroundStyle(Theme.muted)
-                .frame(maxWidth: 760, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.bottom, 2)
-    }
-
-    private var lede: String {
+/// Each step is asked a question at a time: its title, one grey line, and the fields that answer it.
+enum SetupPages {
+    static func count(_ s: GymSetup, _ step: SetupStep) -> Int {
         switch step {
-        case .gym: "A few facts about your gym. Ignitris uses them to price offers and to show results in your own words."
-        case .members: "Where your member records live, and your member list if you have it to hand."
-        case .offers: "Ignitris only ever chooses from the offers you allow here, and never goes past your limits."
-        case .review: "Check your answers. You can change any of them now, or later by running setup again."
+        case .gym: 3
+        case .members: 2
+        case .offers: OfferParts.count(s)
+        case .review: 1
         }
+    }
+
+    static func title(_ s: GymSetup, _ step: SetupStep, _ page: Int) -> String {
+        switch step {
+        case .gym: ["Tell us about your gym", "Where are your gyms?", "Members and money"][safe: page] ?? ""
+        case .members: page == 0 ? "Which system holds your member records?" : "Bring in your member list"
+        case .offers: OfferParts.name(s, page)
+        case .review: "Check your answers"
+        }
+    }
+
+    static func sub(_ s: GymSetup, _ step: SetupStep, _ page: Int) -> String {
+        switch step {
+        case .gym:
+            return ["The name your members know, and who you are.",
+                    "Add each one by the name your staff use. Press Return after each.",
+                    "Rough numbers are fine. They set what a new member is worth to you."][safe: page] ?? ""
+        case .members:
+            return page == 0 ? "Ignitris reads your members from it. You can change this later."
+                : "Optional. Export your member list from \(s.systemName) as a CSV file and choose it here, or add it later."
+        case .offers:
+            return page < s.programs.count
+                ? "Ignitris only ever chooses from the offers you allow here, and never goes past your limits."
+                : "When an offer needs a yes, how the gain is proven, and two rules every offer keeps."
+        case .review:
+            return "You can change any of them now, or later by running setup again."
+        }
+    }
+
+    /// What this question still needs, in plain words.
+    static func missing(_ s: GymSetup, _ step: SetupStep, _ page: Int) -> [String] {
+        switch step {
+        case .gym: s.problems(.gym).filter { gymPage($0) == page }
+        case .members: s.problems(.members).filter { ($0.hasPrefix("Match a column") ? 1 : 0) == page }
+        case .offers: OfferParts.missing(s, part: page)
+        case .review: s.problems(.review)
+        }
+    }
+
+    /// The first question of the step that still needs something.
+    static func firstMissing(_ s: GymSetup, _ step: SetupStep) -> Int? {
+        (0..<count(s, step)).first { !missing(s, step, $0).isEmpty }
+    }
+
+    private static func gymPage(_ problem: String) -> Int {
+        if problem.contains("gym’s name") || problem == "Add your name." { return 0 }
+        if problem.hasPrefix("Add at least one location") { return 1 }
+        return 2
     }
 }
 
 // MARK: Frame
 
+/// The bar over setup: the mark, its name, that the answers are kept, and Save and Close.
 struct SetupTopBar: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.textScale) private var scale
-    let step: SetupStep
-    let reached: SetupStep
-    /// How far through setup the person is, 0…1, parts of a step included.
-    var progress: Double = 0
-    @Namespace private var pill
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            // The widest row that fits: first without the saved note, then with only the current step named.
-            ViewThatFits(in: .horizontal) {
-                bar(note: true, names: true)
-                bar(note: false, names: true)
-                bar(note: false, names: false)
+        HStack(spacing: 10) {
+            // The window's close, minimise and zoom buttons sit at the left of this row.
+            Spacer().frame(width: 74)
+            SetupMark(size: 24)
+            Text("Gym setup").textStyle(.bodyStrong).foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 7) {
+                StatusDot(color: Theme.positive, size: 6)
+                Text("Saved on this Mac").eyebrow(Theme.muted)
             }
-            .padding(.trailing, 20)
-            .frame(height: 58)
-            ProgressRule(progress: progress)
-        }
-        .animation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.86), value: step)
-        .animation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.9), value: progress)
-    }
-
-    private func bar(note: Bool, names: Bool) -> some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 10) {
-                // The window's close, minimise and zoom buttons sit at the left of this row.
-                Spacer().frame(width: 74)
-                SetupMark(size: 24)
-                Text("Gym setup").textStyle(.bodyStrong).foregroundStyle(Theme.text)
-                    .accessibilityAddTraits(.isHeader)
-                if note {
-                    HStack(spacing: 7) {
-                        StatusDot(color: Theme.positive, size: 6)
-                        Text("Saved on this Mac").eyebrow(Theme.muted)
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(Color.fg.opacity(0.05), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.fg.opacity(0.1)))
-                    .padding(.leading, 4)
-                }
-            }
-            .fixedSize()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            stepper(names: names).fixedSize()
+            .padding(.leading, 6)
+            Spacer(minLength: 12)
             Button("Save and Close") { model.closeSetup() }
                 .help("Your answers are kept. Open setup again from the File menu to carry on.")
                 .fixedSize()
-                .frame(maxWidth: .infinity, alignment: .trailing)
         }
-    }
-
-    /// The four steps on one glass track. Done steps are ticked; the current one is a white disc in a lifted pill.
-    private func stepper(names: Bool) -> some View {
-        let disc = (22 * min(scale, 1.25)).rounded()
-        return HStack(spacing: 0) {
-            ForEach(SetupStep.allCases) { s in
-                let done = s.rawValue < step.rawValue
-                let current = s == step
-                let canGo = s.rawValue <= reached.rawValue
-                Button { if canGo { model.setupGo(s) } } label: {
-                    HStack(spacing: 8) {
-                        ZStack {
-                            if current {
-                                // Plain white: the sheen is kept for the one lit slab in the drawing.
-                                Circle().fill(LinearGradient(colors: [.white, Color(hex: 0xDDDDE1)], startPoint: .top, endPoint: .bottom))
-                            } else {
-                                Circle().fill(done ? Theme.positive.opacity(0.14) : .clear)
-                                Circle().strokeBorder(done ? Theme.positive.opacity(0.65) : Color.fg.opacity(0.3), lineWidth: 1)
-                            }
-                            if done {
-                                Glyph("checkmark", size: disc * 0.43).foregroundStyle(Theme.positive)
-                            } else {
-                                Text("\(s.rawValue + 1)").font(.ig(disc * 0.54, .medium)).monospacedDigit()
-                                    .foregroundStyle(current ? Theme.ink : Theme.muted)
-                            }
-                        }
-                        .frame(width: disc, height: disc)
-                        if names || current {
-                            Text(s.title).textStyle(current ? .bodyStrong : .body)
-                                .foregroundStyle(current ? Theme.text : canGo ? Theme.text.opacity(0.8) : Theme.muted)
-                        }
-                    }
-                    .padding(.leading, 6).padding(.trailing, names || current ? 14 : 6).padding(.vertical, 6)
-                    .background {
-                        // One pill that slides from step to step.
-                        if current {
-                            Capsule().fill(Color.fg.opacity(0.11))
-                                .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.3), Color.fg.opacity(0.07)],
-                                                                               startPoint: .top, endPoint: .bottom)))
-                                .shadow(color: Color.shade.opacity(0.3), radius: 5, y: 2)
-                                .matchedGeometryEffect(id: "pill", in: pill)
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(!canGo)
-                .accessibilityLabel("Step \(s.rawValue + 1), \(s.title)\(current ? ", current" : done ? ", done" : "")")
-                if s != .review {
-                    Rectangle().fill(done ? Theme.positive.opacity(0.45) : Theme.lineStrong)
-                        .frame(width: names ? 16 : 10, height: 1).padding(.horizontal, 3)
-                }
-            }
-        }
-        .padding(4)
-        .background(Color.shade.opacity(0.26), in: Capsule())
-        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.06), Color.fg.opacity(0.14)], startPoint: .top, endPoint: .bottom)))
+        .padding(.trailing, 20)
+        .frame(height: 58)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.edge).frame(height: 1) }
     }
 }
 
-/// The rule under the setup bar, filled in the app's blue as far as the person has got, with a soft light at its tip.
-private struct ProgressRule: View {
-    let progress: Double
-    var body: some View {
-        GeometryReader { g in
-            let w = g.size.width * min(max(progress, 0), 1)
-            ZStack(alignment: .leading) {
-                Rectangle().fill(Color.fg.opacity(0.09)).frame(height: 1)
-                Capsule()
-                    .fill(LinearGradient(colors: [Color(hex: 0x2679FC, opacity: 0.25), Color(hex: 0x2679FC), Color(hex: 0x9CCBFF)],
-                                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: w, height: 2)
-                    .shadow(color: Color(hex: 0x2679FC).opacity(0.7), radius: 4)
-                Circle().fill(Color(hex: 0xCFE5FF)).frame(width: 5, height: 5)
-                    .shadow(color: Color(hex: 0x66AEFF), radius: 5)
-                    .offset(x: max(0, w - 3))
-                    .opacity(progress > 0.01 ? 1 : 0)
-            }
-            .frame(maxHeight: .infinity)
-        }
-        .frame(height: 3)
-        .accessibilityElement()
-        .accessibilityLabel("Setup progress")
-        .accessibilityValue(Text(progress.formatted(.percent.precision(.fractionLength(0)))))
-    }
-}
-
-struct SetupBottomBar: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.textScale) private var scale
-    @Binding var showMissing: Bool
-    /// The part of "Offers and limits" that is open. Continue and Back walk through the parts before they change step.
-    @Binding var part: Int
-    @Binding var enterPart: Int?
-
-    var body: some View {
-        let s = model.setup ?? GymSetup()
-        let missing = s.step == .offers ? OfferParts.missing(s, part: part) : s.problems(s.step)
-        VStack(spacing: 0) {
-            Rectangle().fill(Color.fg.opacity(0.09)).frame(height: 1)
-            Group {
-                if showMissing && !missing.isEmpty {
-                    HStack(alignment: .center, spacing: 12) {
-                        HStack(alignment: .top, spacing: 12) {
-                            Rectangle().fill(Theme.caution).frame(width: 2).shadow(color: Theme.caution.opacity(0.6), radius: 3)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Before you go on").eyebrow(Theme.caution)
-                                if missing.count > 4 {
-                                    // The last step lists what every step still needs, which can be long.
-                                    ScrollView { missingLines(missing) }.frame(height: 78)
-                                } else {
-                                    missingLines(missing)
-                                }
-                            }
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        buttons(s)
-                    }
-                } else {
-                    // The widest row that fits: the saved note and what comes next, then one of them, then neither.
-                    ViewThatFits(in: .horizontal) {
-                        row(s, note: true, next: true)
-                        row(s, note: true, next: false)
-                        row(s, note: false, next: false)
-                    }
-                }
-            }
-            .controlSize(.large)
-            .padding(.horizontal, 24).padding(.vertical, 13)
-        }
-    }
-
-    private func row(_ s: GymSetup, note: Bool, next: Bool) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            if note {
-                HStack(spacing: 8) {
-                    StatusDot(color: Theme.positive, size: 6)
-                    Text("Your answers are saved as you go").eyebrow(Theme.muted)
-                }
-                .fixedSize()
-            }
-            Spacer(minLength: 0)
-            if next, let name = nextName(s) {
-                HStack(spacing: 7) {
-                    Text("Next").eyebrow(Theme.muted)
-                    Rectangle().fill(Color.fg.opacity(0.3)).frame(width: 12, height: 1)
-                    Text(name).eyebrow(Theme.text.opacity(0.86))
-                }
-                .fixedSize()
-                .padding(.trailing, 4)
-                .accessibilityElement(children: .combine)
-            }
-            buttons(s)
-        }
-    }
-
-    /// What Continue leads to, for the line beside it.
-    private func nextName(_ s: GymSetup) -> String? {
-        if s.step == .review { return nil }
-        if s.step == .offers, part < OfferParts.count(s) - 1 { return OfferParts.name(s, part + 1) }
-        return SetupStep(rawValue: s.step.rawValue + 1)?.title
-    }
-
-    @ViewBuilder private func buttons(_ s: GymSetup) -> some View {
-        if s.step == .offers, part > 0 {
-            Button("Back") { showMissing = false; part -= 1 }.fixedSize()
-        } else if let back = SetupStep(rawValue: s.step.rawValue - 1) {
-            Button("Back") {
-                // Back from the last step lands on the last part of the step before it.
-                if back == .offers { enterPart = OfferParts.count(s) - 1 }
-                model.setupGo(back)
-            }
-            .fixedSize()
-        }
-        Button { goOn(s) } label: {
-            HStack(spacing: 8) {
-                Text(s.step == .review ? "Start Ignitris" : "Continue")
-                Glyph("arrow.right", size: 11 * scale)
-            }
-            .frame(minWidth: 104)
-        }
-        .buttonStyle(.primaryAction)
-        .buttonIcon(.trailing)
-        .keyboardShortcut(.defaultAction)
-        .fixedSize()
-    }
-
-    private func goOn(_ s: GymSetup) {
-        if s.step == .offers {
-            // Part by part. Each part says what it still needs; the last one also checks the parts before it.
-            if !OfferParts.missing(s, part: part).isEmpty { showMissing = true; return }
-            if part < OfferParts.count(s) - 1 { showMissing = false; part += 1; return }
-            if let first = OfferParts.firstMissing(s) { showMissing = true; part = first; return }
-            model.setupGo(.review)
-            return
-        }
-        if !s.problems(s.step).isEmpty { showMissing = true; return }
-        if s.step == .review { model.finishSetup() }
-        else if let next = SetupStep(rawValue: s.step.rawValue + 1) { model.setupGo(next) }
-    }
-
-    private func missingLines(_ missing: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(missing, id: \.self) {
-                Text($0).textStyle(.label).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+private struct FlatPanelsKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// Inside the stepper card, a setup pane loses its frame: a caption and its fields on the card itself.
+    var flatPanels: Bool {
+        get { self[FlatPanelsKey.self] }
+        set { self[FlatPanelsKey.self] = newValue }
     }
 }
 
@@ -672,8 +425,32 @@ private struct SetupPanel<Accessory: View, Content: View>: View {
     var fill = false
     @ViewBuilder var accessory: Accessory
     @ViewBuilder var content: Content
+    @Environment(\.flatPanels) private var flat
 
     var body: some View {
+        if flat {
+            // In the stepper card: a soft tile with its caption, no frame of its own.
+            let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Text(title).textStyle(.heading).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    accessory
+                }
+                .frame(minHeight: 24)
+                VStack(alignment: .leading, spacing: 0) { content }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(StepLook.field.opacity(0.5), in: shape)
+            .overlay(shape.strokeBorder(StepLook.fieldEdge.opacity(0.8), lineWidth: 1))
+        } else {
+            framed
+        }
+    }
+
+    private var framed: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 if let index { IndexMark(text: index) }
@@ -944,7 +721,7 @@ struct LocationsEditor: View {
     }
 }
 
-/// A tick box in the look of the setup form: white when on, never blue. A locked one is always on and shows a lock.
+/// A tick box in the stepper look: filled like a done step when on, never blue. A locked one is always on and shows a lock.
 private struct CheckMark: View {
     let on: Bool
     var locked = false
@@ -958,11 +735,11 @@ private struct CheckMark: View {
                 RoundedRectangle(cornerRadius: 5.5, style: .continuous).strokeBorder(Color.fg.opacity(0.34), lineWidth: 1)
                 Glyph("lock.fill", size: size * 0.5).foregroundStyle(Color.fg.opacity(0.8))
             } else {
-                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                    .fill(on ? AnyShapeStyle(LinearGradient(colors: [.white, Color(hex: 0xD9D9DE)], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Theme.well))
-                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                    .strokeBorder(Color.fg.opacity(on ? 0.6 : 0.45), lineWidth: on ? 1 : 1.3)
-                if on { Glyph("checkmark", size: size * 0.55).foregroundStyle(Theme.ink) }
+                RoundedRectangle(cornerRadius: 5.5, style: .continuous).fill(on ? StepLook.done : Theme.well)
+                if !on {
+                    RoundedRectangle(cornerRadius: 5.5, style: .continuous).strokeBorder(Color.fg.opacity(0.45), lineWidth: 1.3)
+                }
+                if on { Glyph("checkmark", size: size * 0.55).foregroundStyle(StepLook.doneInk) }
             }
         }
         .frame(width: size, height: size)
@@ -1071,86 +848,55 @@ struct GymStep: View {
     @Environment(AppModel.self) private var model
     /// The width of the form column.
     var width: CGFloat = 720
+    /// Which question: the gym and its owner, the locations, or members and money.
+    var page = 0
     var draft: Binding<String>? = nil
     @Environment(\.textScale) private var scale
 
     var body: some View {
         let s = model.setupBinding
-        let v = s.wrappedValue
-        if width >= 690 * min(scale, 1.25) {
-            // Two columns that end level: who and where on the left, members and money on the right.
-            HStack(alignment: .top, spacing: 16) {
-                VStack(spacing: 16) {
-                    business(s)
-                    locations(s, v, fill: true)
-                }
-                .frame(width: ((width - 16) * 0.56).rounded())
-                money(s, grid: false, fill: true)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        } else {
-            VStack(alignment: .leading, spacing: 16) {
-                business(s)
-                locations(s, v, fill: false)
-                money(s, grid: width >= 470 * scale, fill: false)
-            }
+        switch page {
+        case 0: business(s)
+        case 1: LocationsEditor(locations: s.locations, draft: draft)
+        default: money(s)
         }
     }
 
     private func business(_ s: Binding<GymSetup>) -> some View {
-        SetupPanel(title: "Your business", index: "A") {
-            VStack(alignment: .leading, spacing: 18) {
-                Question(title: "What is your business called?", help: "The name your members know.") {
-                    WordsField(prompt: "For example, Larkhill Fitness", text: s.business, width: 520, spot: .business)
-                }
-                let name = Question(title: "Your name") { WordsField(prompt: "Your full name", text: s.ownerName, width: 300, spot: .owner) }
-                let role = Question(title: "Your role") {
-                    ChoicePills(options: [("owner", "Owner"), ("manager", "Manager")], selection: s.role)
-                        .accessibilityLabel("Your role")
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 16) { name.frame(minWidth: 150); role }
-                    VStack(alignment: .leading, spacing: 18) { name; role }
-                }
+        VStack(alignment: .leading, spacing: 18) {
+            Question(title: "Your gym’s name") {
+                WordsField(prompt: "For example, Larkhill Fitness", text: s.business, width: 460, spot: .business)
+            }
+            let name = Question(title: "Your name") { WordsField(prompt: "Your full name", text: s.ownerName, width: 300, spot: .owner) }
+            let role = Question(title: "Your role") {
+                ChoicePills(options: [("owner", "Owner"), ("manager", "Manager")], selection: s.role)
+                    .accessibilityLabel("Your role")
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 16) { name.frame(minWidth: 150); role }
+                VStack(alignment: .leading, spacing: 18) { name; role }
             }
         }
     }
 
-    private func locations(_ s: Binding<GymSetup>, _ v: GymSetup, fill: Bool) -> some View {
-        SetupPanel(title: "Locations", index: "B", fill: fill) {
-            if !v.locations.isEmpty { Text(Format.plural(v.locations.count, "location", "locations")).eyebrow(Theme.muted) }
-        } content: {
-            Question(title: "Your locations", help: "Add each one by the name your staff use. Press Return after each.") {
-                LocationsEditor(locations: s.locations, draft: draft)
-            }
+    private func money(_ s: Binding<GymSetup>) -> some View {
+        let members = Question(title: "Members in total", help: "Across all your locations.") {
+            CountField(value: s.members, prompt: "2,400", width: 118, spot: .members)
         }
-    }
-
-    private func money(_ s: Binding<GymSetup>, grid: Bool, fill: Bool) -> some View {
-        SetupPanel(title: "Members and money", index: "C", fill: fill) {
-            let members = Question(title: "Members in total", help: "Roughly is fine.") {
-                CountField(value: s.members, prompt: "2,400", width: 118, spot: .members)
-            }
-            let dues = Question(title: "Monthly dues", help: "Your most common membership.") {
-                AmountField(value: s.dues, prompt: "39", width: 102, spot: .dues)
-            }
-            let fee = Question(title: "Joining fee", help: "0 if you don’t charge one.") {
-                AmountField(value: s.joiningFee, prompt: "49", width: 102, spot: .fee)
-            }
-            let stay = Question(title: "How long does a member usually stay?",
-                                help: "Your best guess. It sets what a new member is worth to you.") {
-                StepperField(value: s.stayMonths, range: 1...60, spot: .stay) { Format.plural($0, "month", "months") }
-            }
-            if grid {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(alignment: .top, spacing: 16) {
-                        members.frame(maxWidth: .infinity, alignment: .leading)
-                        dues.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    HStack(alignment: .top, spacing: 16) {
-                        fee.frame(maxWidth: .infinity, alignment: .leading)
-                        stay.frame(maxWidth: .infinity, alignment: .leading)
-                    }
+        let dues = Question(title: "Monthly dues", help: "Your most common membership.") {
+            AmountField(value: s.dues, prompt: "39", width: 102, spot: .dues)
+        }
+        let fee = Question(title: "Joining fee", help: "0 if you don’t charge one.") {
+            AmountField(value: s.joiningFee, prompt: "49", width: 102, spot: .fee)
+        }
+        let stay = Question(title: "How long does a member usually stay?", help: "Your best guess.") {
+            StepperField(value: s.stayMonths, range: 1...60, spot: .stay) { Format.plural($0, "month", "months") }
+        }
+        return Group {
+            if width >= 470 * scale {
+                Grid(alignment: .topLeading, horizontalSpacing: 24, verticalSpacing: 20) {
+                    GridRow { members; dues }
+                    GridRow { fee; stay }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 18) { members; dues; fee; stay }
@@ -1164,80 +910,62 @@ struct GymStep: View {
 struct MembersStep: View {
     @Environment(AppModel.self) private var model
     var width: CGFloat = 720
+    /// Which question: the system, or the member list.
+    var page = 0
     @State private var choosing = false
     @Environment(\.textScale) private var scale
 
     var body: some View {
         let s = model.setupBinding
         let v = s.wrappedValue
-        VStack(alignment: .leading, spacing: 16) {
-            SetupPanel(title: "Member records", index: "A") {
-                VStack(alignment: .leading, spacing: 18) {
-                    Question(title: "Which system holds your member records?") {
-                        let tiles = ForEach(MemberSystem.allCases) { sys in
-                            SystemChoice(system: sys, selected: v.system == sys) { s.wrappedValue.system = sys }
-                        }
-                        if width >= 720 * scale {
-                            HStack(spacing: 10) { tiles }
-                        } else {
-                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) { tiles }
-                        }
-                    }
-                    if v.system == .mindbody {
-                        // The question and its box share a line when there is room, so the member list stays in view.
-                        let words = VStack(alignment: .leading, spacing: 5) {
-                            Text("Your Mindbody Site ID").textStyle(.heading).foregroundStyle(Theme.text)
-                            Text("It’s at the bottom of most Mindbody screens. One Site ID can cover several locations. Leave it empty if you don’t have it to hand.")
-                                .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                        }
-                        let box = WordsField(prompt: "For example, 123456", text: s.siteID, width: 220, spot: .site)
-                            .accessibilityLabel("Your Mindbody Site ID")
-                        if width >= 600 * scale {
-                            HStack(alignment: .center, spacing: 20) {
-                                words.frame(maxWidth: .infinity, alignment: .leading)
-                                box.frame(width: 200)
-                            }
-                        } else {
-                            VStack(alignment: .leading, spacing: 10) { words; box }
-                        }
-                    }
-                    if v.system == .other {
-                        Question(title: "What is it called?") { WordsField(prompt: "The name of your system", text: s.otherSystem, width: 300, spot: .system) }
-                    }
-                }
-            }
-            if v.system != nil {
-                SetupPanel(title: "Member list", index: "B") {
-                    Text("Optional").eyebrow(Theme.muted)
-                } content: {
-                    Group {
-                        if model.readingFile {
-                            HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Reading the file").eyebrow(Theme.text) }
-                        } else if let t = model.setupTable {
-                            MemberFileCard(table: t, mapping: v.fieldMapping, preview: model.setupPreview, locations: v.locations,
-                                           setColumn: { model.setSetupColumn($0, $1) },
-                                           addLocations: { model.addLocations($0) },
-                                           chooseAnother: { choosing = true },
-                                           remove: { model.removeMemberFile() }, width: width, folded: true)
-                        } else {
-                            Text("Bring in your member list").textStyle(.title).foregroundStyle(Theme.text)
-                            Text("Export your member list from \(v.systemName) as a CSV file, then choose it here. You’ll see your members and who has gone quiet as soon as you start. You can also skip this and add it later.")
-                                .textStyle(.body).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
-                            DropZone { choosing = true }.padding(.top, 16)
-                        }
-                    }
-                    Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 12)
-                    Note(text: "Only the columns matched to Ignitris fields are kept, never card details or notes. Everything stays on this Mac.", icon: "lock")
-                }
-                .modifier(HoverSpot(spot: .file))
-            }
+        Group {
+            if page == 0 { system(s, v) } else { list(v) }
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.commaSeparatedText, .tabSeparatedText, .plainText, .text]) { result in
             if case .success(let url) = result { model.chooseMemberFile(url) }
         }
     }
-}
 
+    private func system(_ s: Binding<GymSetup>, _ v: GymSetup) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            let columns = width >= 520 * scale ? 2 : 1
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
+                ForEach(MemberSystem.allCases) { sys in
+                    SystemChoice(system: sys, selected: v.system == sys) { s.wrappedValue.system = sys }
+                }
+            }
+            if v.system == .mindbody {
+                Question(title: "Your Mindbody Site ID",
+                         help: "It’s at the bottom of most Mindbody screens. One Site ID can cover several locations. Leave it empty if you don’t have it to hand.") {
+                    WordsField(prompt: "For example, 123456", text: s.siteID, width: 220, spot: .site)
+                        .accessibilityLabel("Your Mindbody Site ID")
+                }
+            }
+            if v.system == .other {
+                Question(title: "What is it called?") { WordsField(prompt: "The name of your system", text: s.otherSystem, width: 300, spot: .system) }
+            }
+        }
+    }
+
+    private func list(_ v: GymSetup) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if model.readingFile {
+                HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Reading the file").eyebrow(Theme.text) }
+            } else if let t = model.setupTable {
+                MemberFileCard(table: t, mapping: v.fieldMapping, preview: model.setupPreview, locations: v.locations,
+                               setColumn: { model.setSetupColumn($0, $1) },
+                               addLocations: { model.addLocations($0) },
+                               chooseAnother: { choosing = true },
+                               remove: { model.removeMemberFile() }, width: width, folded: true)
+            } else {
+                DropZone { choosing = true }
+            }
+            Note(text: "Only the columns matched to Ignitris fields are kept, never card details or notes. Everything stays on this Mac.", icon: "lock")
+                .padding(.top, 16)
+        }
+        .modifier(HoverSpot(spot: .file))
+    }
+}
 /// Where a member file goes in: a framed target with one button.
 struct DropZone: View {
     let choose: () -> Void
@@ -1272,44 +1000,27 @@ struct DropZone: View {
     }
 }
 
-/// One of the four systems, as a large radio tile. Every name is at full strength; the chosen one is lifted, edged
-/// in white and ticked.
+/// One of the four systems, as a choice card in the stepper look: the chosen one is raised, edged and ticked.
 struct SystemChoice: View {
     let system: MemberSystem
     let selected: Bool
     let choose: () -> Void
-    @State private var hover = false
     @Environment(\.textScale) private var scale
 
     var body: some View {
-        let disc = (20 * min(scale, 1.25)).rounded()
-        Button(action: choose) {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle().fill(selected ? AnyShapeStyle(LinearGradient(colors: [.white, Color(hex: 0xD9D9DE)], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Color.shade.opacity(0.25)))
-                    Circle().strokeBorder(Color.fg.opacity(selected ? 0.6 : 0.42), lineWidth: 1.2)
-                    if selected { Glyph("checkmark", size: disc * 0.48).foregroundStyle(Theme.ink) }
-                }
-                .frame(width: disc, height: disc)
-                Text(system.name).textStyle(.heading).foregroundStyle(Theme.text)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 13).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-            .background(selected ? Theme.lift : hover ? Theme.raised : Color.fg.opacity(0.045),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(selected ? AnyShapeStyle(LinearGradient(colors: [Color.fg.opacity(0.62), Color.fg.opacity(0.24)], startPoint: .top, endPoint: .bottom))
-                              : AnyShapeStyle(Theme.lineStrong), lineWidth: 1))
-            .shadow(color: Color.shade.opacity(selected ? 0.4 : 0), radius: 8, y: 4)
-            .contentShape(Rectangle())
+        StepChoice(title: system.name, caption: caption, on: selected, pick: choose) {
+            Glyph(system == .other ? "doc.text.fill" : "externaldrive", size: 14 * scale).frame(width: 20)
         }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
         .modifier(HoverSpot(spot: .system))
-        .animation(.easeOut(duration: 0.14), value: hover)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private var caption: String {
+        switch system {
+        case .mindbody: "Most gyms we work with"
+        case .abc: "Evo or Ignite"
+        case .glofox: "Studios and boutiques"
+        case .other: "Tell us its name"
+        }
     }
 }
 
@@ -1673,13 +1384,14 @@ struct ProgramSetupCard: View {
     let index: String
     var width: CGFloat = 720
     @Environment(\.textScale) private var scale
+    @Environment(\.flatPanels) private var flat
 
     var body: some View {
         let info = GymSetup.info(program.id)
         let offers = setup.offers(program.id)
         let today = setup.todayOffer(program).id
         let limit = setup.approvalOver
-        SetupPanel(title: info.name, index: index) {
+        SetupPanel(title: flat ? "Use Ignitris for \(info.name.lowercased())" : info.name, index: index) {
             Toggle("Use Ignitris for \(info.name.lowercased())", isOn: $program.on)
                 .toggleStyle(LampSwitchStyle())
         } content: {
@@ -2208,13 +1920,8 @@ private extension String {
 
 // MARK: The drawing sheet
 
-/// How far the sheet's border stands in from the bars above and below it, and from the window's right edge.
-private let sheetInset: CGFloat = 16
-private let sheetEdge: CGFloat = 20
-
-/// The right half of a step: an open drawing sheet, ruled like the one on the welcome screen. An upright with
-/// ticks parts it from the form, a border closes the other three sides, and a rule with a cross at each end sets
-/// the drawing above the one reading it leads to.
+/// The right half of a step, in its own rounded panel: a line about the gym, the drawing, and under a hairline
+/// the one reading it leads to.
 private struct Sheet<Top: View, Drawing: View, Reading: View>: View {
     @ViewBuilder var top: Top
     @ViewBuilder var drawing: Drawing
@@ -2225,59 +1932,12 @@ private struct Sheet<Top: View, Drawing: View, Reading: View>: View {
             top.padding(.leading, 20).padding(.trailing, 16).padding(.top, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
             drawing.frame(maxWidth: .infinity, maxHeight: .infinity)
-            SheetRule()
+            Rectangle().fill(Theme.edge).frame(height: 1)
             reading.padding(.leading, 20).padding(.trailing, 18).padding(.top, 15).padding(.bottom, 17)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, sheetInset).padding(.trailing, sheetEdge)
-        .background(SheetFrame())
+        .padding(.top, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// The sheet's border and its upright, with a tick every eighth of the way down.
-private struct SheetFrame: View {
-    var body: some View {
-        Canvas { ctx, size in
-            // Drawn five points wider than the sheet on the left, so the ticks can cross the upright.
-            let x0: CGFloat = 5.5
-            let t = sheetInset + 0.5, b = size.height - sheetInset - 0.5, r = size.width - sheetEdge - 0.5
-            var p = Path()
-            p.move(to: CGPoint(x: x0, y: b)); p.addLine(to: CGPoint(x: x0, y: t))
-            p.addLine(to: CGPoint(x: r, y: t)); p.addLine(to: CGPoint(x: r, y: b)); p.addLine(to: CGPoint(x: x0, y: b))
-            ctx.stroke(p, with: .color(Color.fg.opacity(0.1)), lineWidth: 1)
-            var ticks = Path()
-            for k in 0...8 {
-                let y = (t + (b - t) * CGFloat(k) / 8).rounded() + 0.5
-                ticks.move(to: CGPoint(x: x0 - 4, y: y)); ticks.addLine(to: CGPoint(x: x0 + 4, y: y))
-            }
-            ctx.stroke(ticks, with: .color(Color.fg.opacity(0.24)), lineWidth: 1)
-        }
-        .padding(.leading, -5)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-/// The rule across the sheet, with a small cross where it meets the upright and the border.
-private struct SheetRule: View {
-    var body: some View {
-        Canvas { ctx, size in
-            let y = (size.height / 2).rounded() + 0.5
-            var line = Path()
-            line.move(to: CGPoint(x: 6, y: y)); line.addLine(to: CGPoint(x: size.width - 6, y: y))
-            ctx.stroke(line, with: .color(Color.fg.opacity(0.085)), lineWidth: 1)
-            var ticks = Path()
-            for x in [6.5, size.width - 6.5] {
-                ticks.move(to: CGPoint(x: x - 5, y: y)); ticks.addLine(to: CGPoint(x: x + 5, y: y))
-                ticks.move(to: CGPoint(x: x, y: y - 5)); ticks.addLine(to: CGPoint(x: x, y: y + 5))
-            }
-            ctx.stroke(ticks, with: .color(Color.fg.opacity(0.24)), lineWidth: 1)
-        }
-        .frame(height: 11)
-        .padding(.vertical, -5).padding(.horizontal, -6)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
