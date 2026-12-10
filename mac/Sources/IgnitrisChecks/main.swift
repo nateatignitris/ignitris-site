@@ -664,14 +664,58 @@ winbacks: do {
        let safe = Estimate.cautious(n: lone.n, s: lone.s, c: lone.c, c2: lone.c2, value: 757) {
         check(plain.isClear && !safe.isClear && safe.diff == plain.diff && safe.se > plain.se, "a comparison group with nobody back proves nothing: \(safe.lo) to \(safe.hi)")
         close(safe.se, 84.90, "the spread both groups share stands in for the small group's", tol: 0.01)
-        close(safe.hi - safe.diff, (1.96 + 2.372 / 54 + 2.82 / 2916) * safe.se, "a slightly wider range for few people", tol: 1e-9)
+        close(safe.hi - safe.diff, Stats.anytimeReach(people: 56) * (1.96 + 2.372 / 54 + 2.82 / 2916) / 1.96 * safe.se, "a wider range for few people", tol: 1e-9)
     } else { check(false, "the small comparison can be made") }
-    // Thousands of people: the careful comparison and the plain one agree.
+    // Thousands of people: the careful comparison takes the same spread as the plain one, and a range wide enough
+    // to be looked at again with every list.
     let many = (n: [8000.0, 2000.0], s: [560.0, 80.0], c: [30_000.0, 0.0], c2: [1_800_000.0, 0.0])
     if let plain = Estimate.compare(n: many.n, s: many.s, c: many.c, c2: many.c2, value: 757),
        let safe = Estimate.cautious(n: many.n, s: many.s, c: many.c, c2: many.c2, value: 757) {
-        check(plain.isClear && safe.isClear && abs(safe.se - plain.se) < 1e-9 && abs(safe.lo / plain.lo - 1) < 1e-3, "with thousands of people both comparisons agree: \(plain.lo) and \(safe.lo)")
+        let t = 1.96 + 2.372 / 9998 + 2.82 / (9998.0 * 9998)
+        check(plain.isClear && safe.isClear && abs(safe.se - plain.se) < 1e-9 && safe.diff == plain.diff && safe.lo < plain.lo,
+              "with thousands of people both comparisons have the same spread: \(plain.se) and \(safe.se)")
+        close(safe.diff - safe.lo, Stats.anytimeReach(people: 10_000) * t / 1.96 * safe.se, "and the range reaches as far as being looked at often needs", tol: 1e-9)
     } else { check(false, "the large comparison can be made") }
+    // How far the range reaches: about 3 standard errors where a result is first likely to be called, more for a
+    // few hundred people, and only slowly more for many.
+    let reach = [100.0, 500, 2_000, 10_000, 50_000].map { Stats.anytimeReach(people: $0) }
+    check(abs(reach[2] - 3.04) < 0.01 && reach[0] > 4.5 && reach[1] > reach[2] && reach[3] > reach[2] && reach[4] > reach[3] && reach[4] < 3.5,
+          "the range reaches \(reach.map { String(format: "%.2f", $0) }) standard errors at 100, 500, 2,000, 10,000 and 50,000 people")
+    // The reason for that width. A gym whose offers add nothing, looked at again with each of 24 monthly lists, is
+    // shown a gain at some point far more often than 1 in 40 if every look uses a range made for one look. The
+    // range used here keeps it to about that, whatever the number of lists.
+    do {
+        var state: UInt64 = 0x1D_2026_12_10
+        func uniform() -> Double {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53)
+        }
+        let gyms = 1_000, lists = 24, perList = 300, rate = 0.03
+        var everShown = 0, everShownOneLook = 0
+        for _ in 0..<gyms {
+            var n = [0.0, 0.0], s = n
+            var shown = false, shownOneLook = false
+            for _ in 0..<lists {
+                for _ in 0..<perList {
+                    let g = uniform() < 0.2 ? 1 : 0
+                    n[g] += 1
+                    if uniform() < rate { s[g] += 1 }
+                }
+                guard Winback.enough(n: n, s: s), let e = Estimate.cautious(n: n, s: s, c: [0, 0], c2: [0, 0], value: 420) else { continue }
+                let df = max(1, n[0] + n[1] - 2)
+                if e.diff - (1.96 + 2.372 / df + 2.82 / (df * df)) * e.se > 0 { shownOneLook = true }
+                if e.lo > 0 { shown = true }
+            }
+            if shown { everShown += 1 }
+            if shownOneLook { everShownOneLook += 1 }
+        }
+        let rateShown = Double(everShown) / Double(gyms), rateOneLook = Double(everShownOneLook) / Double(gyms)
+        check(rateShown <= 0.035 && rateOneLook >= 0.08,
+              "with no real gain and 24 lists, a gain is ever shown for \(Format.pct(rateShown, 1)) of gyms, against \(Format.pct(rateOneLook, 1)) with a range made for one look")
+    }
     // A result is called only when each group was likely to see five people back.
     var big = WinbackBook()
     for k in 0..<12 {

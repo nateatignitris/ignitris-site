@@ -16,6 +16,27 @@ public enum Stats {
     }
 
     public static func normCdf(_ z: Double) -> Double { 0.5 * (1 + erf(z / 2.0.squareRoot())) }
+
+    /// The number of people at which `anytimeReach` is narrowest: about where a gym's come-back result is first
+    /// likely to be called. Fixed in advance, never chosen from a gym's own results.
+    public static let anytimeTarget = 2_000.0
+
+    /// How many standard errors a likely range has to reach either side of the estimate so that it stays right
+    /// however often it is looked at.
+    ///
+    /// A range of 1.96 standard errors is right for a result looked at once. A gym's result is worked out again
+    /// with every member list, and looked at a dozen times that narrow a range calls a gain that isn't there about
+    /// one time in ten. This is the always-valid range of Waudby-Smith, Arbour, Sinha, Kennedy and Ramdas (2021,
+    /// "Time-uniform central limit theory and asymptotic confidence sequences", normal mixture, 5% in all): if
+    /// Ignitris added nothing, the chance that the range ever sits wholly above zero, at any of any number of looks,
+    /// is about 1 in 40 at most. The price is width: about 3.0 standard errors at `narrowestAt` people, 3.3 at a
+    /// quarter as many, 3.2 at five times as many, 4.7 at a hundred.
+    public static func anytimeReach(people: Double, narrowestAt: Double = anytimeTarget) -> Double {
+        let alpha = 0.05
+        let tuned = -2 * log(alpha) + log(1 - 2 * log(alpha))
+        let r = tuned * max(people, 1) / narrowestAt
+        return (2 * (1 + 1 / r) * log((1 + r).squareRoot() / alpha)).squareRoot()
+    }
 }
 
 public struct GroupStats: Sendable, Hashable {
@@ -162,9 +183,11 @@ public extension Program {
                                 c: [sum(0, \.c), sum(1, \.c)], c2: [sum(0, \.c2), sum(1, \.c2)], value: value)
     }
 
-    /// The same comparison within one club.
+    /// The same comparison within one club. For a program proven list by list it is made the same careful way as
+    /// the whole result (see `Estimate.cautious`), since a location has fewer people and is looked at as often.
     func estimate(club: ClubTotals) -> Estimate? {
-        Estimate.compare(n: club.n, s: club.s, c: club.c, c2: club.c2, value: value)
+        proofs != nil ? Estimate.cautious(n: club.n, s: club.s, c: club.c, c2: club.c2, value: value)
+                      : Estimate.compare(n: club.n, s: club.s, c: club.c, c2: club.c2, value: value)
     }
 
     /// The estimate as it stood each morning, once at least 100 control-group people had finished.

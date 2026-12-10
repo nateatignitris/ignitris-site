@@ -583,7 +583,7 @@ public enum Winback {
 
     /// The range is only to be trusted once each group would have seen a handful come back at the rate both groups
     /// share. Before that a group with nobody back looks certain when it is only small.
-    static func enough(n: [Double], s: [Double]) -> Bool {
+    public static func enough(n: [Double], s: [Double]) -> Bool {
         let all = n[0] + n[1]
         guard all > 0 else { return false }
         return min(n[0], n[1]) * (s[0] + s[1]) / all >= WinbackProof.fewest
@@ -722,6 +722,11 @@ public extension Estimate {
     /// proven against it. Here a group's own spread is trusted only once it was likely to see plenty of people come
     /// back; until then the spread both groups share stands in for it, in full for a group likely to see five or
     /// fewer. The range is also a little wider the fewer people there are (Student's t in place of 1.96).
+    ///
+    /// And it is wide enough to stay right however often it is looked at. The result is worked out again with every
+    /// member list, so a range made for a single look would, over a year of lists, call a gain that isn't there
+    /// about one time in ten. This one reaches `Stats.anytimeReach` standard errors in place of 1.96, so the chance
+    /// of that stays about 1 in 40 at most, however many lists there are.
     static func cautious(n: [Double], s: [Double], c: [Double], c2: [Double], value V: Double) -> Estimate? {
         guard let e = compare(n: n, s: s, c: c, c2: c2, value: V) else { return nil }
         let N = n[0] + n[1], S = s[0] + s[1], C = c[0] + c[1], C2 = c2[0] + c2[1]
@@ -735,8 +740,9 @@ public extension Estimate {
         let se = (spread(e.ignitris) / n[0] + spread(e.control) / n[1]).squareRoot()
         let df = max(1, N - 2)
         let t = 1.96 + 2.372 / df + 2.82 / (df * df)
+        let reach = Stats.anytimeReach(people: N) * t / 1.96
         let z = se > 0 ? e.diff / se : 0
-        return Estimate(ignitris: e.ignitris, control: e.control, diff: e.diff, se: se, lo: e.diff - t * se, hi: e.diff + t * se,
+        return Estimate(ignitris: e.ignitris, control: e.control, diff: e.diff, se: se, lo: e.diff - reach * se, hi: e.diff + reach * se,
                         z: z, p: 2 * (1 - Stats.normCdf(abs(z))))
     }
 }

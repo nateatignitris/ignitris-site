@@ -1612,7 +1612,7 @@ private struct ReportPageTwo: View {
                     heading("What counts")
                     if listed {
                         para("Each \(intro?.person ?? "person") counts as the value of a \(intro?.successNoun ?? "success") minus the cost of their offer, or as nothing if they did not come back. Only lists whose 30 days have passed are counted, so nothing still in play moves the result.")
-                        para("The likely range is the estimated gain plus or minus about two standard errors, made wider while the groups are small. Ignitris calls a result proven only when both groups are large enough to tell a gain from chance and the whole range is above zero.")
+                        para("The likely range is the estimated gain plus or minus about three standard errors, and more while the groups are small. A test looked at once would use two; this result is worked out again with every member list, and a range checked that often has to be wider to stay honest. Ignitris calls a result proven only when both groups are large enough to tell a gain from chance and the whole range is above zero. If Ignitris added nothing, the chance of that ever happening, however many lists there are, is about 1 in 40.")
                     } else {
                         para("Each \(intro?.person ?? "person") counts as the value of a \(intro?.successNoun ?? "success") minus the cost of their offer, or as nothing if they did not become one. Only people whose deadline has passed are counted, so nothing still in play moves the result.")
                         para("The 95% interval is the estimated gain plus or minus 1.96 standard errors at this reporting date. Ignitris labels a result proven when the lower bound is above zero.")
