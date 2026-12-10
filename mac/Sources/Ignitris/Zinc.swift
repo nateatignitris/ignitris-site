@@ -43,7 +43,7 @@ enum Zinc {
     // Lightness of a grey in the dark look → its lightness in the light look. Read across: the page (darkest) is pale
     // zinc, the cards and controls just above it are white, hairlines and hovers a light grey, text near black.
     private static let greys: [(Double, Double)] = [
-        (0.000, 0.980), (0.045, 0.980), (0.058, 1.000), (0.130, 1.000), (0.160, 0.957), (0.215, 0.906),
+        (0.000, 1.000), (0.045, 1.000), (0.058, 1.000), (0.130, 1.000), (0.160, 0.957), (0.215, 0.906),
         (0.300, 0.866), (0.420, 0.790), (0.520, 0.660), (0.600, 0.560), (0.660, 0.455), (0.760, 0.330),
         (0.870, 0.170), (0.940, 0.075), (1.000, 0.040),
     ]
@@ -129,7 +129,7 @@ extension Color {
 
     /// The ink of the look: white on the dark page, near-black zinc on the light one. Hairlines and washes are this
     /// colour at a low opacity, so they read the same in both looks.
-    static let fg = Zinc.pair(dark: (1, 1, 1), light: Zinc.rgb(0x09090B))
+    static let fg = Zinc.pair(dark: (1, 1, 1), light: Zinc.rgb(0x1A1F2C))
 
     /// Shadows: full strength in the dark, gentler on the light page where a soft one is enough.
     static let shade = Zinc.pair(dark: (0, 0, 0), light: (0, 0, 0), opacity: 1, lightOpacity: 0.42)

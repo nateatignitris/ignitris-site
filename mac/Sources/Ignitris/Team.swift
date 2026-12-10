@@ -89,7 +89,7 @@ struct TeamFace: View {
     }
 }
 
-private struct TeamCard: View {
+struct TeamCard: View {
     let team: [TeamMember]
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

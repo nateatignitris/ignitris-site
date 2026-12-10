@@ -1489,10 +1489,10 @@ struct OffersStep: View {
 
     private func proving(_ s: Binding<GymSetup>, _ mark: String) -> some View {
         SetupPanel(title: "Proving the gain", index: "\(mark)2") {
-            Question(title: "Share kept on today’s offer",
+            Question(title: "Share kept on your usual offer",
                      help: "These people are the comparison group. They are chosen at random and keep getting what you offer today.") {
                 let share = Segments(options: GymSetup.controlChoices.map { ($0, "\($0)%") }, selection: s.control)
-                    .accessibilityLabel("Share kept on today’s offer")
+                    .accessibilityLabel("Share kept on your usual offer")
                 let why = Text("A bigger share proves the result sooner. A smaller one gives Ignitris’s offers to more people. Ignitris is paid 20% of the extra money it proves, and nothing if there is none.")
                     .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 if width >= 640 * scale {
@@ -1598,7 +1598,7 @@ struct ProgramSetupCard: View {
             }
             if program.on {
                 Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 16)
-                let todayQuestion = Question(title: "What do most people get today?", help: "This is today’s offer. The comparison group keeps getting it.") {
+                let todayQuestion = Question(title: "What do most people get today?", help: "This is your usual offer. The comparison group keeps getting it.") {
                     ChoiceMenu(label: "What most people get today",
                                options: offers.map { (value: $0.id, name: $0.cost > 0 ? "\($0.label) (\(Format.price($0.cost)))" : $0.label) },
                                selection: Binding(get: { today }, set: { id in program.today = id; program.off.removeAll { $0 == id } }))
@@ -1608,7 +1608,7 @@ struct ProgramSetupCard: View {
                 let limitQuestion = Question(title: "Monthly limit on offers", help: "The most to give away each month. Leave empty for no limit.") {
                     AmountField(value: $program.budget, prompt: "No limit", width: 110, spot: .budget(program.id))
                 }
-                let allowQuestion = Question(title: "Offers Ignitris may choose from", help: "Tick the ones you allow. No offer and today’s offer are always allowed.") {
+                let allowQuestion = Question(title: "Offers Ignitris may choose from", help: "Tick the ones you allow. No offer and your usual offer are always allowed.") {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(offers) { o in
                             let locked = o.id == "none" || o.id == today
@@ -1682,7 +1682,7 @@ private struct OfferRow: View {
                 Text(offer.label).textStyle(.body).foregroundStyle(on ? Theme.text : Theme.muted)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 if locked {
-                    Text(today ? "Always allowed: today’s offer" : "Always allowed").textStyle(.small).foregroundStyle(Theme.muted)
+                    Text(today ? "Always allowed: your usual offer" : "Always allowed").textStyle(.small).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if waits, on {
                     HStack(spacing: 6) {
@@ -1915,7 +1915,7 @@ struct ReviewStep: View {
                         let words = VStack(alignment: .leading, spacing: 4) {
                             Text(info.name).eyebrow()
                             // A line never ends on a "+": it stays with the words either side of it.
-                            Text("Today’s offer: \(v.todayOffer(p).label.lowerFirst). Ignitris may choose: \(v.allowedOffers(p).map { $0.label.lowerFirst }.joined(separator: ", ")). \(p.budget.map { "Up to \(Format.usd($0)) a month." } ?? "No monthly limit.")"
+                            Text("Your usual offer: \(v.todayOffer(p).label.lowerFirst). Ignitris may choose: \(v.allowedOffers(p).map { $0.label.lowerFirst }.joined(separator: ", ")). \(p.budget.map { "Up to \(Format.usd($0)) a month." } ?? "No monthly limit.")"
                                 .replacingOccurrences(of: " + ", with: "\u{00A0}+\u{00A0}"))
                                 .textStyle(.label).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                         }
@@ -1980,7 +1980,7 @@ struct ReviewStep: View {
                 // tiles this column ran past the foot of the window and was cut.
                 HStack(alignment: .top, spacing: 18) {
                     limit("Bigger offers", "Over \(Format.usd(v.approvalOver ?? 0))", OfferMarks.needs(v, verb: "needs"), Theme.butter)
-                    limit("Kept on today’s offer", "\(v.control)%", "of people, chosen at random", Theme.lilac)
+                    limit("Kept on your usual offer", "\(v.control)%", "of people, chosen at random", Theme.lilac)
                 }
             }
         }
@@ -2007,7 +2007,7 @@ struct ReviewStep: View {
                 .init(when: "Then", text: v.importFile == nil
                       ? "You add your member list, and see your members and who has gone quiet."
                       : "You see your members by location, and who has gone quiet.", tone: Theme.muted),
-                .init(when: "Every morning", text: "Once your data reaches Ignitris, it chooses offers within these limits before the \(Format.sendTime) send. \(v.control)% of people stay on today’s offer to prove the gain.", tone: Theme.muted),
+                .init(when: "Every morning", text: "Once your data reaches Ignitris, it chooses offers within these limits before the \(Format.sendTime) send. \(v.control)% of people stay on your usual offer to prove the gain.", tone: Theme.muted),
                 .init(when: "What you pay", text: "20% of the extra money Ignitris proves, and nothing if there is none.", tone: Theme.muted),
             ], lead: false, gap: 7)
         }
@@ -3070,7 +3070,7 @@ private struct MiniOffers: View {
                                 Numeral(m.offer.cost > 0 ? Format.price(m.offer.cost) : "Free", style: .label, tone: m.allowed ? Theme.text : Theme.muted)
                             }
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(m.offer.label), \(m.offer.cost > 0 ? Format.price(m.offer.cost) : "free")\(m.today ? ", today’s offer" : "")\(m.allowed ? "" : ", off")\(m.waits && m.allowed ? ", needs a yes" : "")")
+                            .accessibilityLabel("\(m.offer.label), \(m.offer.cost > 0 ? Format.price(m.offer.cost) : "free")\(m.today ? ", your usual offer" : "")\(m.allowed ? "" : ", off")\(m.waits && m.allowed ? ", needs a yes" : "")")
                         } else {
                             Color.clear.frame(height: 1)
                         }
@@ -3219,8 +3219,8 @@ private struct OfferBoard: View {
             var foot = crown.y - g.side * Iso.cy - 10
             // Kept clear of the limit's line, so the two never touch.
             if let level, level > foot - plan.plate - 6, level < foot + 6 { foot = level - 8 }
-            let w = plateWidth("Today’s offer", scale: scale)
-            out.append(Tag(id: "today", title: "Today’s offer", strong: spot == .today(row.program.id),
+            let w = plateWidth("Your usual offer", scale: scale)
+            out.append(Tag(id: "today", title: "Your usual offer", strong: spot == .today(row.program.id),
                            foot: CGPoint(x: min(max(crown.x, w / 2 + 2), size.width - w / 2 - 2), y: foot), lands: [crown]))
             if waiting.contains(j) { todayTop = foot - plan.plate }
         }
@@ -3328,7 +3328,7 @@ private struct OfferBoard: View {
                 }
                 .frame(maxWidth: .infinity).padding(.horizontal, 2)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(m.offer.label), \(m.offer.cost > 0 ? Format.price(m.offer.cost) : "free")\(m.today ? ", today’s offer" : "")\(m.allowed ? "" : ", off")\(m.waits && m.allowed ? ", needs a yes" : "")")
+                .accessibilityLabel("\(m.offer.label), \(m.offer.cost > 0 ? Format.price(m.offer.cost) : "free")\(m.today ? ", your usual offer" : "")\(m.allowed ? "" : ", off")\(m.waits && m.allowed ? ", needs a yes" : "")")
             }
         }
     }
@@ -3423,7 +3423,7 @@ private struct ShareMarks: View {
         }
         .aspectRatio(CGFloat(columns) / CGFloat(rows), contentMode: .fit)
         .accessibilityElement()
-        .accessibilityLabel("\(kept) in every 100 people keep today’s offer")
+        .accessibilityLabel("\(kept) in every 100 people keep your usual offer")
     }
 }
 
@@ -3440,7 +3440,7 @@ private struct ShareReading: View {
     var body: some View {
         let kept = min(max(setup.control, 0), 100)
         let number = VStack(alignment: .leading, spacing: 3) {
-            ReadingCaption(text: "Kept on today’s offer", lit: lit)
+            ReadingCaption(text: "Kept on your usual offer", lit: lit)
             Numeral("\(setup.control)%", style: tight ? .bigMetric : .hero, rigid: true)
                 .contentTransition(.numericText())
         }
@@ -3458,7 +3458,7 @@ private struct ShareReading: View {
                 ShareMarks(kept: kept, columns: 25, bright: lit).frame(maxWidth: 380)
             }
             ChipFlow(spacing: 14) {
-                key(ring: true, "\(kept) in 100 keep today’s offer: the comparison group")
+                key(ring: true, "\(kept) in 100 keep your usual offer: the comparison group")
                 key(ring: false, "\(100 - kept) get the offer Ignitris chooses")
             }
             if !tight {

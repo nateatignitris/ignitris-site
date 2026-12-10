@@ -131,7 +131,7 @@ enum WinbackMark {
         case .undecided: "No yes given"
         case .trying: "Trying this offer"
         case .plain: nil
-        case .control: "Today’s offer"
+        case .control: "Your usual offer"
         case .back: "Came back"
         }
     }
@@ -144,7 +144,7 @@ enum WinbackMark {
         case .undecided: "Nobody said yes to the bigger offer before the list was saved, so the best one under your limit went out."
         case .trying: "Ignitris is trying this offer on a few people to learn how well it works at your gym."
         case .plain: ""
-        case .control: "Picked at random to stay on today’s offer, so the gain from Ignitris’s offers can be measured."
+        case .control: "Picked at random to stay on your usual offer, so the gain from Ignitris’s offers can be measured."
         case .back: "A member again in a newer member list."
         }
     }
@@ -240,7 +240,7 @@ struct LiveWinbacksView: View {
                     .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                 }
             }
-            .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 16)
+            .padding(.horizontal, PageSize.side).padding(.top, PageSize.top).padding(.bottom, 16)
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         }
         .onChange(of: round?.round) {
@@ -393,7 +393,7 @@ struct LiveWinbacksView: View {
             } else if model.winbackProgram == nil {
                 let share = Int(((model.winbackPlan?.controlShare ?? 0.2) * 100).rounded())
                 title = "Ask former members to come back"
-                sub = "Ignitris picks the people who left between 30 days and a year ago and chooses an offer for each one, inside your limits. \(share)% stay on today’s offer, so the gain is proven. You hand the list to your front desk: nothing is sent from here."
+                sub = "Ignitris picks the people who left between 30 days and a year ago and chooses an offer for each one, inside your limits. \(share)% stay on your usual offer, so the gain is proven. You hand the list to your front desk: nothing is sent from here."
                 if (pool?.former ?? 0) == 0 {
                     note = "Your member list has no former members in it yet. Export it from \(system) with former members and the day each one left."
                 }
@@ -402,7 +402,7 @@ struct LiveWinbacksView: View {
                 let kept = canAsk >= 2 ? min(canAsk - 1, max(1, Int((prog.controlShare * Double(canAsk)).rounded()))) : 0
                 title = "\(Format.plural(canAsk, "former member", "former members")) can be asked back"
                 sub = "\(canAsk == 1 ? "They" : "Each") left between 30 days and a year ago and \(canAsk == 1 ? "have" : "has") an email or phone."
-                    + (kept > 0 ? " \(kept) of them, picked at random, will stay on today’s offer so the gain can be measured." : "")
+                    + (kept > 0 ? " \(kept) of them, picked at random, will stay on your usual offer so the gain can be measured." : "")
                 note = Self.leftOut(pool)
                 go = Act(title: "Make the List") { model.makeWinbackList() }
             } else {
@@ -428,7 +428,7 @@ struct LiveWinbacksView: View {
             if !saving {
                 at = 1
                 title = "Check the offers on list \(r.round)"
-                sub = "\(Format.plural(facts.ignitris, "person gets", "people get")) the offer Ignitris chose for them. \(facts.control) \(facts.control == 1 ? "stays" : "stay") on today’s offer (\(today)), picked at random."
+                sub = "\(Format.plural(facts.ignitris, "person gets", "people get")) the offer Ignitris chose for them. \(facts.control) \(facts.control == 1 ? "stays" : "stay") on your usual offer (\(today)), picked at random."
                 if facts.pending > 0 {
                     note = "\(Format.plural(facts.pending, "offer costs", "offers cost")) more than \(limit) and \(facts.pending == 1 ? "waits" : "wait") for a yes. Without one, the best offer under \(limit) goes out instead."
                     other = Act(title: "Approve All \(facts.pending)") { model.approveAll() }
@@ -471,7 +471,7 @@ struct LiveWinbacksView: View {
             let backs = facts.back[0] + facts.back[1]
             title = "\(backs) of \(n) came back"
             func rate(_ a: Int, _ b: Int) -> String { b > 0 ? " (\(WinbackWords.rate(a, of: b)))" : "" }
-            sub = "With the offers Ignitris chose, \(facts.back[0]) of \(facts.ignitris) came back\(rate(facts.back[0], facts.ignitris)). On today’s offer, \(facts.back[1]) of \(facts.control) did\(rate(facts.back[1], facts.control))."
+            sub = "With the offers Ignitris chose, \(facts.back[0]) of \(facts.ignitris) came back\(rate(facts.back[0], facts.ignitris)). On your usual offer, \(facts.back[1]) of \(facts.control) did\(rate(facts.back[1], facts.control))."
             quiet = Act(title: "Save the File Again…") { model.saveWinbackFileAgain(r) }
             if canAsk > 0, model.book.waiting == nil {
                 go = Act(title: "Make the Next List") { model.makeWinbackList() }
@@ -631,13 +631,13 @@ private struct WinbackCell: View {
             return [
                 Number(label: "Can be asked back", value: model.members == nil ? "Not known" : Format.int(Double(model.winbackPool?.candidates.count ?? 0)),
                        detail: model.members == nil ? "Needs your member list." : "Left 30 days to a year ago.", empty: model.members == nil),
-                Number(label: "Kept on today’s offer", value: "\(share)%", detail: "Picked at random, so the gain is proven."),
+                Number(label: "Kept on your usual offer", value: "\(share)%", detail: "Picked at random, so the gain is proven."),
                 Number(label: "Needs a yes", value: "Over \(Format.usd(m.approvalOver))", detail: "\(m.approver ?? m.director) decides on a bigger offer."),
                 Number(label: "Monthly limit", value: limit > 0 ? Format.usd(limit) : "No limit", detail: "On what come-back offers cost you."),
             ]
         }
         let first = Number(label: "On list \(r.round)", value: Format.int(Double(facts.people)), detail: "Made \(WinbackWords.day(r.madeDay)) from \(r.membersFile).")
-        let kept = Number(label: "Kept on today’s offer", value: Format.int(Double(facts.control)), detail: "Picked at random, so the gain is proven.")
+        let kept = Number(label: "Kept on your usual offer", value: Format.int(Double(facts.control)), detail: "Picked at random, so the gain is proven.")
         switch model.book.stage(r) {
         case .made:
             return [first, kept,
@@ -664,7 +664,7 @@ private struct WinbackCell: View {
             }
             return [Number(label: "Came back", value: Format.int(Double(facts.back[0] + facts.back[1])), detail: "Of \(Format.plural(facts.people, "person", "people")) on list \(r.round)."),
                     Number(label: "With Ignitris’s offers", value: rate(facts.back[0], facts.ignitris), detail: "\(facts.back[0]) of \(facts.ignitris) came back."),
-                    Number(label: "On today’s offer", value: rate(facts.back[1], facts.control), detail: "\(facts.back[1]) of \(facts.control) came back."),
+                    Number(label: "On your usual offer", value: rate(facts.back[1], facts.control), detail: "\(facts.back[1]) of \(facts.control) came back."),
                     proven]
         }
     }
@@ -840,7 +840,7 @@ private struct WinbackOffers: View {
 
     private func under(_ i: Int, _ rung: Rung) -> String {
         var parts = [rung.cost > 0 ? "Costs you \(Format.price(rung.cost)) when they come back" : "Costs you nothing"]
-        if i == today { parts.append("today’s offer") }
+        if i == today { parts.append("your usual offer") }
         if rung.cost > limit { parts.append("needs a yes") }
         return parts.joined(separator: " · ")
     }

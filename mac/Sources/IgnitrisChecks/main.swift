@@ -810,7 +810,7 @@ winbacks: do {
     let redo = Winback.make(from: list1, sha256: sha1, program: prog, approvalOver: 60, dues: 40, seed: "gym-1", now: now, book: aside, calendar: cal)
     check(redo.round == 2 && redo.entries.count == n1 && redo.entries.first?.id == "w2-1", "a list made after one was set aside takes the next number")
     check(Set(redo.entries.filter(\.control).map(\.name)) == Set(r1.entries.filter(\.control).map(\.name)) && redo.entries.map(\.given) == r1.entries.map(\.given),
-          "making the list again can't change who is kept on today’s offer, or anyone’s offer")
+          "making the list again can't change who is kept on your usual offer, or anyone’s offer")
     var none = prog
     none.rungs = []
     let bare = Winback.make(from: list1, sha256: sha1, program: none, approvalOver: 60, dues: 40, seed: "gym-1", now: now, calendar: cal)
@@ -848,7 +848,7 @@ winbacks: do {
     var lw = Workspace(snapshot: try reopened.snapshot(for: rec).withWinbacks(book, pool: nil, now: now, calendar: cal), clock: WallClock(dayShift: 0, calendar: cal))
     lw.replay(try reopened.records(for: rec))
     let said = lw.state.log.map(\.what)
-    check(said.count == 5 && said[1] == "Made come-back list 1: \(n1) former members. \(r1.controls) stay on today’s offer so the gain can be measured."
+    check(said.count == 5 && said[1] == "Made come-back list 1: \(n1) former members. \(r1.controls) stay on your usual offer so the gain can be measured."
           && said[2] == "Handed over come-back list 1 as Come-back list 1 (2026-12-09).csv, with the offer for each of \(n1) people."
           && said[4] == "Counted come-back list 1: 5 of \(n1) are members again. Its result is settled.", "the log says what happened: \(said)")
     var refused = false

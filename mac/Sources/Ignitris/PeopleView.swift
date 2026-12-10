@@ -40,7 +40,7 @@ struct PeopleView: View {
             let panel: CGFloat = wide ? min(400, max(368, geo.size.width * 0.335)) : 348
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 14) {
-                    PageHeader(title: "People", lede: "Everyone Ignitris has decided for or is about to, and the comparison group kept on today’s offer. Select a person to see their offer and why.",
+                    PageHeader(title: "People", lede: "Everyone Ignitris has decided for or is about to, and the comparison group kept on your usual offer. Select a person to see their offer and why.",
                                eyebrow: "Everyone in play")
                     FilterBar(ws: ws, filter: $model.peopleFilter, count: rows.count, sort: $sort)
                     PeopleList(rows: rows, selection: $model.personID, sort: $sort, site: model.vertical.site.upperFirst, scope: filter)
@@ -64,7 +64,7 @@ struct PeopleView: View {
                 }
             }
             // The same margins as every other page: 28 either side, 24 above.
-            .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 16)
+            .padding(.horizontal, PageSize.side).padding(.top, PageSize.top).padding(.bottom, 16)
             .animation(reduceMotion || AppModel.isSnapshot ? nil : .easeOut(duration: 0.18), value: selected?.id)
         }
     }
@@ -245,11 +245,11 @@ struct FilterBar: View {
                 ForEach(ws.snapshot.programs) { p in Text(p.name).tag(p.id) }
             }
         }
-        MenuChip(title: "Group", value: ["ignitris": "Decided by Ignitris", "control": "Kept on today’s offer"][filter.group] ?? "Both groups", on: filter.group != "all") {
+        MenuChip(title: "Group", value: ["ignitris": "Decided by Ignitris", "control": "Kept on your usual offer"][filter.group] ?? "Both groups", on: filter.group != "all") {
             Picker("Group", selection: $filter.group) {
                 Text("Both groups").tag("all")
                 Text("Decided by Ignitris").tag("ignitris")
-                Text("Kept on today’s offer").tag("control")
+                Text("Kept on your usual offer").tag("control")
             }
         }
         MenuChip(title: "Status", value: PeopleStatus.label(filter.status) ?? "Any status", on: filter.status != "all") {
@@ -695,7 +695,7 @@ private struct ScopeLegend: View {
             }
             HStack(spacing: 7) {
                 Circle().strokeBorder(Color.fg.opacity(0.8), lineWidth: 1.1).frame(width: 8, height: 8)
-                Text("Kept on today’s offer").textStyle(.small).foregroundStyle(Theme.muted)
+                Text("Kept on your usual offer").textStyle(.small).foregroundStyle(Theme.muted)
             }
         }
         .lineLimit(1)
@@ -931,7 +931,7 @@ private struct PersonHeader: View {
 
     @ViewBuilder private func chips(_ st: PersonStatus) -> some View {
         Chip(text: st.label, color: Theme.statusColor(st.kind))
-        Chip(text: person.isIgnitris ? "Decided by Ignitris" : "Kept on today’s offer", color: person.isIgnitris ? Theme.text : Theme.neutral)
+        Chip(text: person.isIgnitris ? "Decided by Ignitris" : "Kept on your usual offer", color: person.isIgnitris ? Theme.text : Theme.neutral)
     }
 }
 
@@ -1031,7 +1031,7 @@ struct OfferBlock: View {
             if ws.canChange(person) {
                 Button("Change Offer…") { changing = true }.controlSize(.large)
             } else if !person.isIgnitris {
-                Note(text: "People in the comparison group always get today’s offer. That’s what makes the result fair.")
+                Note(text: "People in the comparison group always get your usual offer. That’s what makes the result fair.")
             }
         }
     }

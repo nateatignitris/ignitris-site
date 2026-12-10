@@ -102,7 +102,7 @@ struct ReportView: View {
             }
             .frame(width: beside)
         }
-        .padding(.horizontal, Desk.outer).padding(.top, 24).padding(.bottom, 16)
+        .padding(.horizontal, Desk.outer).padding(.top, PageSize.top).padding(.bottom, 16)
     }
 
     /// How much the panel shows: how tall the drawing of the two groups is (nil leaves it out), whether each page
@@ -151,7 +151,7 @@ struct ReportView: View {
                 printButton(wide: false)
                 exportButton(wide: false)
             }
-            .padding(.horizontal, Desk.outer).padding(.top, 24).padding(.bottom, 16)
+            .padding(.horizontal, Desk.outer).padding(.top, PageSize.top).padding(.bottom, 16)
             Rectangle().fill(Theme.line).frame(height: 1)
             ScrollView(zoom > fit + 0.004 ? [.vertical, .horizontal] : .vertical) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -324,7 +324,7 @@ private enum Desk {
     static let columnMax: CGFloat = 430
     /// The gap between the table and the panel, and the space around both (the same as every other page).
     static let gap: CGFloat = 16
-    static let outer: CGFloat = 28
+    static let outer: CGFloat = PageSize.side
     /// The least room either side of a page.
     static let margin: CGFloat = 20
     /// How far outside a page its corner marks sit.
@@ -619,7 +619,7 @@ private struct Glance: View {
                     .padding(.top, 8)
             }
             HStack(alignment: .top, spacing: 8) {
-                caption(Format.usd(theirs, 2), "among \(Format.int(e.nc)) \(prog.people)", name: drawing == nil ? "Today’s offer" : nil)
+                caption(Format.usd(theirs, 2), "among \(Format.int(e.nc)) \(prog.people)", name: drawing == nil ? "Your usual offer" : nil)
                 caption(Format.usd(mine, 2), "among \(Format.int(e.nt)) \(prog.people)", name: drawing == nil ? "Ignitris" : nil)
             }
             .padding(.top, drawing == nil ? 10 : 4)
@@ -871,14 +871,14 @@ private struct GroupPair: View {
                 }
             }
             HStack(spacing: 0) {
-                SlabPlate(title: "Today’s offer").frame(maxWidth: .infinity)
+                SlabPlate(title: "Your usual offer").frame(maxWidth: .infinity)
                 SlabPlate(title: "Ignitris", strong: true).frame(maxWidth: .infinity)
             }
             .frame(height: plate)
         }
         .frame(minHeight: height, idealHeight: height, maxHeight: height + grow)
         .accessibilityElement()
-        .accessibilityLabel("Given for every success: \(Format.usd(today, 2)) by the group kept on today’s offer, \(Format.usd(ignitris, 2)) by the group Ignitris decided for\(gap.map { ", \($0)" } ?? "")")
+        .accessibilityLabel("Given for every success: \(Format.usd(today, 2)) by the group kept on your usual offer, \(Format.usd(ignitris, 2)) by the group Ignitris decided for\(gap.map { ", \($0)" } ?? "")")
     }
 }
 
@@ -1037,8 +1037,8 @@ private extension String {
     /// The words of older entries, in the words the app uses now.
     var inTodaysWords: String {
         var s = self
-        for (old, new) in [("your current rule", "today’s offer"), ("the current rule", "today’s offer"), ("the current offer", "today’s offer"),
-                           ("your current offer", "today’s offer"), ("control group", "comparison group"), ("Result clear", "Result proven"),
+        for (old, new) in [("your current rule", "your usual offer"), ("the current rule", "your usual offer"), ("the current offer", "your usual offer"),
+                           ("your current offer", "your usual offer"), ("control group", "comparison group"), ("Result clear", "Result proven"),
                            ("the 95% range", "the likely range"), ("95% range", "likely range"), ("not clear yet", "not proven yet")] {
             s = s.replacingOccurrences(of: old, with: new)
         }
@@ -1171,7 +1171,7 @@ private struct ReportPageOne: View {
                 Text("Estimated gain from \(intro.name.lowercased())").font(.ig(17, .medium)).padding(.top, 12)
                 HStack(alignment: .firstTextBaseline, spacing: 9) {
                     PaperNumeral(value: Format.usdSigned(e.total), size: 50)
-                    Text("over today’s offer").font(.ig(17, .medium))
+                    Text("over your usual offer").font(.ig(17, .medium))
                 }
                 .padding(.top, -3)
                 Text(summary(intro, e, proven).keepAmountsTogether).font(.ig(9.6)).lineSpacing(3.2)
@@ -1256,7 +1256,7 @@ private struct ReportPageOne: View {
         case .waiting:
             guard let w = l.waiting else { return [] }
             return [PaperMetric(label: "Asked back", value: Format.int(Double(l.asked + l.back)), detail: ["\(p.people) Ignitris", "chose an offer for"]),
-                    PaperMetric(label: "Kept for comparison", value: Format.int(Double(l.kept)), detail: ["\(p.people) on", "today’s offer"]),
+                    PaperMetric(label: "Kept for comparison", value: Format.int(Double(l.kept)), detail: ["\(p.people) on", "your usual offer"]),
                     PaperMetric(label: "Handed over", value: WinbackWords.day(w.sent), detail: ["to the front desk"]),
                     PaperMetric(label: "Can be counted", value: WinbackWords.day(w.settles), detail: ["from a member list", "exported that day or later"])]
         case .early:
@@ -1264,7 +1264,7 @@ private struct ReportPageOne: View {
             let need = ws.peopleNeeded(p)
             return [PaperMetric(label: "Back, offer from Ignitris", value: "\(Format.int(e.ignitris.successes)) of \(Format.int(e.nt))",
                                 detail: ["\(WinbackWords.rate(Int(e.ignitris.successes), of: Int(e.nt))) are members again"]),
-                    PaperMetric(label: "Back, on today’s offer", value: "\(Format.int(e.control.successes)) of \(Format.int(e.nc))",
+                    PaperMetric(label: "Back, on your usual offer", value: "\(Format.int(e.control.successes)) of \(Format.int(e.nc))",
                                 detail: ["\(WinbackWords.rate(Int(e.control.successes), of: Int(e.nc))) are members again"]),
                     PaperMetric(label: "People needed", value: need.map { "About \(Format.int(Double($0)))" } ?? "More",
                                 detail: ["on the lists, at this rate", "\(Format.int(e.nt + e.nc)) counted so far"]),
@@ -1281,9 +1281,9 @@ private struct ReportPageOne: View {
         if let l = p.lists {
             let end = proven.map { " That range has been above zero since \(Format.day($0)), so the result is proven." }
                 ?? " That range still includes zero, so the result is not proven and nothing is owed."
-            return "\(since)Ignitris has chosen an offer for \(Format.int(e.nt)) \(p.people) on \(Format.plural(l.settled, "come-back list", "come-back lists")) and kept a random \(Format.int(e.nc)) on today’s offer as a comparison group. A newer member list showed who was a member again 30 days after each list went to the front desk. \(worth)\(end)"
+            return "\(since)Ignitris has chosen an offer for \(Format.int(e.nt)) \(p.people) on \(Format.plural(l.settled, "come-back list", "come-back lists")) and kept a random \(Format.int(e.nc)) on your usual offer as a comparison group. A newer member list showed who was a member again 30 days after each list went to the front desk. \(worth)\(end)"
         }
-        return "\(since)Ignitris has chosen the offer for \(Format.int(e.nt)) \(p.people) and kept a random \(Format.int(e.nc)) on today’s offer as a comparison group. \(worth)\(proven.map { " That range has been above zero since \(Format.day($0)), so the result is proven." } ?? "")"
+        return "\(since)Ignitris has chosen the offer for \(Format.int(e.nt)) \(p.people) and kept a random \(Format.int(e.nc)) on your usual offer as a comparison group. \(worth)\(proven.map { " That range has been above zero since \(Format.day($0)), so the result is proven." } ?? "")"
     }
 
     /// The same four numbers as the tiles on Today, ruled off like a line of a specification.
@@ -1294,9 +1294,9 @@ private struct ReportPageOne: View {
             PaperMetric(label: "Gain per \(p.person)", value: Format.usdSigned(e.diff, 2),
                         detail: ["Likely between", "\(Format.usdSigned(e.lo, 2)) and \(Format.usdSigned(e.hi, 2))"]),
             PaperMetric(label: "Given per \(p.successNoun)", value: Format.usd(mine, 2),
-                        detail: ["Today’s offer \(Format.usd(theirs, 2))"] + (Glance.gap(mine, theirs).map { [$0] } ?? [])),
+                        detail: ["Your usual offer \(Format.usd(theirs, 2))"] + (Glance.gap(mine, theirs).map { [$0] } ?? [])),
             PaperMetric(label: p.success, value: Format.pct(e.ignitris.rate),
-                        detail: ["Today’s offer \(Format.pct(e.control.rate))", gap.withinNoise ? "Too close to call" : Format.pts(gap.diff)]),
+                        detail: ["Your usual offer \(Format.pct(e.control.rate))", gap.withinNoise ? "Too close to call" : Format.pts(gap.diff)]),
             PaperMetric(label: "Ignitris fee to date", value: Format.usd(ws.fee(p)),
                         detail: ws.proven(p) ? ["\(Format.pct(ws.meta.feeShare, 0)) of the low end", "of the likely gain"]
                                              : ["Nothing is owed until", "the gain is proven"]),
@@ -1521,14 +1521,14 @@ private struct PaperGroups: View {
                 eyes(on: b)
                 corner(of: a)
                 corner(of: b)
-                block(name: "Today’s offer", count: e.nc, amount: theirs, extra: nil, strong: false)
+                block(name: "Your usual offer", count: e.nc, amount: theirs, extra: nil, strong: false)
                     .offset(x: textX - 9, y: 2)
                 block(name: "Ignitris", count: e.nt, amount: mine, extra: Glance.gap(mine, theirs), strong: true)
                     .offset(x: textX - 9, y: height / 2 + 2)
             }
             .frame(height: height, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            Text("With Ignitris \(Format.pct(e.ignitris.rate)) of \(prog.people) \(prog.successVerb), against \(Format.pct(e.control.rate)) on today’s offer\(gap.withinNoise ? ": too close to call" : " (\(Format.pts(gap.diff)))").")
+            Text("With Ignitris \(Format.pct(e.ignitris.rate)) of \(prog.people) \(prog.successVerb), against \(Format.pct(e.control.rate)) on your usual offer\(gap.withinNoise ? ": too close to call" : " (\(Format.pts(gap.diff)))").")
                 .font(.ig(8.6)).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -1600,7 +1600,7 @@ private struct ReportPageTwo: View {
             Text("How it is measured").paperCaption(Ink.text, size: 7.6)
             Text(listed ? "A fair comparison, list by list" : "A fair comparison, every day").font(.ig(17, .medium)).padding(.top, 12)
             para(listed
-                 ? "Everyone on a come-back list is put at random in one of two groups. Ignitris chooses an offer for one group; the other stays on today’s offer. Thirty days after a list goes to the front desk, a newer member list shows who is a member again. The difference between the two groups estimates what Ignitris added."
+                 ? "Everyone on a come-back list is put at random in one of two groups. Ignitris chooses an offer for one group; the other stays on your usual offer. Thirty days after a list goes to the front desk, a newer member list shows who is a member again. The difference between the two groups estimates what Ignitris added."
                  : "Each \(intro?.person ?? "person") is assigned at random to Ignitris or to the existing offer rule. We compare the average net value per person after the outcome window closes. The difference estimates what Ignitris added.")
                 .padding(.top, 6)
             if let intro, let e {
@@ -1769,7 +1769,7 @@ private struct PaperSplit: View {
             HStack(alignment: .bottom) {
                 side("Ignitris decides the offer", e.nt, share, leading: true)
                 Spacer(minLength: 12)
-                side("Comparison group, on today’s offer", e.nc, 1 - share, leading: false)
+                side("Comparison group, on your usual offer", e.nc, 1 - share, leading: false)
             }
             GeometryReader { geo in
                 let cut = (geo.size.width * CGFloat(share)).rounded()

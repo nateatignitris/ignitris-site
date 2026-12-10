@@ -88,7 +88,7 @@ struct ApprovalsView: View {
             ledger(lines, filter: filter, desk: desk)
                 .frame(minHeight: least, idealHeight: least, maxHeight: scrolls ? least : .infinity)
         }
-        .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 16)
+        .padding(.horizontal, PageSize.side).padding(.top, PageSize.top).padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: scrolls ? nil : .infinity, alignment: .topLeading)
     }
 

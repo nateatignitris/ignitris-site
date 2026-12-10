@@ -296,7 +296,7 @@ public struct GymSetup: Codable, Sendable, Equatable {
         let on = programs.filter(\.on).map { Self.info($0.id).name.lowercased() }
         return "Set up Ignitris for \(business.trimmed): \(Format.plural(locations.count, "location", "locations")), about "
             + "\(Format.int(Double(members ?? 0))) members. Programs on: \(Self.list(on)). Offers over "
-            + "\(Format.usd(approvalOver ?? 0)) need \(approver.trimmed)’s yes. \(control)% of people stay on today’s offers "
+            + "\(Format.usd(approvalOver ?? 0)) need \(approver.trimmed)’s yes. \(control)% of people stay on your usual offers "
             + "so the gain can be proven."
     }
 

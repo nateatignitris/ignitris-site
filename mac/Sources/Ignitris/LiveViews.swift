@@ -120,7 +120,7 @@ private struct LaunchStep: Identifiable {
         let control = Int(((ws.snapshot.programs.first?.controlShare ?? 0.2) * 100).rounded())
         var out = [
             LaunchStep(id: 1, state: .done, glyph: "building.2.fill", title: "Your gym is set up",
-                       detail: "\(Format.plural(m.clubs.count, model.vertical.site, model.vertical.sites)). Offers over \(Format.usd(m.approvalOver)) need \(m.approver ?? m.director)’s yes. \(control)% of people stay on today’s offer, so every gain is proven.",
+                       detail: "\(Format.plural(m.clubs.count, model.vertical.site, model.vertical.sites)). Offers over \(Format.usd(m.approvalOver)) need \(m.approver ?? m.director)’s yes. \(control)% of people stay on your usual offer, so every gain is proven.",
                        action: .init(title: "See Setup") { model.liveScreen = .setup }),
         ]
         if let r = model.members {
@@ -149,13 +149,13 @@ private struct LaunchStep: Identifiable {
                                   action: open))
         } else if model.members == nil {
             out.append(LaunchStep(id: 3, state: .later, glyph: "gift.fill", title: "Ask former members back",
-                                  detail: "Once your member list is in, Ignitris picks the people who left between 30 days and a year ago and chooses an offer for each one, within your limits. It keeps \(control)% on today’s offer so every gain is proven."))
+                                  detail: "Once your member list is in, Ignitris picks the people who left between 30 days and a year ago and chooses an offer for each one, within your limits. It keeps \(control)% on your usual offer so every gain is proven."))
         } else {
             let can = model.winbackPool?.candidates.count ?? 0
             out.append(LaunchStep(id: 3, state: .next, glyph: "gift.fill", title: "Ask former members back",
                                   detail: (can > 0 ? "\(Format.plural(can, "former member", "former members")) in your list can be asked back."
                                                    : "Your list has no former members who can be asked back yet.")
-                                    + " Ignitris chooses an offer for each one, within your limits, and keeps \(control)% on today’s offer so every gain is proven. You hand the list to your front desk.",
+                                    + " Ignitris chooses an offer for each one, within your limits, and keeps \(control)% on your usual offer so every gain is proven. You hand the list to your front desk.",
                                   action: open))
         }
         // The connection is the Ignitris team's to switch on.
@@ -375,7 +375,7 @@ private struct LiveRuleTiles: View {
              m.joiningFee > 0 ? "\(Format.price(m.joiningFee)) joining fee, then \(Format.plural(months, "month", "months")) at \(Format.price(m.dues))."
                               : "\(Format.plural(months, "month", "months")) at \(Format.price(m.dues))."),
             ("Needs a yes", "Over \(Format.usd(m.approvalOver))", "\(m.approver ?? m.director) decides before a bigger offer goes out."),
-            ("Kept on today’s offer", "\(control)%", "Of people, chosen at random, so every gain is proven."),
+            ("Kept on your usual offer", "\(control)%", "Of people, chosen at random, so every gain is proven."),
             ("Ignitris’s fee", Format.pct(m.feeShare, 0), "Of the extra money it proves. Nothing is owed until a gain is proven."),
         ]
         let tiles = all.map { t in
@@ -1401,7 +1401,7 @@ private struct LiveMemberList: View {
                     .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                 }
             }
-            .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 16)
+            .padding(.horizontal, PageSize.side).padding(.top, PageSize.top).padding(.bottom, 16)
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         }
         .onChange(of: model.membersStoredAt) {
@@ -2124,7 +2124,7 @@ struct LiveSetupView: View {
                 let about = VStack(alignment: .leading, spacing: 0) {
                     Text(p.name).textStyle(.title).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                     Text(p.who).textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
-                    Text("Today’s offer").eyebrow(Theme.muted).padding(.top, 14)
+                    Text("Your usual offer").eyebrow(Theme.muted).padding(.top, 14)
                     Text(plan.today.upperFirst).textStyle(.bodyStrong).foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true).padding(.top, 3)
                     Text("Monthly limit").eyebrow(Theme.muted).padding(.top, 12)
@@ -2183,11 +2183,11 @@ private struct LiveOfferPlan {
             let all = setup.offers(p.id)
             let allowed = Set(setup.allowedOffers(ps).map(\.id))
             let todayID = setup.todayOffer(ps).id
-            steps = all.map { .init(label: $0.label, cost: $0.cost, note: $0.id == todayID ? "Today’s offer" : allowed.contains($0.id) ? nil : "Switched off") }
+            steps = all.map { .init(label: $0.label, cost: $0.cost, note: $0.id == todayID ? "Your usual offer" : allowed.contains($0.id) ? nil : "Switched off") }
             off = Set(all.indices.filter { !allowed.contains(all[$0].id) })
             today = setup.todayOffer(ps).label.lowercased()
         } else {
-            steps = p.rungs.enumerated().map { i, r in .init(label: r.label, cost: r.cost, note: i == p.current ? "Today’s offer" : nil) }
+            steps = p.rungs.enumerated().map { i, r in .init(label: r.label, cost: r.cost, note: i == p.current ? "Your usual offer" : nil) }
             off = []
             today = p.rungs[safe: p.current]?.label.lowercased() ?? "no offer"
         }

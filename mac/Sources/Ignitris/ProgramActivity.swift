@@ -1,12 +1,15 @@
 import SwiftUI
 import IgnitrisCore
 
-// Two more views of a program: how busy each day has been, and how its offers were shared out.
+// How busy a program has been: the people who came through each day as one plain line, and beside it the average
+// for each day of the week.
 
-/// Every day since launch as a square, brighter for more decisions: the contribution grid of a program.
-struct ActivityCard: View {
+struct ActivityBlock: View {
+    @Environment(\.textScale) private var scale
     let ws: Workspace
     let prog: Program
+    let e: Estimate?
+    let grid: PageGrid
 
     private var days: [(date: Date, value: Double)] {
         let cal = ws.clock.calendar
@@ -23,79 +26,76 @@ struct ActivityCard: View {
     }
 
     var body: some View {
-        let all = days
-        let total = all.reduce(0) { $0 + $1.value }
+        let every = days
+        let total = every.reduce(0) { $0 + $1.value }
+        // The newest days are not finished: today is not over, and people who came in the last day or two may not
+        // have had their offer chosen yet. Drawn with the full days they would look like a collapse, and they would
+        // pull their weekdays' averages down. The line and the averages are the full days; the total counts everyone.
+        let all = Self.fullDays(every, today: ws.asOf, ws.clock.calendar)
         let busiest = all.max { $0.value < $1.value }
-        Tile {
-            HStack(alignment: .firstTextBaseline) {
-                Caption("Decisions each day")
-                Spacer()
-                ActivityHeatmap.key()
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(Format.int(total)).ov(30, .regular, tracking: -0.9, mono: false).foregroundStyle(Ov.text)
-                Text("\(prog.person) decisions in \(all.count) days").ov(13.5).foregroundStyle(Ov.text2)
-            }
-            .padding(.top, 10)
-            HStack(alignment: .top, spacing: 30) {
-                let cal = ws.clock.calendar
-                let lead = all.first.map { (cal.component(.weekday, from: $0.date) - cal.firstWeekday + 7) % 7 } ?? 0
-                let cols = (lead + all.count + 6) / 7
-                ActivityHeatmap(days: all, calendar: cal, unit: { "\(Format.int($0)) decided" })
-                    .frame(width: 28 + CGFloat(cols) * 26, height: 7 * 23 + 22)
-                WeekdayBars(days: all, calendar: cal)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 7 * 23 + 22)
-            }
-            .padding(.top, 12)
-            if let busiest, busiest.value > 0 {
-                Text("Busiest: \(Format.weekdayDay(busiest.date)), \(Format.int(busiest.value)) decided.")
-                    .ov(12.5).foregroundStyle(Ov.text3).padding(.top, 6)
-            }
-        }
-    }
-}
-
-/// The offers as rings, one per offer, each filled to the share of people Ignitris gave it to.
-struct OfferMixCard: View {
-    let prog: Program
-
-    var body: some View {
-        let counts = (prog.rungStats?.ignitris ?? []).map { $0.first ?? 0 }
-        let total = max(1, counts.reduce(0, +))
-        let order = counts.indices.sorted { counts[$0] > counts[$1] }
-        let rings = order.prefix(4).enumerated().map { k, i in
-            RadialRings.Ring(id: "\(i)", label: prog.rungs[safe: i]?.label ?? "Offer \(i + 1)", value: counts[i] / total,
-                             text: (counts[i] / total).formatted(.percent.precision(.fractionLength(0))), color: ChartInk.rung(i))
-        }
-        Tile {
-            Caption("How the offers were shared")
-            Text("Of the \(Format.int(total)) \(prog.person)s Ignitris decided for.")
-                .textStyle(.label).foregroundStyle(Theme.muted).padding(.top, 6)
-            HStack(alignment: .center, spacing: 20) {
-                RadialRings(rings: Array(rings), lineWidth: 11)
-                    .frame(width: 150, height: 150)
-                VStack(alignment: .leading, spacing: 11) {
-                    ForEach(Array(rings)) { r in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            SeriesRing(color: r.color)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(r.text).ov(16, .regular, mono: true).foregroundStyle(Ov.text)
-                                Text(r.label).ov(12).foregroundStyle(Ov.text3).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
+        Split(grid: grid) {
+            VStack(alignment: .leading, spacing: 0) {
+                Caption("\(prog.people.upperFirst) each day")
+                Text(counts(total, every, full: all).keepAmountsTogether)
+                    .ov(13).foregroundStyle(Ov.text3).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+                if all.count > 1 {
+                    PlainLineChart(values: all.map(\.value), dates: all.map(\.date),
+                                   scaleLabel: { Format.int($0) },
+                                   readout: { k in [(label: prog.people.upperFirst, value: Format.int(all[k].value), color: Ov.accent)] },
+                                   leftCaption: all.first.map { Format.day($0.date) } ?? "",
+                                   rightCaption: (all.last.map { Format.day($0.date) } ?? "") + (all.count < every.count ? " · newer days are still coming in" : ""),
+                                   spoken: "\(prog.people.upperFirst) each day, \(Format.int(total)) in all")
+                        .frame(height: 168 * min(scale, 1.2))
+                        .padding(.top, 16)
                 }
-                Spacer(minLength: 0)
             }
-            .padding(.top, 14)
-            .frame(maxHeight: .infinity)
+        } right: {
+            VStack(alignment: .leading, spacing: 0) {
+                Caption("Average by day of the week")
+                WeekdayList(days: all, calendar: ws.clock.calendar).padding(.top, 10)
+                if let busiest, busiest.value > 0 {
+                    Text("Busiest day: \(Format.weekdayDay(busiest.date)), with \(Format.int(busiest.value)).")
+                        .ov(13).foregroundStyle(Ov.text3).padding(.top, 10)
+                }
+            }
         }
+    }
+
+    /// The days that are finished: not today, and not up to two days before it that have so far reached less than
+    /// half of what a day usually brings.
+    static func fullDays(_ days: [(date: Date, value: Double)], today: Date, _ cal: Calendar) -> [(date: Date, value: Double)] {
+        var out = days
+        if out.count > 2, let last = out.last, cal.isDate(last.date, inSameDayAs: today) { out.removeLast() }
+        for _ in 0..<2 {
+            guard out.count > 15, let last = out.last else { break }
+            let usual = out.dropLast().suffix(14).map(\.value).sorted()[7]
+            if last.value < usual / 2 { out.removeLast() } else { break }
+        }
+        return out
+    }
+
+    /// How many came through, and how that number splits into the people counted in the sums higher up and the
+    /// newer ones, so the two totals on the page can be seen to agree.
+    private func counts(_ total: Double, _ all: [(date: Date, value: Double)], full: [(date: Date, value: Double)]) -> String {
+        let since = all.first.map { " since \(Format.day($0.date))" } ?? ""
+        let aDay = full.isEmpty ? 0 : full.reduce(0) { $0 + $1.value } / Double(full.count)
+        var s = "\(Format.int(total)) \(prog.people)\(since), about \(Format.int(aDay)) a day."
+        if let e {
+            let counted = e.nt + e.nc
+            let newer = total - counted
+            if newer >= 1 {
+                s += " \(Format.int(counted)) are counted in the sums above. The \(Format.int(newer)) newest are still inside their \(prog.mature ?? 14) days."
+            }
+        }
+        return s
     }
 }
 
-/// The average day of the week, as bars level with the grid's rows.
-private struct WeekdayBars: View {
+/// The average for each day of the week: its name, a thin bar and the number.
+private struct WeekdayList: View {
+    @Environment(\.textScale) private var scale
     let days: [(date: Date, value: Double)]
     let calendar: Calendar
 
@@ -107,22 +107,20 @@ private struct WeekdayBars: View {
         }
         let top = max(1, avg.max() ?? 1)
         let best = avg.indices.max { avg[$0] < avg[$1] }
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Average by weekday").ov(11, mono: false).foregroundStyle(ChartInk.axis).frame(height: 18, alignment: .top)
+        VStack(spacing: 0) {
             ForEach(0..<7, id: \.self) { i in
-                HStack(spacing: 10) {
-                    Text(calendar.shortWeekdaySymbols[order[i] - 1]).ov(10.5, mono: true).foregroundStyle(ChartInk.axis).frame(width: 28, alignment: .leading)
-                    GeometryReader { g in
-                        Capsule().fill(i == best ? ChartInk.color(0) : ChartInk.color(0).opacity(0.38))
-                            .frame(width: max(3, g.size.width * avg[i] / top), height: 7)
-                            .frame(maxHeight: .infinity)
-                    }
-                    Text(Format.int(avg[i])).ov(11, mono: true).foregroundStyle(i == best ? Ov.text : Ov.text3).frame(width: 34, alignment: .trailing)
+                HStack(spacing: 12) {
+                    Text(calendar.weekdaySymbols[order[i] - 1]).ov(13).foregroundStyle(Ov.text2)
+                        .lineLimit(1).frame(width: 84 * min(scale, 1.2), alignment: .leading)
+                    PlainShareBar(share: avg[i] / top)
+                    Text(Format.int(avg[i])).ov(13).monospacedDigit().foregroundStyle(Ov.text)
+                        .lineLimit(1).frame(width: 40 * min(scale, 1.2), alignment: .trailing)
                 }
-                .frame(height: 26)
+                .frame(height: 31 * min(scale, 1.2))
+                .overlay(alignment: .top) { if i > 0 { PlainRule() } }
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Busiest weekday: " + (best.map { calendar.weekdaySymbols[order[$0] - 1] } ?? ""))
+        .accessibilityLabel("Busiest day of the week: " + (best.map { calendar.weekdaySymbols[order[$0] - 1] } ?? ""))
     }
 }

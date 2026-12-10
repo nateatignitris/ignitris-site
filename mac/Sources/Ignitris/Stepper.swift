@@ -164,7 +164,7 @@ extension EnvironmentValues {
 
 // MARK: Buttons
 
-/// Continue: the one dark pill, with a chevron.
+/// Continue: the one pill in the logo's blue, with a chevron. The same blue as every other main button.
 struct StepGoStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Look(configuration: configuration) }
 
@@ -175,10 +175,10 @@ struct StepGoStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.ig(14 * scale, .medium))
-                .foregroundStyle(StepLook.doneInk)
+                .foregroundStyle(Color.white)
                 .padding(.horizontal, 18)
                 .frame(minHeight: (40 * min(scale, 1.25)).rounded())
-                .background(StepLook.done, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Ov.blue, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .opacity(enabled ? (configuration.isPressed ? 0.86 : 1) : 0.35)
                 .scaleEffect(configuration.isPressed ? 0.96 : 1)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)

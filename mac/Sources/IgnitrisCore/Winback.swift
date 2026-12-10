@@ -842,7 +842,7 @@ public extension Snapshot {
                 }
                 var timeline = [TimelineEntry(t: e.left, source: "Member list", text: "Left" + (e.club.isEmpty ? "." : " \(e.club)."))]
                 timeline.append(TimelineEntry(t: r.madeAt, source: "Ignitris", text: e.control
-                    ? "Put on come-back list \(r.round), in the group kept on today’s offer so the gain can be measured."
+                    ? "Put on come-back list \(r.round), in the group kept on your usual offer so the gain can be measured."
                     : e.trying ? "Put on come-back list \(r.round). Trying \(r.offers[safe: e.given]?.label.lowerFirst ?? "an offer") to learn how well it works here."
                                : "Put on come-back list \(r.round). Chose \(r.offers[safe: e.given]?.label.lowerFirst ?? "no offer")."))
                 if let s = sent {

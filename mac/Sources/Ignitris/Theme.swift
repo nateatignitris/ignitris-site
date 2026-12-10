@@ -15,29 +15,30 @@ import IgnitrisCore
 
 enum Theme {
     // The ground and surfaces, darkest to lightest (in the dark look; the light look mirrors them).
-    static let pageHex: UInt32 = 0x09090B
-    static let page = Color(dark: 0x09090B, light: 0xFAFAFA)
-    static let well = Color(dark: 0x0C0C0E, light: 0xF4F4F5)
-    static let card = Color(dark: 0x111113, light: 0xFFFFFF)
+    static let pageHex: UInt32 = 0x101114
+    static let page = Color(dark: 0x101114, light: 0xFFFFFF)
+    static let well = Color(dark: 0x16181C, light: 0xF6F7F9)
+    /// A card is the page itself with a hairline round it: nothing is raised.
+    static let card = Color(dark: 0x101114, light: 0xFFFFFF)
     /// A card as a pane of glass: what is under it shows through a little.
-    static let pane = Color(dark: 0x111113, light: 0xFFFFFF, opacity: 0.96)
-    static let cardTop = Color(dark: 0x141416, light: 0xFFFFFF)
-    static let raised = Color(dark: 0x18181B, light: 0xFFFFFF)
-    static let lift = Color(dark: 0x202024, light: 0xF4F4F5)
+    static let pane = Color(dark: 0x101114, light: 0xFFFFFF, opacity: 0.96)
+    static let cardTop = Color(dark: 0x121316, light: 0xFFFFFF)
+    static let raised = Color(dark: 0x1A1C21, light: 0xFFFFFF)
+    static let lift = Color(dark: 0x22252B, light: 0xF4F5F7)
     /// The tint laid over frosted glass so it stays calm.
-    static let glass = Color(dark: 0x0C0C0E, light: 0xFAFAFA, opacity: 0.62)
+    static let glass = Color(dark: 0x101114, light: 0xFFFFFF, opacity: 0.62)
 
     // Lines
     static let line = Color.fg.opacity(0.08)
     static let lineStrong = Color.fg.opacity(0.15)
     /// A card's edge.
-    static let edge = Color(dark: 0x222226, light: 0xE4E4E7)
+    static let edge = Color(dark: 0x23262C, light: 0xE8EBEF)
 
     // Text
-    static let text = Color(dark: 0xFAFAFA, light: 0x09090B)
-    static let muted = Color(dark: 0xA1A1AA, light: 0x71717A)
+    static let text = Color(dark: 0xF2F3F5, light: 0x1A1F2C)
+    static let muted = Color(dark: 0x9AA1AD, light: 0x677084)
     /// For marks that only decorate. Anything a person needs to read uses `muted` or brighter.
-    static let faint = Color(dark: 0x8A8A93, light: 0x8A8A93)
+    static let faint = Color(dark: 0x8B929E, light: 0x6F7889)
     /// Ink on the primary button (white in the dark look, zinc in the light one).
     static let ink = Color(dark: 0x18181B, light: 0xFFFFFF)
 
@@ -113,36 +114,38 @@ enum TextStyle {
     var size: CGFloat {
         switch self {
         case .display: 40
-        case .pageTitle: 32
+        case .pageTitle: 26
         case .title: 17
         case .heading: 14.5
         case .body, .bodyStrong: 14
         case .label: 12.5
         case .small: 11.5
-        case .metric: 28
-        case .bigMetric: 44
-        case .hero: 63
-        case .tile: 36
+        case .metric: 26
+        case .bigMetric: 34
+        case .hero: 44
+        case .tile: 28
         case .eyebrow: 12.5
         case .data: 12
         }
     }
     var weight: Font.Weight {
         switch self {
-        case .pageTitle, .title, .heading, .bodyStrong: .medium
+        case .pageTitle: .semibold
+        case .title, .heading, .bodyStrong: .medium
         default: .regular
         }
     }
     var mono: Bool { self == .data }
     var tracking: CGFloat {
         switch self {
-        case .display: -1.2
-        case .pageTitle: -0.9
+        case .display: -0.6
+        case .pageTitle: -0.2
         case .title: -0.2
-        case .metric: -0.9
-        case .bigMetric: -1.8
-        case .hero: -3.2
-        case .tile: -1.3
+        // Numbers are set plainly: regular weight and close to normal spacing, however large.
+        case .metric: -0.3
+        case .bigMetric: -0.5
+        case .hero: -0.8
+        case .tile: -0.3
         default: -0.1
         }
     }
@@ -168,7 +171,7 @@ extension View {
     }
 
     /// A card: one charcoal pane on the ground, with a hairline edge that catches the light from above.
-    func panel(radius: CGFloat = 15, fill: Color? = nil) -> some View {
+    func panel(radius: CGFloat = 12, fill: Color? = nil) -> some View {
         background {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(fill.map { AnyShapeStyle($0) } ?? AnyShapeStyle(Theme.card))
@@ -311,18 +314,16 @@ struct PageHeader<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
     @Environment(\.textScale) private var scale
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let eyebrow {
-                Text(eyebrow).eyebrow(Theme.muted)
-                    .padding(.bottom, 2)
-            }
+        // The plain header: the page's name, and one line under it. No small caption above: the menu already says
+        // where you are.
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 24) {
                 Text(title).textStyle(.pageTitle).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
-                // Centred on the title's capitals (their middle is about 11.5 points above the baseline at this
+                // Centred on the title's capitals (their middle is about 9.5 points above the baseline at this
                 // size), and counted as no height at all, so a button here never pushes the lede down: every
                 // page's header is the same height, with or without one.
-                let rise = 11.5 * scale
+                let rise = 9.5 * scale
                 trailing
                     .fixedSize()
                     .frame(height: 0)
@@ -474,11 +475,10 @@ extension View {
     /// A table set in a graphite card, inset from the page edges.
     func consoleTable() -> some View {
         self.scrollContentBackground(.hidden)
-            .background(Color(hex: 0x1C1D21))
-            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color(hex: 0x505258), Color(hex: 0x33353A)], startPoint: .top, endPoint: .bottom)))
-            .padding(.horizontal, 32).padding(.bottom, 24)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.edge))
+            .padding(.horizontal, PageSize.side).padding(.bottom, 24)
     }
 }
 
@@ -490,6 +490,10 @@ extension View {
 /// page to the next. (At 1240 it stood 74 points further in on an ordinary window, and 290 full screen.)
 enum PageSize {
     static let widest: CGFloat = 1828
+    /// The air at each side of every page. Search in the top area starts on the same edge.
+    static let side: CGFloat = 48
+    /// From the top area down to a page's title.
+    static let top: CGFloat = 12
 }
 
 struct Page<Content: View>: View {
@@ -500,7 +504,7 @@ struct Page<Content: View>: View {
             ScrollView {
                 // 16 between the parts of a page, the same as between the cards inside them.
                 VStack(alignment: .leading, spacing: 16) { content }
-                    .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 44)
+                    .padding(.horizontal, PageSize.side).padding(.top, PageSize.top).padding(.bottom, 44)
                     .frame(maxWidth: maxWidth, alignment: .leading)
                     .frame(maxWidth: .infinity)
                     .background(GeometryReader { g in
@@ -576,11 +580,10 @@ private struct ConsoleButton: View {
             .background {
                 switch kind {
                 case .primary:
-                    // The same fill and ink as Continue in a stepper card: one main button across the app, white in
-                    // the dark look and near-black in the light one. (This one used to be a pale blue-white.)
-                    shape.fill(StepLook.done).opacity(pressed ? 0.8 : hover ? 0.9 : 1)
+                    // The one button that matters is the logo's blue, with white words, on every page.
+                    shape.fill(pressed || hover ? Ov.blueHover : Ov.blue)
                 case .secondary:
-                    shape.fill(Color(hex: pressed ? 0x2A2C31 : hover ? 0x222429 : 0x1C1D21))
+                    shape.fill(pressed || hover ? Ov.controlHover : Ov.control)
                 case .quiet:
                     EmptyView()
                 }
@@ -590,7 +593,7 @@ private struct ConsoleButton: View {
                 case .primary:
                     EmptyView()
                 case .secondary:
-                    shape.strokeBorder(Color(hex: hover ? 0x474A51 : 0x37393E), lineWidth: 1)
+                    shape.strokeBorder(hover ? Ov.controlEdgeHover : Ov.controlEdge, lineWidth: 1)
                 case .quiet:
                     EmptyView()
                 }
@@ -607,8 +610,8 @@ private struct ConsoleButton: View {
 
     private var foreground: Color {
         switch kind {
-        case .primary: StepLook.doneInk
-        case .secondary: Color(hex: 0xD7D9DD)
+        case .primary: .white
+        case .secondary: Ov.text
         case .quiet: hover ? Color.fg : Theme.text
         }
     }

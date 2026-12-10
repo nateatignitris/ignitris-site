@@ -115,20 +115,18 @@ struct SpotPill: View {
 
     var body: some View {
         Button { withAnimation(SpotlightOverlay.open) { model.searching = true } } label: {
+            // A plain grey box, wide enough to be found at once, starting on the page's left edge.
             HStack(spacing: 9) {
-                Glyph("magnifyingglass", size: 12.5).foregroundStyle(Ov.text3)
-                Text("Search").ov(13.5).foregroundStyle(hover ? Ov.text2 : Ov.text3)
+                Glyph("magnifyingglass", size: 13).foregroundStyle(Ov.text3)
+                Text("Search").ov(14).foregroundStyle(hover ? Ov.text2 : Ov.text3)
                 Spacer(minLength: 18)
-                Text("⌘K").ov(11.5, mono: true).foregroundStyle(Ov.text3)
-                    .padding(.horizontal, 6).frame(height: 20)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.fg.opacity(0.06)))
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.fg.opacity(0.08)))
+                Text("⌘K").ov(12).foregroundStyle(Ov.faint)
             }
-            .padding(.leading, 13).padding(.trailing, 7)
-            .frame(width: 236, height: 34)
-            .background(Capsule().fill(Color.fg.opacity(hover ? 0.075 : 0.045)))
-            .overlay(Capsule().strokeBorder(Color.fg.opacity(hover ? 0.13 : 0.08)))
-            .contentShape(Capsule())
+            .padding(.leading, 11).padding(.trailing, 12)
+            .frame(minWidth: 200, idealWidth: 400, maxWidth: 400)
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Ov.field.opacity(0.7) : Ov.field))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }

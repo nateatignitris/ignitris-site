@@ -2,10 +2,10 @@ import SwiftUI
 import Charts
 import IgnitrisCore
 
-// Programs. The programs are pill tabs beside the title; the chosen one is laid out below as an instrument panel
-// that reads from top to bottom: where it stands and what it earned (on one screen), what went out and what was
-// accepted, the limits it works within and what they are projected to do, why the result can be trusted, and
-// everything that was decided about it. A measure is shown once; the room is spent on facts, drawn small.
+// Programs, in the plain look. One program at a time: the programs are tabs under the title, and the chosen one
+// reads from top to bottom as a sum that can be followed. What it has earned; the two groups side by side, line by
+// line, down to the two sums that make the gain; how the figure has held up day by day; where it stands; what was
+// given. Under that, the limits it works within, the checks behind the result and everything decided about it.
 
 struct ProgramsView: View {
     @Environment(AppModel.self) private var model
@@ -15,11 +15,11 @@ struct ProgramsView: View {
     var body: some View {
         // The reader has no smallest size of its own, so nothing on the page can set the window's.
         GeometryReader { geo in
-            let inner = max(min(geo.size.width, PageSize.widest) - 56, 280)
+            let inner = max(min(geo.size.width, PageSize.widest) - PageSize.side * 2, 280)
             Page {
                 if let prog = ws.programs[model.programID] ?? ws.snapshot.programs.first {
                     // A new gym or a new program starts with clean settings: nothing typed for the last one stays.
-                    ProgramDetail(ws: ws, prog: prog, pane: geo.size.height)
+                    ProgramDetail(ws: ws, prog: prog, inner: inner)
                         .id("\(model.record?.id ?? "")/\(prog.id)")
                 } else {
                     PageHeader(title: "Programs", lede: "No program is set up for this gym yet.", eyebrow: "Program")
@@ -33,94 +33,78 @@ struct ProgramsView: View {
 
 private struct ProgramDetail: View {
     @Environment(\.roomy) private var roomy
-    @Environment(\.room) private var room
+    @Environment(\.textScale) private var scale
     let ws: Workspace
     let prog: Program
-    /// Height of the pane the page scrolls in.
-    let pane: CGFloat
+    /// The width of the page between its margins.
+    let inner: CGFloat
     /// True while the settings have changes that are not saved. Saving is then the one thing to do next.
     @State private var unsaved = false
-    @State private var headHeight: CGFloat = 148
-    @State private var tilesHeight: CGFloat = 150
 
     var body: some View {
         let e = ws.estimate(prog)
-        VStack(alignment: .leading, spacing: 16) {
-            ProgramHeader(ws: ws, prog: prog)
-            ProgramChips(ws: ws, prog: prog)
+        // The same three columns as Overview, all the way down the page: the wide part of each block takes two of
+        // them and what stands beside it the third.
+        let wide = inner >= 860 * min(scale, 1.3)
+        let gap: CGFloat = inner >= 1040 ? 64 : 44
+        let grid = PageGrid(wide: wide, gap: gap, column: max((inner - gap * 2) / 3, 300 * min(scale, 1.2)))
+        VStack(alignment: .leading, spacing: 0) {
+            ProgramHeading(ws: ws, prog: prog)
+            ProgramTabs(ws: ws, current: prog.id).padding(.top, 12)
+            Text("\(prog.who). Ignitris \(e != nil ? "picks" : "would pick") the offer \(prog.decides.lowerFirst).")
+                .ov(14).foregroundStyle(Ov.text2).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 860 * min(scale, 1.25), alignment: .leading)
+                .padding(.top, 20)
+            ProgramStats(ws: ws, prog: prog, e: e, columns: inner >= 700 * min(scale, 1.3) ? 3 : 1, gap: wide ? gap : 36).padding(.top, 24)
+            PlainRule().padding(.top, 28)
+            Split(grid: grid) { sums(e) } right: { side(e) }
+                .padding(.top, 28)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
+        .padding(.bottom, 20)
+        .railMark("Result")
+
+        if e != nil, prog.daily?.isEmpty == false {
+            part { ActivityBlock(ws: ws, prog: prog, e: e, grid: grid) }.railMark("Activity")
+        }
+        part { SettingsCard(ws: ws, prog: prog, e: e, grid: grid) { unsaved = $0 } }.railMark("Settings")
+        if e != nil, TrustSection.has(prog) { part { TrustSection(ws: ws, prog: prog, grid: grid) }.railMark("Checks") }
+        part { HistoryCard(ws: ws, prog: prog) }.railMark("History")
+    }
+
+    /// A part of the page under the first: a hairline above it, and the same air round it as the parts higher up.
+    private func part<V: View>(@ViewBuilder _ content: () -> V) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PlainRule()
+            content().padding(.top, 28)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 20)
+    }
+
+    /// The wide column: the gain as sums and as a line. A draft has nothing measured, so its offers stand here.
+    @ViewBuilder private func sums(_ e: Estimate?) -> some View {
         if let e {
-            // The result, the stage and the four tiles are one screen: the row takes the height that is left.
-            if roomy {
-                Bento(weights: Side.weights, limits: Side.limits, minHeight: hero(tiles: true)) {
-                    ResultCard(ws: ws, prog: prog, e: e, index: index("result", e))
-                    VStack(spacing: 16) {
-                        StageCard(ws: ws, prog: prog, stepsBack: unsaved).fixedSize(horizontal: false, vertical: true)
-                        StepsCard(ws: ws, prog: prog)
-                    }
-                }
-                .railMark("Result")
-            } else {
-                ResultCard(ws: ws, prog: prog, e: e, index: index("result", e)).railMark("Result")
-                Bento(stackBelow: room >= 640 ? 0 : .infinity) {
-                    StageCard(ws: ws, prog: prog, stepsBack: unsaved)
-                    StepsCard(ws: ws, prog: prog)
-                }
+            VStack(alignment: .leading, spacing: 36) {
+                GainTable(ws: ws, prog: prog, e: e)
+                GainLine(ws: ws, prog: prog, e: e)
+                if prog.counted == nil { OffersTable(ws: ws, prog: prog) }
             }
-            ResultTiles(ws: ws, prog: prog, e: e, columns: roomy ? 4 : 2)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tilesHeight = $0 }
-                .railMark("Numbers")
-            // Every row on the page that is a wide card beside a narrow one splits at the same place, so the narrow
-            // cards make one column down the right. (The rows used to split at three different places.)
-            Bento(weights: Side.weights, stackBelow: roomy ? 0 : .infinity, limits: Side.limits) {
-                OffersCard(ws: ws, prog: prog, index: index("offers", e))
-                NetValueCard(prog: prog, e: e)
-            }
-            .railMark("Offers")
-            if prog.daily?.isEmpty == false {
-                Bento(weights: Side.weights, stackBelow: roomy ? 0 : .infinity, limits: Side.limits) {
-                    ActivityCard(ws: ws, prog: prog)
-                    OfferMixCard(prog: prog)
-                }
-                .railMark("Activity")
-            }
-        } else if roomy {
-            // A draft has nothing measured yet: its offers are the picture.
-            Bento(weights: Side.weights, limits: Side.limits, minHeight: hero(tiles: false)) {
-                OffersCard(ws: ws, prog: prog, index: index("offers", e))
-                VStack(spacing: 16) {
-                    StageCard(ws: ws, prog: prog, stepsBack: unsaved).fixedSize(horizontal: false, vertical: true)
-                    ReachCard(ws: ws, prog: prog)
-                }
-            }
-            .railMark("Offers")
         } else {
-            OffersCard(ws: ws, prog: prog, index: index("offers", e)).railMark("Offers")
-            Bento(stackBelow: room >= 640 ? 0 : .infinity) {
-                StageCard(ws: ws, prog: prog, stepsBack: unsaved)
-                ReachCard(ws: ws, prog: prog)
+            OffersTable(ws: ws, prog: prog)
+        }
+    }
+
+    /// The narrow column: the stage and its next step, and what Ignitris gave.
+    @ViewBuilder private func side(_ e: Estimate?) -> some View {
+        VStack(alignment: .leading, spacing: 28) {
+            StageBlock(ws: ws, prog: prog, stepsBack: unsaved)
+            if e != nil, prog.counted != nil {
+                PlainRule()
+                OffersGiven(ws: ws, prog: prog)
             }
         }
-        SettingsCard(ws: ws, prog: prog, e: e, index: index("settings", e)) { unsaved = $0 }.railMark("Settings")
-        if e != nil { TrustSection(ws: ws, prog: prog, index: index("trust", e)).railMark("Checks") }
-        HistoryCard(ws: ws, prog: prog, index: index("history", e)).railMark("History")
-    }
-
-    /// The height left for the first row once the header above it and the tiles below it have theirs, so the tiles
-    /// end just above the foot of the window.
-    private func hero(tiles: Bool) -> CGFloat {
-        guard pane > 0 else { return 420 }
-        let rest = 24 + headHeight + 16 + (tiles ? 16 + tilesHeight + 16 : 44)
-        return min(max(pane - rest, 392), tiles ? 620 : 452)
-    }
-
-    /// The cards are numbered in the order they are read. A draft has no result and no checks yet.
-    private func index(_ name: String, _ e: Estimate?) -> String {
-        let order = e != nil ? ["result", "offers", "settings", "trust", "history"] : ["offers", "settings", "history"]
-        let n = (order.firstIndex(of: name) ?? 0) + 1
-        return n < 10 ? "0\(n)" : "\(n)"
     }
 }
 
@@ -141,10 +125,35 @@ private extension EnvironmentValues {
     }
 }
 
-/// The page's one split: a wide card and, down the right, a narrow one between 340 and 440 points.
-private enum Side {
-    static let weights: [CGFloat] = [1.6, 1]
-    static let limits: [Int: ClosedRange<CGFloat>] = [1: 340...440]
+/// The page's columns: three, with the same gap between them all the way down.
+struct PageGrid {
+    /// False on a narrow page, where the two sides of a split stand one above the other.
+    let wide: Bool
+    let gap: CGFloat
+    /// The width of one column.
+    let column: CGFloat
+}
+
+/// The page's one split: the wide part of a block across two columns and what stands beside it in the third. On
+/// a narrow page the second goes under the first, with a hairline between.
+struct Split<Left: View, Right: View>: View {
+    let grid: PageGrid
+    @ViewBuilder var left: Left
+    @ViewBuilder var right: Right
+    var body: some View {
+        if grid.wide {
+            HStack(alignment: .top, spacing: grid.gap) {
+                left.frame(maxWidth: .infinity, alignment: .topLeading)
+                right.frame(width: grid.column, alignment: .topLeading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 28) {
+                left
+                PlainRule()
+                right
+            }
+        }
+    }
 }
 
 /// One row of the bento: pieces side by side, each as wide as its weight and all as tall as the tallest. Narrower
@@ -211,54 +220,30 @@ private struct Bento: Layout {
     }
 }
 
-/// A graphite card that fills the cell the bento gives it.
+/// A block of a page. It was a card once: now it has no box, and space and hairlines set it apart.
 struct Tile<Content: View>: View {
-    var padding: CGFloat = 20
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
-            .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .panel()
     }
 }
 
-/// The caption of a card: its place in the story and its name, in wide capitals.
+/// The name of a block: small and semibold, as every block's title is. A block inside another block's part of the
+/// page is `minor`, a step lighter.
 struct Caption: View {
     let title: String
-    var index: String? = nil
-    init(_ title: String, index: String? = nil) { self.title = title; self.index = index }
+    var minor = false
+    init(_ title: String, minor: Bool = false) { self.title = title; self.minor = minor }
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            // The number is a mark on the drawing, not something to read.
-            if let index { Text(index).eyebrow(Theme.faint).accessibilityHidden(true) }
-            Text(title).eyebrow(Theme.muted)
-        }
+        Text(title).ov(14, minor ? .medium : .semibold).foregroundStyle(Ov.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
 private struct Hairline: View {
     var body: some View { Rectangle().fill(Theme.line).frame(height: 1) }
-}
-
-/// A small square of the key beside a drawing: solid, outlined or dim, the same marks the drawing uses.
-private struct Swatch: View {
-    enum Kind { case solid, ring, dim }
-    let kind: Kind
-    var tone: Color = Theme.text
-    @Environment(\.textScale) private var scale
-    var body: some View {
-        let side = 9 * min(scale, 1.25)
-        Group {
-            switch kind {
-            case .solid: RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(tone == Theme.text ? Color(hex: 0x8CC2FF) : tone)
-            case .ring: RoundedRectangle(cornerRadius: 2.5, style: .continuous).strokeBorder(tone.opacity(0.7), lineWidth: 1.2)
-            case .dim: RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(tone.opacity(0.2))
-            }
-        }
-        .frame(width: side, height: side)
-        .accessibilityHidden(true)
-    }
 }
 
 /// Whole percentages that always add up to 100, however the halves fall.
@@ -280,20 +265,25 @@ private func shownPoints(_ a: Double, _ b: Double) -> String {
     return Format.pts(ra - rb)
 }
 
-private func twoDigits(_ k: Int) -> String { k < 9 ? "0\(k + 1)" : "\(k + 1)" }
-
 private extension String {
     /// Notes and older entries in a gym's data still use earlier words for a few things. They are shown in the
     /// words the rest of the app uses.
     var inPlainWords: String {
         var s = self
         for (old, new) in [("Result clear: the 95% range", "Result proven: the whole likely range"),
-                           ("The current offer", "Today’s offer"), ("the current offer", "today’s offer"),
-                           ("The current ", "Today’s "), ("the current rule", "today’s offer"),
-                           ("today’s rule", "today’s offer"), ("today's rule", "today’s offer"),
+                           ("The current offer", "Your usual offer"), ("the current offer", "your usual offer"),
+                           ("The current ", "Today’s "), ("the current rule", "your usual offer"),
+                           ("today’s rule", "your usual offer"), ("today's rule", "your usual offer"),
                            ("control group", "comparison group"), ("95% range", "likely range"),
                            ("within noise", "too close to call"), ("manager's approval", "manager’s yes"),
-                           ("manager’s approval", "manager’s yes")] {
+                           ("manager’s approval", "manager’s yes"),
+                           // Notes written before the comparison group's offer was called the usual one.
+                           ("Today\u{2019}s offer", "Your usual offer"), ("today\u{2019}s offer", "your usual offer"),
+                           ("Today's offer", "Your usual offer"), ("today's offer", "your usual offer"),
+                           // The same thing has one name everywhere, and the trade's words give way to plain ones.
+                           ("for gain per", "for the extra per"), ("Back-tested on", "Tested first on"),
+                           ("as a signal", "as something Ignitris looks at"),
+                           ("matched across systems", "matched between your systems")] {
             s = s.replacingOccurrences(of: old, with: new)
         }
         return s
@@ -312,48 +302,42 @@ private extension Program {
     var volumePhrase: String { "\(isPerSend ? "on" : "in") the \(volumeLabel)" }
 }
 
-// MARK: Header, tabs and chips
+// MARK: Title, tabs and the three numbers
 
-/// The page's title is the program's name, and the programs themselves are the pill tabs beside it.
-private struct ProgramHeader: View {
+/// The page is named for what it holds, with how long the chosen program has run at the far end of the line.
+private struct ProgramHeading: View {
     let ws: Workspace
     let prog: Program
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 9) {
-                EyebrowTick()
-                Text("Program").eyebrow(Theme.muted)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                title
+                Spacer(minLength: 16)
+                period
             }
-            .padding(.bottom, 2)
-            // Beside the title when there is room, under it when there isn't.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 24) {
-                    title
-                    Spacer(minLength: 0)
-                    ProgramTabs(ws: ws, current: prog.id)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    title
-                    ProgramTabs(ws: ws, current: prog.id)
-                }
+            VStack(alignment: .leading, spacing: 6) {
+                title
+                period
             }
-            // Wide enough for the three sentences on one line in a window of the usual width: at 720 the last one
-            // broke after "Counted as a".
-            Text("\(prog.who). Decided \(prog.decides.lowerFirst). Counted as a success: \(prog.success.lowerFirst).")
-                .textStyle(.body).foregroundStyle(Theme.muted)
-                .frame(maxWidth: 1000, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var title: some View {
-        Text(prog.name).textStyle(.pageTitle).foregroundStyle(Theme.text).lineLimit(1).fixedSize()
+        Text("Programs").textStyle(.pageTitle).foregroundStyle(Ov.text).lineLimit(1).fixedSize()
             .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var period: some View {
+        if let start = ws.start(prog) {
+            Text("\(Format.day(start)) \u{2013} \(Format.day(ws.asOf)) · \(Format.plural(ws.pilotDays(prog), "day", "days")) running")
+                .ov(13).foregroundStyle(Ov.text3).lineLimit(1).fixedSize()
+        }
     }
 }
 
-/// The programs as pill tabs: each with the dot of its stage. The open one is a raised pill with a white hairline.
+/// The programs as plain tabs on one hairline: each a name and the word for its stage. The open one is blue with
+/// a blue line under it.
 private struct ProgramTabs: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
@@ -361,59 +345,44 @@ private struct ProgramTabs: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) { tabs(outlined: false) }
-                .padding(4)
-                .background(Color.fg.opacity(0.055), in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.line))
-                .fixedSize()
-            // No room for one row: each tab is its own pill and they wrap.
-            ChipFlow(spacing: 6) { tabs(outlined: true) }
+            HStack(spacing: 28) { tabs }.fixedSize()
+            // No room for one row: the tabs wrap.
+            ChipFlow(spacing: 20) { tabs }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .bottom) { PlainRule() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Programs")
     }
 
-    @ViewBuilder private func tabs(outlined: Bool) -> some View {
+    @ViewBuilder private var tabs: some View {
         ForEach(ws.snapshot.programs) { p in
-            ProgramTab(name: p.name, stage: ws.stage(p), on: p.id == current, outlined: outlined) { model.programID = p.id }
+            ProgramTab(name: p.name, stage: ws.stage(p), on: p.id == current) { model.programID = p.id }
         }
     }
 }
 
 private struct ProgramTab: View {
+    @Environment(\.textScale) private var scale
     let name: String
     let stage: Stage
     let on: Bool
-    let outlined: Bool
     let action: () -> Void
     @State private var hover = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 7) {
-                StatusDot(color: Theme.stageColor(stage), size: 6)
-                Text(name).textStyle(on ? .bodyStrong : .body).foregroundStyle(on || hover ? Theme.text : Theme.muted)
-                Text(stage.label).textStyle(.small).foregroundStyle(Theme.muted)
+            HStack(spacing: 8) {
+                Text(name).ov(14, .medium).foregroundStyle(on ? Ov.link : hover ? Ov.text : Ov.text2)
+                PlainBadge(stage.label, tone: BadgeTone.stage(stage))
             }
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 14).padding(.vertical, 7.5)
-            .background {
-                if on {
-                    Capsule().fill(Theme.lift).shadow(color: Color.shade.opacity(0.35), radius: 5, y: 2)
-                } else if outlined {
-                    Capsule().fill(Color.fg.opacity(0.045))
-                }
+            .frame(height: 40 * min(scale, 1.2))
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(on ? Ov.accent : hover ? Ov.strong : Color.clear).frame(height: 2)
             }
-            .overlay {
-                // What the reader chose is edged in plain white. The sheen is kept for what Ignitris chose.
-                if on {
-                    Capsule().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.62), Color.fg.opacity(0.3)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                } else if outlined {
-                    Capsule().strokeBorder(Theme.line)
-                }
-            }
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
@@ -423,130 +392,285 @@ private struct ProgramTab: View {
     }
 }
 
-/// A row of counts under the title: how long the program has run and how it is split.
-private struct ProgramChips: View {
+/// The three numbers the program stands on, each with a line saying how sure it is or what it is made of. A draft
+/// has nothing measured: its three are when it would start, who it would reach and how they would be split.
+private struct ProgramStats: View {
     let ws: Workspace
     let prog: Program
+    let e: Estimate?
+    var columns = 3
+    var gap: CGFloat = 64
+
+    private struct Stat {
+        let label: String
+        let value: String
+        /// A figure that is not proven yet is written in grey, so it never passes for one that is.
+        var quiet = false
+        var lines: [Text] = []
+    }
+
+    private var stats: [Stat] {
+        let s = ws.settings(prog)
+        guard let e else {
+            let kept = (prog.volume * s.control / 100).rounded()
+            return [
+                Stat(label: prog.isPerSend ? "First email, if you approve" : "First day, if you approve", value: Format.day(ws.nextSend),
+                     lines: [Text("Nothing has gone out yet.")]),
+                Stat(label: "\(prog.people.upperFirst) \(prog.volumePhrase)", value: Format.int(prog.volume),
+                     lines: [Text("Everyone Ignitris would look at.")]),
+                Stat(label: "For Ignitris to decide", value: Format.int(prog.volume - kept),
+                     lines: [Text("The other \(Format.int(kept)) keep your usual offer, picked at random, to compare.")]),
+            ]
+        }
+        let proven = e.isClear
+        let fee: Text = proven
+            ? Text("Ignitris fee so far: ") + Text(Format.usd(e.fee(share: ws.meta.feeShare))).fontWeight(.semibold).foregroundStyle(Ov.text)
+                + Text(", \(Format.pct(ws.meta.feeShare, 0)) of the low end.")
+            : Text("No fee: nothing is owed until the gain is proven.")
+        return [
+            Stat(label: "Extra money so far", value: Format.usd(e.total), quiet: !proven,
+                 lines: [Text("Likely between \(Format.usd(e.lo * e.nt)) and \(Format.usd(e.hi * e.nt)).".keepAmountsTogether), fee]),
+            Stat(label: "Extra per \(prog.person)", value: Format.usdSigned(e.diff, 2), quiet: !proven,
+                 lines: [Text("Likely between \(Format.usd(e.lo, 2)) and \(Format.usd(e.hi, 2)).".keepAmountsTogether)]
+                    + (proven ? [] : [Text("Not proven until the low end is above $0.")])),
+            Stat(label: "\(prog.people.upperFirst) Ignitris decided for", value: Format.int(e.nt),
+                 lines: [Text("Another \(Format.int(e.nc)) kept your usual offer, to compare.")]),
+        ]
+    }
 
     var body: some View {
-        let s = ws.settings(prog)
-        let measured = ws.start(prog) != nil
-        ChipFlow(spacing: 8) {
-            if let start = ws.start(prog) {
-                StatChip(value: Format.plural(ws.pilotDays(prog), "day", "days"), label: "since \(Format.day(start))",
-                         tone: Theme.stageColor(ws.stage(prog)))
-            } else {
-                StatChip(value: Format.day(ws.nextSend), label: prog.isPerSend ? "first email, if approved" : "first day, if approved",
-                         tone: Theme.stageColor(ws.stage(prog)))
+        let all = stats
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .topLeading), count: max(1, min(columns, all.count))),
+                  alignment: .leading, spacing: 24) {
+            ForEach(Array(all.enumerated()), id: \.offset) { _, s in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(s.label).ov(14, .semibold).foregroundStyle(Ov.text).lineLimit(1)
+                    Text(s.value).ov(26).foregroundStyle(s.quiet ? Ov.text3 : Ov.text).lineLimit(1).fixedSize()
+                        .padding(.top, 8)
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(s.lines.enumerated()), id: \.offset) { _, line in
+                            line.ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .accessibilityElement(children: .combine)
             }
-            StatChip(value: Format.int(prog.volume), label: "\(prog.people) \(measured ? "expected " : "")\(prog.volumePhrase)")
-            StatChip(value: Format.pct(1 - s.control / 100, 0), label: measured ? "decided by Ignitris" : "for Ignitris to decide")
-            StatChip(value: Format.pct(s.control / 100, 0), label: measured ? "kept on today’s offer" : "to stay on today’s offer")
         }
+    }
+}
+
+// MARK: The gain as sums
+
+/// The two groups side by side, line by line, and under them the two sums that make the gain: what one person is
+/// worth with Ignitris less what they are worth on the usual offer, and that times the people Ignitris decided for.
+private struct GainTable: View {
+    @Environment(\.textScale) private var scale
+    let ws: Workspace
+    let prog: Program
+    let e: Estimate
+
+    var body: some View {
+        let a = e.ignitris, b = e.control
+        let col = 132 * min(scale, 1.2)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Where the extra money comes from").ov(14, .semibold).foregroundStyle(Ov.text)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 16) {
+                Spacer(minLength: 0)
+                Text("With Ignitris").frame(width: col, alignment: .trailing)
+                Text("Your usual offer").frame(width: col, alignment: .trailing)
+            }
+            .ov(13).foregroundStyle(Ov.text3).lineLimit(1)
+            .padding(.top, 14).padding(.bottom, 9)
+            .accessibilityHidden(true)
+            row(prog.people.upperFirst, Format.int(e.nt), Format.int(e.nc), col)
+            row(prog.success, Format.pct(a.rate), Format.pct(b.rate), col)
+            row("Given away per \(prog.successNoun)", Format.usd(a.givenPerSuccess, 2), Format.usd(b.givenPerSuccess, 2), col)
+            row("Worth per \(prog.person), after what was given away", Format.usd(a.mean, 2), Format.usd(b.mean, 2), col,
+                working: "\(prog.success) × (\(Format.usd(ws.settings(prog).value)) \u{2212} given away)")
+            sum("Extra per \(prog.person)", "\(Format.usd(a.mean, 2)) \u{2212} \(Format.usd(b.mean, 2)) =", Format.usdSigned(e.diff, 2))
+            sum("Extra money so far", "\(Format.usd(e.diff, 2)) × \(Format.int(e.nt)) \(prog.people) =", Format.usd(e.total))
+            Text(note).ov(13).foregroundStyle(Ov.text3).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+        }
+    }
+
+    /// One line of the table. `working` says in grey how the line comes from the ones above it.
+    private func row(_ label: String, _ a: String, _ b: String, _ col: CGFloat, working: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).foregroundStyle(Ov.text2).fixedSize(horizontal: false, vertical: true)
+                if let working {
+                    Text(working).ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(a).foregroundStyle(Ov.text).lineLimit(1).frame(width: col, alignment: .trailing)
+            Text(b).foregroundStyle(Ov.text).lineLimit(1).frame(width: col, alignment: .trailing)
+        }
+        .ov(14)
+        .padding(.vertical, 9)
+        .overlay(alignment: .top) { PlainRule() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label): \(a) with Ignitris, \(b) on your usual offer")
+    }
+
+    /// A line of the sum: its name, the working in grey and the answer in black.
+    private func sum(_ label: String, _ working: String, _ answer: String) -> some View {
+        let name = Text(label).ov(14, .semibold).foregroundStyle(Ov.text)
+        let figures = (Text(working + " ").foregroundStyle(Ov.text3) + Text(answer).fontWeight(.semibold).foregroundStyle(Ov.text))
+            .ov(14).lineLimit(1).fixedSize()
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                name.lineLimit(1).fixedSize()
+                Spacer(minLength: 12)
+                figures
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                name
+                figures
+            }
+        }
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) { PlainRule() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label): \(working) \(answer)")
+    }
+
+    /// What a success is worth, who is not counted yet, and why a line can be a few dollars off.
+    private var note: String {
+        let s = ws.settings(prog)
+        let out = (prog.mix?.ignitris.reduce(0, +) ?? e.nt) + (prog.mix?.control.reduce(0, +) ?? e.nc)
+        let waiting = max(0, out - e.nt - e.nc)
+        let why = prog.valueNote.hasSuffix(".") ? prog.valueNote : prog.valueNote + "."
+        var parts = ["\(prog.worthLabel) \(Format.usd(s.value)) to you. \(why)"]
+        if waiting > 0 {
+            parts.append("\(Format.int(waiting)) newer \(waiting == 1 ? "\(prog.person) is" : "\(prog.people) are") still inside their \(prog.mature ?? 14) days and not counted yet.")
+        }
+        parts.append("Cents are rounded, so a line can be a few dollars off.")
+        return parts.joined(separator: " ").keepAmountsTogether
+    }
+}
+
+/// How the gain per person has stood each morning: one plain line against zero, which is the usual offer.
+private struct GainLine: View {
+    @Environment(\.textScale) private var scale
+    let ws: Workspace
+    let prog: Program
+    let e: Estimate
+
+    var body: some View {
+        let series = ws.series(prog)
+        let dates = series.map(\.date)
+        let since = ws.clearSince(prog)
+        let mark: PlainLineChart.Mark? = since.flatMap { d in
+            dates.firstIndex { $0 >= d }.map { PlainLineChart.Mark(at: $0, label: "Proven since \(Format.day(d))") }
+        }
+        VStack(alignment: .leading, spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    title
+                    Spacer(minLength: 12)
+                    zero
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    title
+                    zero
+                }
+            }
+            if series.count > 1 {
+                PlainLineChart(values: series.map(\.estimate.diff), dates: dates,
+                               scaleLabel: { Format.usdSigned($0) },
+                               readout: { k in
+                                   let p = series[k].estimate
+                                   return [("Extra per \(prog.person)", Format.usdSigned(p.diff, 2), Ov.accent),
+                                           ("Likely", "\(Format.usdSigned(p.lo, 2)) to \(Format.usdSigned(p.hi, 2))", nil),
+                                           ("\(prog.people.upperFirst) counted", Format.int(p.nt + p.nc), nil)]
+                               },
+                               endLabel: Format.usdSigned(e.diff, 2), mark: mark,
+                               leftCaption: dates.first.map { "\(Format.day($0)) · first \(prog.people) counted" } ?? "",
+                               rightCaption: dates.last.map(Format.day) ?? "",
+                               spoken: "Extra per \(prog.person) over time, now \(Format.usdSigned(e.diff, 2))")
+                    .frame(height: 196 * min(scale, 1.2))
+                    .padding(.top, 16)
+                // A line above $0 is not proof on its own: say so while the range still reaches below it.
+                if since == nil, e.lo < 0, e.hi > 0 {
+                    Text("Not proven yet: the likely range, \(Format.usdSigned(e.lo, 2)) to \(Format.usdSigned(e.hi, 2)), still reaches below $0.".keepAmountsTogether)
+                        .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 10)
+                }
+            } else {
+                Text("The line starts once there are two mornings of counted results.")
+                    .ov(13).foregroundStyle(Ov.text3).padding(.top, 10)
+            }
+        }
+    }
+
+    private var title: some View {
+        Text("Extra per \(prog.person) so far").ov(14, .semibold).foregroundStyle(Ov.text).lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var zero: some View {
+        Text("$0 is the same as your usual offer").ov(13).foregroundStyle(Ov.text3).lineLimit(1)
     }
 }
 
 // MARK: Stage
 
-/// Labels under a row of slabs: each centred under its own slab. When two would touch, every other one drops to a
-/// second line, so a name is never broken inside a word.
-private struct SlabLabels: Layout {
-    var gap: CGFloat = 6
-    var lineGap: CGFloat = 3
-
-    private func arrange(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], height: CGFloat) {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        guard !sizes.isEmpty else { return ([], 0) }
-        let col = width / CGFloat(sizes.count)
-        let line = sizes.map(\.height).max() ?? 0
-        var ends: [CGFloat] = [-.infinity, -.infinity]
-        var frames: [CGRect] = []
-        var rows = 1
-        for (i, s) in sizes.enumerated() {
-            let x = min(max(col * (CGFloat(i) + 0.5) - s.width / 2, 0), max(width - s.width, 0))
-            let row = x >= ends[0] + gap ? 0 : 1
-            ends[row] = x + s.width
-            rows = max(rows, row + 1)
-            frames.append(CGRect(x: x, y: CGFloat(row) * (line + lineGap), width: s.width, height: s.height))
-        }
-        return (frames, CGFloat(rows) * line + CGFloat(rows - 1) * lineGap)
-    }
-
-    private func width(_ proposal: ProposedViewSize, _ subviews: Subviews) -> CGFloat {
-        if let w = proposal.width, w.isFinite { return w }
-        return subviews.map { $0.sizeThatFits(.unspecified).width + gap }.reduce(0, +)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let w = width(proposal, subviews)
-        return CGSize(width: w, height: arrange(subviews, width: w).height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let made = arrange(subviews, width: bounds.width)
-        for (v, f) in zip(subviews, made.frames) {
-            v.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: ProposedViewSize(f.size))
-        }
-    }
-}
-
-/// Draft, Pilot, Proven, Always on as four steps, each a little taller than the last. The ones behind are solid,
-/// the one the program stands on is marked in its colour, the ones ahead are outlines.
-private struct StageSlabs: View {
+/// Draft, Pilot, Proven, Always on as four dots on one line: blue as far as the program has come, open after.
+private struct StageLine: View {
+    @Environment(\.textScale) private var scale
     let stage: Stage
 
     var body: some View {
-        // The light on the current step: green once the result is proven, plain white before.
-        let tone: Color = stage == .proven || stage == .always ? Theme.positive : stage == .pilot ? Theme.text : Theme.muted
-        VStack(spacing: 7) {
-            Canvas { ctx, size in
-                let all = Stage.allCases
-                let w = size.width / CGFloat(all.count)
-                let side = min(w * 0.5, 50, size.height * 0.62)
-                let base = size.height - side * Iso.cy - 3
-                func centre(_ i: Int) -> CGPoint { CGPoint(x: w * (CGFloat(i) + 0.5), y: base) }
-                func tall(_ i: Int) -> CGFloat { 5 + CGFloat(i) * side * 0.15 }
-
-                var pads = Path()
-                for i in all.indices { pads.addPath(Iso.footprint(side: side * 1.32, corner: side * 0.3, at: centre(i))) }
-                ctx.stroke(pads, with: .color(Color.fg.opacity(0.075)), lineWidth: 1)
-                for i in all.indices.dropFirst() {
-                    var link = Path()
-                    link.move(to: centre(i - 1)); link.addLine(to: centre(i))
-                    ctx.stroke(link, with: .color(i <= stage.step ? tone.opacity(0.8) : Color.fg.opacity(0.22)),
-                               style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
-                }
-                for i in all.indices {
-                    let passed = i < stage.step, current = i == stage.step
-                    let slab = IsoSlab(center: centre(i), side: side, height: tall(i), look: passed || current ? .solid : .wire,
-                                       glyph: passed ? .symbol("checkmark") : .none, edge: current ? tone : nil, vents: false)
-                    Iso.draw(slab, in: &ctx)
-                    if current {
-                        // A light lying on the step.
-                        let top = CGPoint(x: slab.center.x, y: slab.center.y - slab.height)
-                        let d = side * 0.3
-                        func disc(_ k: CGFloat) -> Path {
-                            Path(ellipseIn: CGRect(x: top.x - d * k * 0.612, y: top.y - d * k * 0.354, width: d * k * 1.2247, height: d * k * 0.7071))
+        let all = Stage.allCases
+        let s = min(scale, 1.2)
+        GeometryReader { geo in
+            let w = geo.size.width
+            let x0: CGFloat = 5, x1 = w - 5
+            // Where each stage's dot stands along the line.
+            let xs = all.indices.map { x0 + (x1 - x0) * CGFloat($0) / CGFloat(max(all.count - 1, 1)) }
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, _ in
+                    let y: CGFloat = 6
+                    var rest = Path(); rest.move(to: CGPoint(x: xs[stage.step], y: y)); rest.addLine(to: CGPoint(x: x1, y: y))
+                    ctx.stroke(rest, with: .color(Ov.strong), lineWidth: 2)
+                    var done = Path(); done.move(to: CGPoint(x: x0, y: y)); done.addLine(to: CGPoint(x: xs[stage.step], y: y))
+                    ctx.stroke(done, with: .color(Ov.accent), lineWidth: 2)
+                    for i in all.indices {
+                        let r: CGFloat = i == stage.step ? 5 : 4
+                        let dot = Path(ellipseIn: CGRect(x: xs[i] - r, y: y - r, width: r * 2, height: r * 2))
+                        if i <= stage.step {
+                            ctx.fill(dot, with: .color(Ov.accent))
+                        } else {
+                            ctx.fill(dot, with: .color(Ov.page))
+                            ctx.stroke(dot, with: .color(Ov.strong), lineWidth: 1.5)
                         }
-                        ctx.fill(disc(2.1), with: .color(tone.opacity(0.2)))
-                        ctx.fill(disc(1), with: .color(tone))
                     }
                 }
-            }
-            .frame(height: 74)
-            SlabLabels {
-                ForEach(Stage.allCases, id: \.self) { s in
-                    Text(s.label).eyebrow(s == stage ? Theme.text : Theme.muted).lineLimit(1).fixedSize()
+                .frame(height: 12)
+                ForEach(Array(all.enumerated()), id: \.offset) { i, st in
+                    Text(st.label).ov(13, st == stage ? .semibold : .regular).foregroundStyle(st == stage ? Ov.text : Ov.text3)
+                        .lineLimit(1).fixedSize()
+                        // Each name under its own dot; the first and last stay inside the line's ends.
+                        .alignmentGuide(.leading) { d in -min(max(0, xs[i] - d.width / 2), w - d.width) }
+                        .alignmentGuide(.top) { _ in -(22 * s) }
                 }
             }
         }
+        .frame(height: 42 * s)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Stage: \(stage.label)")
     }
 }
 
-private struct StageCard: View {
+/// Where the program stands, in a sentence, and the one step that can be taken next with what it would change.
+private struct StageBlock: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
     let prog: Program
@@ -556,23 +680,23 @@ private struct StageCard: View {
 
     var body: some View {
         let stage = ws.stage(prog)
-        // The same 20 inside as the card beside it (it was 18), so their captions start on one line.
-        Tile {
-            Caption("Stage")
-            StageSlabs(stage: stage).padding(.top, 6)
-            Spacer(minLength: 12)
-            Hairline().padding(.bottom, 12)
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 14) {
-                    status(stage).frame(minWidth: 110, idealWidth: 128, maxWidth: .infinity, alignment: .leading)
-                    next(stage)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    status(stage)
-                    next(stage)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Stage").ov(14, .semibold).foregroundStyle(Ov.text)
+                .accessibilityAddTraits(.isHeader)
+            StageLine(stage: stage).padding(.top, 18)
+            Text(status(stage).keepAmountsTogether).ov(13).foregroundStyle(Ov.text3).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+            if let next = nextStep(stage) {
+                Button(next.label) { confirming = next.to }
+                    .buttonStyle(OvButtonStyle(primary: !stepsBack))
+                    .padding(.top, 14)
+                Text(after(next.to).keepAmountsTogether).ov(13).foregroundStyle(Ov.text3).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {
             if let to = confirming {
                 Button(confirmButton(to)) { model.setStage(prog, to: to); confirming = nil }
@@ -580,27 +704,6 @@ private struct StageCard: View {
             }
         } message: {
             Text(confirmMessage.keepAmountsTogether)
-        }
-    }
-
-    private func status(_ stage: Stage) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                StatusDot(color: statusTone(stage), size: 7)
-                Text(statusLine(stage)).textStyle(.title).foregroundStyle(Theme.text).lineLimit(1).fixedSize()
-            }
-            Text(statusDetail(stage).keepAmountsTogether).textStyle(.label).foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private func next(_ stage: Stage) -> some View {
-        if let next = nextStep(stage) {
-            Button(next.label) { confirming = next.to }
-                .controlSize(.large)
-                .buttonStyle(ConsoleButtonStyle(kind: stepsBack ? .secondary : .primary))
-                .fixedSize()
         }
     }
 
@@ -613,36 +716,40 @@ private struct StageCard: View {
         }
     }
 
-    private func statusLine(_ s: Stage) -> String {
-        switch s {
-        case .draft: "Projection only"
-        case .pilot: ws.estimate(prog)?.isClear == true ? "Result proven" : "Not proven yet"
-        case .proven, .always: "Proven"
+    /// Where it stands and why, in a sentence or two.
+    private func status(_ s: Stage) -> String {
+        let e = ws.estimate(prog)
+        if e?.isClear == true || ws.clearSince(prog) != nil {
+            var out = ws.clearSince(prog).map { "Proven since \(Format.day($0))." } ?? "The result is proven."
+            if let e, e.isClear {
+                out += " Even the low end of the likely range, \(Format.usdSigned(e.lo, 2)) a \(prog.person), beats your usual offer."
+            }
+            if s == .always { out += " A random few stay on your usual offer, so it stays measured." }
+            return out
         }
-    }
-
-    private func statusTone(_ s: Stage) -> Color {
-        switch s {
-        case .draft: Theme.neutral
-        case .pilot: ws.estimate(prog)?.isClear == true ? Theme.positive : Theme.caution
-        case .proven, .always: Theme.positive
-        }
-    }
-
-    private func statusDetail(_ s: Stage) -> String {
-        if ws.estimate(prog)?.isClear == true || ws.clearSince(prog) != nil {
-            return s == .always ? "A random few stay on today’s offer, so it stays measured." : "The whole likely range is above zero."
-        }
-        if s == .draft {
-            return "Nothing has gone out yet."
-        }
+        if s == .draft { return "Nothing has gone out yet. Until it does, every figure for this program is a projection." }
         switch ws.likelyClear(prog) {
         case let .date(d, days)?:
             let left = days - ws.pilotDays(prog)
             let by = Format.dayMaybeYear(d, now: ws.asOf)
-            return left > 0 ? "Likely to be proven by \(by), \(Self.more(left))." : "It was likely to be proven by \(by) and is taking longer."
-        case let .sends(n)?: return "Likely to be proven after \(Format.plural(n, "email", "emails"))."
-        case nil: return "Not expected to be proven at these settings."
+            return left > 0 ? "Not proven yet. Likely to be proven by \(by), \(Self.more(left))."
+                            : "Not proven yet. It was likely to be proven by \(by) and is taking longer."
+        case let .sends(n)?: return "Not proven yet. Likely to be proven after \(Format.plural(n, "email", "emails"))."
+        case nil: return "Not proven yet, and not expected to be at these settings."
+        }
+    }
+
+    /// What the next step would change, said before it is taken.
+    private func after(_ to: Stage) -> String {
+        let s = ws.settings(prog)
+        let now = Format.pct(1 - s.control / 100, 0)
+        switch to {
+        case .pilot:
+            return "Ignitris then decides offers for \(now) of \(prog.people)\(prog.isPerSend ? ", starting with the email on \(Format.day(ws.nextSend))" : ""). The rest keep your usual offer to compare."
+        case .proven: return "Marking it proven doesn’t change any offers."
+        case .always:
+            return "Ignitris then decides for 90% of \(prog.people)\(now == "90%" ? "" : ", not \(now)"). The rest keep your usual offer to compare."
+        case .draft: return ""
         }
     }
 
@@ -664,9 +771,9 @@ private struct StageCard: View {
     private var confirmMessage: String {
         let s = ws.settings(prog)
         switch confirming {
-        case .pilot: return "Ignitris will decide offers for \(Format.pct(1 - s.control / 100, 0)) of \(prog.people)\(prog.isPerSend ? ", starting with the email on \(Format.day(ws.nextSend))" : ""). The rest stay on today’s offer so the result can be measured. Offers over \(Format.usd(s.approval)) still need a manager’s yes."
+        case .pilot: return "Ignitris will decide offers for \(Format.pct(1 - s.control / 100, 0)) of \(prog.people)\(prog.isPerSend ? ", starting with the email on \(Format.day(ws.nextSend))" : ""). The rest stay on your usual offer so the result can be measured. Offers over \(Format.usd(s.approval)) still need a manager’s yes."
         case .proven: return "The whole likely range for gain per \(prog.person) is above zero. Marking it proven doesn’t change any offers."
-        case .always: return "Ignitris will decide for 90% of \(prog.people). 10% stay on today’s offer so the result stays measured and you’d see it if it stopped working. You can change this in the settings below."
+        case .always: return "Ignitris will decide for 90% of \(prog.people). 10% stay on your usual offer so the result stays measured and you’d see it if it stopped working. You can change this in the settings below."
         default: return ""
         }
     }
@@ -680,219 +787,7 @@ private struct StageCard: View {
     }
 }
 
-// MARK: Result
-
-/// The one number the program stands on, who is counted behind it, and how it has moved day by day. The chart
-/// carries the likely range, so the card never spells it out a second time.
-private struct ResultCard: View {
-    @Environment(\.roomy) private var roomy
-    @Environment(\.textScale) private var scale
-    let ws: Workspace
-    let prog: Program
-    let e: Estimate
-    var index: String? = nil
-
-    var body: some View {
-        Tile {
-            // Who is counted stands beside the number: wide enough for its caption on one line when there is room,
-            // narrower when the number is a long one, and under the number on a narrow page.
-            ViewThatFits(in: .horizontal) {
-                ForEach([352.0, 316.0], id: \.self) { w in
-                    HStack(alignment: .top, spacing: 24) {
-                        gain
-                        Spacer(minLength: 0)
-                        Counted(prog: prog, e: e).frame(width: w * min(scale, 1.25))
-                    }
-                }
-                VStack(alignment: .leading, spacing: 18) {
-                    gain
-                    Counted(prog: prog, e: e).frame(maxWidth: 460 * min(scale, 1.25), alignment: .leading)
-                }
-            }
-            ProofChart(points: ws.series(prog), clearSince: ws.clearSince(prog), person: prog.person,
-                       height: roomy ? 190 : 236 * min(scale, 1.2), grows: roomy)
-                .padding(.top, ws.clearSince(prog) != nil ? 10 : 18)
-        }
-    }
-
-    private var gain: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Caption("Gain per \(prog.person)", index: index)
-            Numeral(Format.usdSigned(e.diff, 2), style: .hero, tone: Theme.text, rigid: true)
-                .padding(.top, 2)
-            Text("per \(prog.person), over today’s offer").textStyle(.label).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Who stands behind the number: every mark is so many people. Solid marks are the people Ignitris decided for,
-/// outlined ones the comparison group, dim ones the people whose days are not up yet.
-private struct Counted: View {
-    let prog: Program
-    let e: Estimate
-
-    var body: some View {
-        let out = (prog.mix?.ignitris.reduce(0, +) ?? e.nt) + (prog.mix?.control.reduce(0, +) ?? e.nc)
-        let waiting = max(0, out - e.nt - e.nc)
-        let unit = UnitGrid.unit(for: e.nt + e.nc + waiting)
-        let days = prog.mature ?? 14
-        VStack(alignment: .leading, spacing: 9) {
-            // The key to the marks stands at the far end of the caption, or under it when there is no room.
-            ChipFlow(spacing: 10, lastTrailing: true) {
-                Text("\(Format.int(e.nt + e.nc)) \(prog.people) counted").eyebrow(Theme.text).lineLimit(1).fixedSize()
-                Text("Each mark is \(Format.int(unit))").eyebrow(Theme.muted).lineLimit(1).fixedSize()
-            }
-            UnitGrid(groups: [(e.nt, .solid), (e.nc, .ring), (waiting, .dim)], unit: unit)
-            VStack(alignment: .leading, spacing: 4) {
-                key(.solid, e.nt, "decided by Ignitris")
-                key(.ring, e.nc, "kept on today’s offer")
-                if waiting > 0 { key(.dim, waiting, "still inside their \(days) days, not counted yet") }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func key(_ kind: Swatch.Kind, _ n: Double, _ label: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Swatch(kind: kind)
-            (Text(Format.int(n)).foregroundStyle(Theme.text).fontWeight(.semibold) + Text(" \(label)").foregroundStyle(Theme.muted))
-                .textStyle(.label).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-/// People as a field of small marks, so many to a mark, group after group.
-private struct UnitGrid: View {
-    let groups: [(count: Double, kind: Swatch.Kind)]
-    let unit: Double
-    var columns = 30
-
-    /// The smallest round number of people to a mark that keeps the field to about five rows.
-    static func unit(for total: Double, most: Double = 150) -> Double {
-        var mag = 1.0
-        while mag < 1e12 {
-            for m in [1.0, 2, 2.5, 5] {
-                let u = m * mag
-                if u == u.rounded(), total / u <= most { return u }
-            }
-            mag *= 10
-        }
-        return max(total, 1)
-    }
-
-    private var marks: [Swatch.Kind] {
-        groups.flatMap { g in Array(repeating: g.kind, count: g.count > 0 ? max(1, Int((g.count / unit).rounded())) : 0) }
-    }
-
-    var body: some View {
-        let all = marks
-        let rows = max(1, Int((Double(all.count) / Double(columns)).rounded(.up)))
-        Canvas { ctx, size in
-            let pitch = size.width / CGFloat(columns)
-            let cell = pitch * 0.72
-            for (i, kind) in all.enumerated() {
-                let r = CGRect(x: CGFloat(i % columns) * pitch, y: CGFloat(i / columns) * pitch, width: cell, height: cell)
-                let p = Path(roundedRect: r, cornerRadius: cell * 0.26, style: .continuous)
-                switch kind {
-                // Decided by Ignitris in its blue; kept on today's offer as plain rings.
-                case .solid: ctx.fill(p, with: .color(Color(hex: 0x8CC2FF).opacity(0.95)))
-                case .ring: ctx.stroke(Path(roundedRect: r.insetBy(dx: 0.6, dy: 0.6), cornerRadius: cell * 0.26, style: .continuous),
-                                       with: .color(Theme.text.opacity(0.72)), lineWidth: 1.2)
-                case .dim: ctx.fill(p, with: .color(Theme.text.opacity(0.17)))
-                }
-            }
-        }
-        .aspectRatio(CGFloat(columns) / CGFloat(rows), contentMode: .fit)
-        // Its height follows its width. Left to share the card's height, a narrow card squeezed it to a sliver.
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Where the gain comes from. For each group, what a person brought in and what their offer cost: the solid part
-/// of a bar is what is left, the outlined end is what went on offers. Both bars are on one scale.
-private struct NetValueCard: View {
-    let prog: Program
-    let e: Estimate
-
-    var body: some View {
-        let a = e.ignitris, b = e.control
-        let costA = a.n > 0 ? a.spent / a.n : 0, costB = b.n > 0 ? b.spent / b.n : 0
-        let top = max(a.mean + costA, b.mean + costB, 1e-9)
-        Tile {
-            Caption("Net value per \(prog.person)")
-            Text("What a \(prog.person) brings in, less what the offer cost.")
-                .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-            group("Ignitris", net: a.mean, cost: costA, top: top, strong: true)
-                .frame(maxHeight: .infinity)
-                .padding(.top, 12)
-            Hairline()
-            group("Today’s offer", net: b.mean, cost: costB, top: top, strong: false)
-                .frame(maxHeight: .infinity)
-            Hairline()
-            HStack(alignment: .center, spacing: 14) {
-                HStack(spacing: 6) {
-                    Capsule().fill(Color(hex: 0x8CC2FF)).frame(width: 14, height: 5)
-                    Text("Kept").textStyle(.small).foregroundStyle(Theme.muted)
-                }
-                HStack(spacing: 6) {
-                    Capsule().strokeBorder(ChartInk.color(0).opacity(0.75), lineWidth: 1).frame(width: 14, height: 6)
-                    Text("Went on offers").textStyle(.small).foregroundStyle(Theme.muted)
-                }
-            }
-            .fixedSize()
-            .padding(.top, 10)
-            .accessibilityHidden(true)
-        }
-    }
-
-    private func group(_ name: String, net: Double, cost: Double, top: Double, strong: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(name).textStyle(.bodyStrong).foregroundStyle(strong ? Theme.text : Theme.muted).lineLimit(1).fixedSize()
-                Spacer(minLength: 0)
-                Numeral(Format.usd(net, 2), style: .metric, tone: strong ? Theme.text : Theme.muted, rigid: true)
-            }
-            SplitBar(kept: net / top, spent: cost / top, strong: strong)
-            Text("\(Format.usd(net + cost, 2)) from \(prog.successPlural), less \(Format.usd(cost, 2)) in offers")
-                .textStyle(.small).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 12)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name): \(Format.usd(net, 2)) per \(prog.person). \(Format.usd(net + cost, 2)) from \(prog.successPlural), less \(Format.usd(cost, 2)) in offers.")
-    }
-}
-
-/// One bar in two parts: a solid part for what was kept and an outlined end for what was spent.
-private struct SplitBar: View {
-    let kept: Double
-    let spent: Double
-    var strong = true
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let k = max(3, w * min(max(kept, 0), 1))
-            let s = max(0, min(w - k, w * max(spent, 0)))
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.fg.opacity(0.06))
-                HStack(spacing: 2) {
-                    // Ignitris in blue, today's offer in slate, as in every chart.
-                    let ink = strong ? ChartInk.color(0) : ChartInk.color(2)
-                    Capsule().fill(LinearGradient(colors: [ink.opacity(0.6), strong ? Color(hex: 0x8CC2FF) : ink], startPoint: .leading, endPoint: .trailing))
-                        .frame(width: k)
-                    if s > 3 {
-                        Capsule().strokeBorder(ink.opacity(0.75), lineWidth: 1).frame(width: s - 2)
-                    }
-                }
-            }
-        }
-        .frame(height: 8)
-        .accessibilityHidden(true)
-    }
-}
+// MARK: Numbers for the report
 
 /// The four numbers that matter most, on colour tiles. Each is a measure that stands nowhere else on the page.
 struct ResultTiles: View {
@@ -912,12 +807,12 @@ struct ResultTiles: View {
             TileSpark(values: run.map(\.total), color: Theme.lime)
         }
         let given = StatTile(label: "Given per \(prog.successNoun)", value: Format.usd(e.ignitris.givenPerSuccess, 2),
-                             detail: "Today’s offer \(Format.usd(e.control.givenPerSuccess, 2)) · \(Format.pct(abs(1 - ratio), 0)) \(ratio <= 1 ? "less" : "more")",
+                             detail: "Your usual offer \(Format.usd(e.control.givenPerSuccess, 2)) · \(Format.pct(abs(1 - ratio), 0)) \(ratio <= 1 ? "less" : "more")",
                              tone: Theme.butter, icon: "gift", floor: true) {
             TileSpark(values: run.map(\.ignitris.givenPerSuccess), color: Theme.butter)
         }
         let rate = StatTile(label: prog.success, value: Format.pct(e.ignitris.rate),
-                            detail: "Today’s offer \(Format.pct(e.control.rate)) · \(gap.withinNoise ? "too close to call" : shownPoints(e.ignitris.rate, e.control.rate))",
+                            detail: "Your usual offer \(Format.pct(e.control.rate)) · \(gap.withinNoise ? "too close to call" : shownPoints(e.ignitris.rate, e.control.rate))",
                             tone: Theme.sky, icon: "person.crop.circle.badge.checkmark", floor: true) {
             TileSpark(values: run.map(\.ignitris.rate), color: Theme.sky)
         }
@@ -971,320 +866,131 @@ private extension Program {
     }
 }
 
-/// The offers as one row of steps, each as tall as what it costs. The step Ignitris gave most often is the one lit
-/// thing on the page; today's offer is named under its step; the offers that wait for a yes stand under a bracket.
-private struct OffersDrawing: View {
-    @Environment(\.textScale) private var scale
+/// The small grey words that mark an offer: the one everyone gets today, one that waits for a person's yes, one
+/// the settings do not allow.
+private func offerMarks(_ prog: Program, _ k: Int, _ s: PolicySettings) -> [String] {
+    var out: [String] = []
+    if k == prog.current { out.append("your usual offer") }
+    if k > s.maxRung { out.append("not allowed") }
+    else if prog.rungs[k].cost > s.approval { out.append("needs your OK") }
+    return out
+}
+
+/// What Ignitris gave, offer by offer: the share of people who got it, how many that is, what it costs and how
+/// many of them it worked for. The bar is filled to the share written beside it.
+private struct OffersGiven: View {
     let ws: Workspace
     let prog: Program
-    /// How tall the steps are drawn: from `least` up to `most`, whatever the card has room for.
-    var least: CGFloat = 96
-    var most: CGFloat = 170
 
     var body: some View {
         let s = ws.settings(prog)
-        let measured = prog.counted != nil
-        // The offer Ignitris gave most often; for a draft, the one it is projected to give most often.
-        let weights = prog.counted?.map { $0.first ?? 0 } ?? ws.simulate(prog).mix
-        let top = weights.indices.max { weights[$0] < weights[$1] }
-        let steps = prog.rungs.map { OfferSteps.Step(label: $0.label, cost: $0.cost) }
-        let over = prog.rungs.indices.contains { $0 <= s.maxRung && prog.rungs[$0].cost > s.approval }
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // The sheen marks what Ignitris chose, and nothing else on this page.
-                SheenBar(width: 3, height: 11)
-                Text(top.map { "Ignitris \(measured ? "gave" : "would give") offer \(twoDigits($0)) most often" } ?? "Offers")
-                    .eyebrow(Theme.text).fixedSize(horizontal: false, vertical: true)
-            }
-            GeometryReader { geo in
-                OfferSteps(steps: steps, lit: top, off: Set(prog.rungs.indices.filter { $0 > s.maxRung }),
-                           limit: s.approval, limitLabel: over ? "Over \(Format.usd(s.approval)): needs a yes" : nil,
-                           height: geo.size.height, labels: false, scaleTop: prog.rungs.map(\.cost).max(), reserveHead: true)
-            }
-            .frame(minHeight: least, idealHeight: least, maxHeight: most)
-            .padding(.top, 4)
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(Array(prog.rungs.enumerated()), id: \.offset) { k, r in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(twoDigits(k)).eyebrow(Theme.muted)
-                        Numeral(Format.price(r.cost), style: .bodyStrong, tone: k > s.maxRung ? Theme.muted : Theme.text, rigid: true)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.top, 5)
-            // Under its own step, and never cut by the edge of the card.
-            SlabLabels {
-                ForEach(prog.rungs.indices, id: \.self) { k in
-                    if k == prog.current {
-                        Text("Today’s offer").eyebrow(Theme.text).lineLimit(1).fixedSize()
-                    } else {
-                        Color.clear.frame(width: 0, height: 0)
-                    }
-                }
-            }
-            .padding(.top, 3)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label(s, top: top, measured: measured))
-    }
-
-    private func label(_ s: PolicySettings, top: Int?, measured: Bool) -> String {
-        var parts = ["Today’s offer gives everyone \(prog.rungs[safe: prog.current]?.label.lowerFirst ?? "the same offer")"]
-        if let top, let r = prog.rungs[safe: top] { parts.append("Ignitris \(measured ? "gave" : "would give") \(r.label.lowerFirst) most often") }
-        parts.append(prog.rungs.map { "\($0.label), \(Format.price($0.cost))" }.joined(separator: "; "))
-        if prog.rungs.contains(where: { $0.cost > s.approval }) { parts.append("Offers over \(Format.usd(s.approval)) need a yes") }
-        return parts.joined(separator: ". ") + "."
-    }
-}
-
-/// The drawing of the offers as a card of its own, beside the result.
-private struct StepsCard: View {
-    let ws: Workspace
-    let prog: Program
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            DrawingGrid(pitch: 26, strength: 0.8)
-            OffersDrawing(ws: ws, prog: prog, least: 92, most: 260)
-                .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 16)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .panel()
-    }
-}
-
-/// What went out and what was accepted, offer by offer. For a draft, where nothing has gone out, the offers and
-/// what they cost beside their drawing.
-private struct OffersCard: View {
-    @Environment(\.roomy) private var roomy
-    @Environment(\.room) private var room
-    @Environment(\.textScale) private var scale
-    let ws: Workspace
-    let prog: Program
-    var index: String? = nil
-
-    var body: some View {
-        let s = ws.settings(prog)
-        Tile {
-            Caption("Offers", index: index)
-            if let stats = prog.counted {
-                Text("What went out and what was accepted. Today’s offer gives everyone the same thing; Ignitris gives each person the offer worth the most after its cost.")
-                    .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 640, alignment: .leading)
-                    .padding(.top, 6).padding(.bottom, 16)
-                rows(stats, s: s)
-            } else {
-                Text("Today’s offer gives everyone the same thing. Ignitris would give each person the offer worth the most after its cost.")
-                    .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 640, alignment: .leading)
-                    .padding(.top, 6).padding(.bottom, 16)
-                Bento(weights: [1.1, 1], spacing: 22, stackBelow: room >= 700 ? 0 : .infinity, fills: true) {
-                    ZStack(alignment: .top) {
-                        DrawingGrid(pitch: 26, strength: 0.8)
-                        OffersDrawing(ws: ws, prog: prog, least: 128, most: 300).padding(16)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .well(radius: 14)
-                    draftRows(s)
-                }
-            }
-        }
-    }
-
-    private func name(_ k: Int, _ r: Rung, off: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            HStack(spacing: 6) {
-                // The offer's colour, the same as on the rings and the projected mix.
-                SeriesRing(color: ChartInk.rung(k), size: 8)
-                Text(twoDigits(k)).eyebrow(Theme.muted)
-            }
-            .padding(.top, 3.5)
-            // A plain white mark on today's offer. Every row keeps the room for it, so the names line up.
-            Capsule().fill(k == prog.current ? Theme.text : .clear).frame(width: 3).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(r.label).textStyle(.bodyStrong).foregroundStyle(off ? Theme.muted : Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text((off ? "Not allowed by the settings below. " : "") + r.note.inPlainWords.keepAmountsTogether)
-                    .textStyle(.small).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func rows(_ stats: [[Double]], s: PolicySettings) -> some View {
+        let stats = prog.counted ?? []
         let people = stats.map { $0.first ?? 0 }
         let won = stats.map { $0.count > 1 ? $0[1] : 0 }
-        let total = max(people.reduce(0, +), 1)
         let shares = wholeShares(people)
-        let top = max(people.max() ?? 1, 1)
-        let wide = room >= 700
-        let cost = 58 * scale, given = 190 * scale, worked = 92 * scale
-        return VStack(alignment: .leading, spacing: 0) {
-            if wide {
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    Text("Offer").eyebrow().frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Cost").eyebrow().frame(width: cost, alignment: .trailing)
-                    Text("Ignitris gave it to").eyebrow().lineLimit(1).frame(width: given, alignment: .leading)
-                    Text(prog.successVerb.upperFirst).eyebrow().lineLimit(1).frame(width: worked, alignment: .trailing)
-                }
-                .padding(.bottom, 10)
-            }
-            ForEach(Array(prog.rungs.enumerated()), id: \.offset) { k, r in
-                let off = k > s.maxRung
-                let rate = people[k] > 0 ? Format.pct(won[k] / people[k]) : "No data yet"
-                let giveCell = VStack(alignment: .leading, spacing: 5) {
-                    // Without the column headings, the line says what it is.
-                    (Text(wide ? "" : "Given to ").foregroundStyle(Theme.muted)
-                     + Text("\(shares[k])%").foregroundStyle(Theme.text).fontWeight(.semibold)
-                     + Text("\(wide ? " " : " ·") \(Format.int(people[k])) \(people[k] == 1 ? prog.person : prog.people)").foregroundStyle(Theme.muted))
-                        .textStyle(.label).lineLimit(1)
-                    GivenBar(given: people[k] / top, taken: won[k] / top)
-                }
-                let workCell = VStack(alignment: .trailing, spacing: 3) {
-                    Text(rate).textStyle(.bodyStrong).foregroundStyle(people[k] > 0 ? Theme.text : Theme.muted).lineLimit(1).fixedSize()
-                    if people[k] > 0 {
-                        Text("\(Format.int(won[k])) \(prog.successVerb)").textStyle(.small).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
+        // The offer that costs nothing goes to the people likeliest to say yes anyway, so its row shows the highest
+        // share. Without a word on why, the list reads as if offers put people off.
+        let rates = people.indices.map { people[$0] > 0 ? won[$0] / people[$0] : 0 }
+        let free = prog.rungs.indices.first { $0 < people.count && prog.rungs[$0].cost <= 0 && people[$0] > 0 }
+        let freeLeads = free.map { f in rates.indices.allSatisfy { $0 == f || people[$0] <= 0 || rates[f] > rates[$0] } } ?? false
+        let why = freeLeads ? " The people likeliest to say yes anyway get \(prog.rungs[free ?? 0].label.lowerFirst), which is why that row has the highest share who \(prog.successVerb)." : ""
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Offers Ignitris gave").ov(14, .semibold).foregroundStyle(Ov.text)
+                .accessibilityAddTraits(.isHeader)
+            Text("Your usual offer gives everyone the same thing. Ignitris gives each person the offer worth the most after its cost.\(why)")
+                .ov(13).foregroundStyle(Ov.text3).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(Array(prog.rungs.enumerated()), id: \.offset) { k, r in
+                    if k < people.count {
+                        let detail = "\(Format.int(people[k])) \(people[k] == 1 ? prog.person : prog.people) · \(r.cost > 0 ? "costs you \(Format.price(r.cost))" : "costs nothing") · "
+                            + (people[k] > 0 ? "\(Format.pct(won[k] / people[k], 0)) \(prog.successVerb)" : "no result yet")
+                        let marks = offerMarks(prog, k, s)
+                        let share = Text("\(shares[k])%").ov(14).monospacedDigit().foregroundStyle(Ov.text).lineLimit(1).fixedSize()
+                        VStack(alignment: .leading, spacing: 0) {
+                            // The marks sit beside the offer's name, or under it where the column is too narrow.
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(r.label).ov(14).foregroundStyle(Ov.text).lineLimit(1).fixedSize()
+                                    ForEach(marks, id: \.self) { PlainBadge($0) }
+                                    Spacer(minLength: 8)
+                                    share
+                                }
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                        Text(r.label).ov(14).foregroundStyle(Ov.text).fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 8)
+                                        share
+                                    }
+                                    if !marks.isEmpty { HStack(spacing: 6) { ForEach(marks, id: \.self) { PlainBadge($0) } } }
+                                }
+                            }
+                            Text(detail).ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 3)
+                            PlainShareBar(share: Double(shares[k]) / 100).padding(.top, 9)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(r.label): \(shares[k])%, \(detail)\(marks.isEmpty ? "" : ", " + marks.joined(separator: ", "))")
                     }
                 }
-                Hairline()
-                Group {
-                    if wide {
-                        HStack(alignment: .center, spacing: 16) {
-                            name(k, r, off: off)
-                            Numeral(Format.price(r.cost), style: .bodyStrong, tone: off ? Theme.muted : Theme.text, rigid: true)
-                                .frame(width: cost, alignment: .trailing)
-                            giveCell.frame(width: given, alignment: .leading)
-                            workCell.frame(width: worked, alignment: .trailing)
-                        }
-                    } else {
-                        // A narrow page: the name and cost on one line, what happened on the next.
-                        VStack(alignment: .leading, spacing: 9) {
-                            HStack(alignment: .top, spacing: 12) {
-                                name(k, r, off: off)
-                                Numeral(Format.price(r.cost), style: .bodyStrong, tone: off ? Theme.muted : Theme.text, rigid: true)
-                            }
-                            HStack(alignment: .bottom, spacing: 16) {
-                                giveCell.frame(maxWidth: .infinity, alignment: .leading)
-                                // One width in every row, so the bars share a scale.
-                                workCell.frame(width: worked, alignment: .trailing)
-                            }
-                            .padding(.leading, 34 * min(scale, 1.2))
-                        }
-                    }
-                }
-                .padding(.vertical, 11)
-                .frame(maxHeight: .infinity)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(r.label), \(Format.price(r.cost)). Ignitris gave it to \(Format.int(people[k])) \(prog.people), \(shares[k])%. \(people[k] > 0 ? "\(rate) \(prog.successVerb)" : "No data yet").")
             }
-            Hairline()
-            ChipFlow(spacing: 14, lastTrailing: true) {
-                HStack(spacing: 6) {
-                    Capsule().fill(ChartInk.color(0).opacity(0.3)).frame(width: 14, height: 5)
-                    Text("Given").textStyle(.small).foregroundStyle(Theme.muted)
-                }
-                .fixedSize()
-                HStack(spacing: 6) {
-                    Capsule().fill(Color(hex: 0x8CC2FF)).frame(width: 14, height: 5)
-                    Text("Of those, \(prog.successVerb)").textStyle(.small).foregroundStyle(Theme.muted)
-                }
-                .fixedSize()
-                Text("Of the \(Format.int(total)) \(prog.people) decided by Ignitris").textStyle(.small).foregroundStyle(Theme.muted).fixedSize()
-            }
-            .padding(.top, 10)
-            .accessibilityHidden(true)
+            .padding(.top, 18)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    /// A draft: the offers and what they cost. Nobody has been given one yet.
-    private func draftRows(_ s: PolicySettings) -> some View {
-        let cost = 46 * scale
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Text("Offer").eyebrow().frame(maxWidth: .infinity, alignment: .leading)
-                Text("Cost").eyebrow().frame(width: cost, alignment: .trailing)
-            }
-            .padding(.bottom, 10)
-            ForEach(Array(prog.rungs.enumerated()), id: \.offset) { k, r in
-                let off = k > s.maxRung
-                Hairline()
-                HStack(alignment: .center, spacing: 16) {
-                    name(k, r, off: off)
-                    Numeral(Format.price(r.cost), style: .bodyStrong, tone: off ? Theme.muted : Theme.text, rigid: true)
-                        .frame(width: cost, alignment: .trailing)
-                }
-                .padding(.vertical, 12)
-                .frame(maxHeight: .infinity)
-                .accessibilityElement(children: .combine)
-            }
-            Hairline()
-            Text("What each offer would do is projected in the settings below.")
-                .textStyle(.small).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 10)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// How many people were given an offer, and inside that, how many of them it worked for.
-private struct GivenBar: View {
-    let given: Double
-    let taken: Double
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.fg.opacity(0.08))
-                if given > 0 { Capsule().fill(ChartInk.color(0).opacity(0.3)).frame(width: max(4, geo.size.width * min(given, 1))) }
-                if taken > 0 {
-                    Capsule().fill(LinearGradient(colors: [ChartInk.color(0), Color(hex: 0x8CC2FF)], startPoint: .leading, endPoint: .trailing))
-                        .frame(width: max(3, geo.size.width * min(taken, 1)))
-                }
-            }
-        }
-        .frame(height: 6)
-        .accessibilityHidden(true)
-    }
-}
-
-/// A draft's reach: the people on its next send, split the way the settings would split them.
-private struct ReachCard: View {
+/// The offers themselves and what each costs the gym, for a program where nobody has been given one yet.
+private struct OffersTable: View {
     @Environment(\.textScale) private var scale
     let ws: Workspace
     let prog: Program
 
     var body: some View {
         let s = ws.settings(prog)
-        let kept = (prog.volume * s.control / 100).rounded()
-        let decided = prog.volume - kept
-        let unit = UnitGrid.unit(for: prog.volume)
-        Tile(padding: 18) {
-            Caption("Who it would reach")
-            UnitGrid(groups: [(decided, .solid), (kept, .ring)], unit: unit, columns: 24)
-                .frame(maxWidth: 420 * min(scale, 1.25), alignment: .leading)
-                .padding(.top, 12)
-            VStack(alignment: .leading, spacing: 4) {
-                key(.solid, decided, "for Ignitris to decide")
-                key(.ring, kept, "to stay on today’s offer, picked at random")
+        let col = 96 * min(scale, 1.2)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Offers Ignitris would choose from").ov(14, .semibold).foregroundStyle(Ov.text)
+                .accessibilityAddTraits(.isHeader)
+            Text("Your usual offer gives everyone the same thing. Ignitris would give each person the offer worth the most after its cost.")
+                .ov(13).foregroundStyle(Ov.text3).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+            HStack(spacing: 16) {
+                Text("Offer").frame(maxWidth: .infinity, alignment: .leading)
+                Text("Costs you").frame(width: col, alignment: .trailing)
             }
-            .padding(.top, 10)
-            Text("Each mark is \(Format.plural(Int(unit), prog.person, prog.people)).")
-                .textStyle(.small).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
+            .ov(13).foregroundStyle(Ov.text3).lineLimit(1)
+            .padding(.top, 16).padding(.bottom, 9)
+            .accessibilityHidden(true)
+            ForEach(Array(prog.rungs.enumerated()), id: \.offset) { k, r in
+                let marks = offerMarks(prog, k, s)
+                let off = k > s.maxRung
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(r.label).ov(14).foregroundStyle(off ? Ov.text3 : Ov.text).fixedSize(horizontal: false, vertical: true)
+                            ForEach(marks, id: \.self) { PlainBadge($0) }
+                        }
+                        Text(r.note.inPlainWords.keepAmountsTogether).ov(13).foregroundStyle(Ov.text3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(r.cost > 0 ? Format.price(r.cost) : "Nothing").ov(14).foregroundStyle(off ? Ov.text3 : Ov.text)
+                        .lineLimit(1).frame(width: col, alignment: .trailing)
+                }
+                .padding(.vertical, 11)
+                .overlay(alignment: .top) { PlainRule() }
+                .accessibilityElement(children: .combine)
+            }
+            PlainRule()
+            Text("What each offer is projected to do is worked out in the settings below.")
+                .ov(13).foregroundStyle(Ov.text3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func key(_ kind: Swatch.Kind, _ n: Double, _ label: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Swatch(kind: kind)
-            (Text(Format.int(n)).foregroundStyle(Theme.text).fontWeight(.semibold) + Text(" \(label)").foregroundStyle(Theme.muted))
-                .textStyle(.label).fixedSize(horizontal: false, vertical: true)
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1296,7 +1002,7 @@ private struct SettingsCard: View {
     let ws: Workspace
     let prog: Program
     let e: Estimate?
-    var index: String? = nil
+    let grid: PageGrid
     /// Told whenever the form starts or stops having changes that are not saved.
     var onUnsaved: (Bool) -> Void = { _ in }
     @State private var draft: PolicySettings?
@@ -1306,41 +1012,40 @@ private struct SettingsCard: View {
         let current = draft ?? saved
         let unsaved = draft != nil && draft != saved
         let binding = Binding<PolicySettings>(get: { draft ?? saved }, set: { draft = $0 })
-        Bento(weights: Side.weights, stackBelow: roomy ? 0 : .infinity, limits: Side.limits) {
-            Tile {
-                Caption("Settings", index: index)
+        Split(grid: grid) {
+            VStack(alignment: .leading, spacing: 0) {
+                Caption("Settings")
                 Text("Change a setting and the projection updates straight away. Nothing changes for real until you save.")
-                    .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6).padding(.bottom, 8)
+                    .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4).padding(.bottom, 8)
                 SettingsForm(prog: prog, s: binding)
-                Spacer(minLength: 0)
-                Hairline()
+                PlainRule()
                 ChipFlow(spacing: 10, lastTrailing: true) {
                     if unsaved {
                         HStack(spacing: 7) {
                             StatusDot(color: Theme.caution, size: 7)
-                            Text("Unsaved changes").textStyle(.label).foregroundStyle(Theme.text)
+                            Text("Unsaved changes").ov(13).foregroundStyle(Ov.text)
                         }
                         .fixedSize()
-                        .padding(.vertical, 9)
+                        .padding(.vertical, 8)
                     }
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         Button("Undo Changes") { draft = nil }
-                            .buttonStyle(.secondaryAction)
+                            .buttonStyle(OvButtonStyle(primary: false))
                             .disabled(!unsaved)
                         Button("Save Settings") {
                             if let d = draft { model.saveSettings(prog, d) }
                             draft = nil
                         }
-                        .buttonStyle(ConsoleButtonStyle(kind: unsaved ? .primary : .secondary))
+                        .buttonStyle(OvButtonStyle(primary: unsaved))
                         .disabled(!unsaved || !isValid(current))
                     }
                     .fixedSize()
                 }
-                .controlSize(.large)
                 .padding(.top, 14)
             }
-            Projection(ws: ws, prog: prog, s: current, saved: saved, e: e)
+        } right: {
+            Projection(ws: ws, prog: prog, s: current, saved: saved, e: e, wide: grid.wide)
         }
         .onChange(of: unsaved) { _, now in onUnsaved(now) }
     }
@@ -1372,8 +1077,8 @@ private struct SettingsForm: View {
                 MoneyField(label: budget, value: $s.budget, warning: s.budget < 0)
             }
             Hairline()
-            field("Kept on today’s offer", note: "The comparison group, picked at random. Between 5% and 50%: without it, nothing can be proven.") {
-                ShareStepper(label: "Kept on today’s offer", value: $s.control, range: PolicySettings.controlRange, step: 5)
+            field("Kept on your usual offer", note: "The comparison group, picked at random. Between 5% and 50%: without it, nothing can be proven.") {
+                ShareStepper(label: "Kept on your usual offer", value: $s.control, range: PolicySettings.controlRange, step: 5)
             }
         }
     }
@@ -1459,7 +1164,7 @@ private struct OfferMenu: View {
     }
 }
 
-/// A share stepped up and down in fives, with a row of marks that shows where it sits in its range.
+/// A share stepped up and down in fives: a field like the others, with a step each side of the number.
 private struct ShareStepper: View {
     @Environment(\.textScale) private var scale
     let label: String
@@ -1468,25 +1173,18 @@ private struct ShareStepper: View {
     var step: Double = 5
 
     var body: some View {
-        let marks = Int(((range.upperBound - range.lowerBound) / step).rounded()) + 1
-        let lit = Int(((value - range.lowerBound) / step).rounded()) + 1
-        HStack(spacing: 11) {
-            round("minus", on: value > range.lowerBound, says: "Keep fewer") { value = max(range.lowerBound, value - step) }
-            HStack(spacing: 3) {
-                ForEach(0..<marks, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(i < lit ? Theme.text : Color.fg.opacity(0.14))
-                        .frame(width: 5, height: 14)
-                }
-            }
-            Text("\(Int(value))%").textStyle(.bodyStrong).foregroundStyle(Theme.text)
-                .frame(width: 40 * scale, alignment: .trailing)
-            round("plus", on: value < range.upperBound, says: "Keep more") { value = min(range.upperBound, value + step) }
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        HStack(spacing: 0) {
+            StepKey(symbol: "minus", on: value > range.lowerBound, says: "Keep fewer") { value = max(range.lowerBound, value - step) }
+            Text("\(Int(value))%").textStyle(.body).foregroundStyle(Theme.text).monospacedDigit()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+            StepKey(symbol: "plus", on: value < range.upperBound, says: "Keep more") { value = min(range.upperBound, value + step) }
         }
-        .padding(5)
-        .background(Theme.well, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.lineStrong, lineWidth: 1))
-        .fixedSize()
+        .padding(.horizontal, 3)
+        .frame(width: 150 * scale)
+        .background(Color(hex: 0x16171A), in: shape)
+        .overlay(shape.strokeBorder(Color(hex: 0x37393E), lineWidth: 1))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue("\(Int(value))%")
@@ -1498,18 +1196,28 @@ private struct ShareStepper: View {
             }
         }
     }
+}
 
-    private func round(_ symbol: String, on: Bool, says: String, _ action: @escaping () -> Void) -> some View {
+/// The minus or plus at one end of a stepped field.
+private struct StepKey: View {
+    @Environment(\.textScale) private var scale
+    let symbol: String
+    let on: Bool
+    let says: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
         Button(action: action) {
             Glyph(symbol, size: 11 * min(scale, 1.25)).foregroundStyle(Theme.text)
-                .frame(width: 28 * min(scale, 1.25), height: 28 * min(scale, 1.25))
-                .background(Color.fg.opacity(0.1), in: Circle())
-                .overlay(Circle().strokeBorder(LinearGradient(colors: [Color.fg.opacity(0.2), Color.fg.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
-                .contentShape(Circle())
+                .frame(width: 30 * min(scale, 1.25), height: 28 * min(scale, 1.25))
+                .background(Color.fg.opacity(hover && on ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!on)
-        .opacity(on ? 1 : 0.35)
+        .opacity(on ? 1 : 0.3)
+        .onHover { hover = $0 }
         .help(says)
     }
 }
@@ -1519,7 +1227,6 @@ private struct ShareStepper: View {
 /// measured figure with the model's own estimate of it: it shows what the next period would bring at the measured
 /// gain, and, once a setting is changed, how far each measure is projected to move.
 private struct Projection: View {
-    @Environment(\.roomy) private var roomy
     @Environment(\.room) private var room
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let ws: Workspace
@@ -1528,23 +1235,21 @@ private struct Projection: View {
     let s: PolicySettings
     let saved: PolicySettings
     let e: Estimate?
+    /// True when it stands in the page's third column, beside the form.
+    let wide: Bool
 
     var body: some View {
         let sim = Policy.simulate(prog, s)
         let was = Policy.simulate(prog, saved)
-        Tile {
+        VStack(alignment: .leading, spacing: 0) {
             Caption("Projected with these settings")
-            if roomy || room < 620 {
-                // Beside a taller form the card has height to spare: it is shared between the three parts.
+            if wide || room < 620 {
                 spend(sim).padding(.top, 14)
-                Spacer(minLength: 16)
-                Hairline()
+                PlainRule().padding(.top, 16)
                 facts(sim, was)
-                Hairline()
-                Spacer(minLength: 14)
-                moves(sim, was)
-                Spacer(minLength: 14)
-                foot
+                PlainRule()
+                moves(sim, was).padding(.top, 16)
+                foot.padding(.top, 14)
             } else {
                 // Under the form instead of beside it: two columns.
                 HStack(alignment: .top, spacing: 28) {
@@ -1562,21 +1267,28 @@ private struct Projection: View {
         }
     }
 
+    /// The spend as a number, and how much of the budget it is as a thin bar.
     private func spend(_ sim: Simulation) -> some View {
         let share = s.budget > 0 ? sim.totalSpend / s.budget : 0
-        return HStack(alignment: .center, spacing: 18) {
-            RingGauge(share: share, size: 92, line: 7, tone: sim.budgetBinding ? Theme.caution : nil) {
-                if s.budget > 0 { Numeral(Format.pct(min(share, 1), 0), style: .title) }
+        let words = s.budget > 0
+            ? "\(Format.pct(min(share, 1), 0)) of the \(Format.usd(s.budget)) budget\(sim.budgetBinding ? ". Ignitris is holding offers back to stay under it." : "")"
+            : "No budget limit is set"
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Projected spend on offers, \(prog.volumeLabel)").ov(13).foregroundStyle(Ov.text3)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Format.usd(sim.totalSpend)).ov(26).monospacedDigit().foregroundStyle(Ov.text).lineLimit(1)
+                .contentTransition(.numericText(value: sim.totalSpend))
+                .padding(.top, 4)
+            if s.budget > 0 {
+                PlainShareBar(share: min(share, 1), color: sim.budgetBinding ? Ov.waiting : Ov.accent)
+                    .animation(reduceMotion || AppModel.isSnapshot ? nil : .easeOut(duration: 0.35), value: share)
+                    .padding(.top, 10)
             }
-            .animation(reduceMotion || AppModel.isSnapshot ? nil : .easeOut(duration: 0.35), value: share)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Projected spend on offers, \(prog.volumeLabel)").eyebrow().fixedSize(horizontal: false, vertical: true)
-                Numeral(Format.usd(sim.totalSpend), style: .bigMetric, rigid: true)
-                Text(s.budget > 0 ? "of the \(Format.usd(s.budget)) budget\(sim.budgetBinding ? ". Ignitris is holding offers back to stay under it." : "")" : "No budget limit is set")
-                    .textStyle(.label).foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(words.keepAmountsTogether).ov(13).foregroundStyle(Ov.text3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
@@ -1585,7 +1297,7 @@ private struct Projection: View {
             // Measured already: the next period at the measured gain, moved by whatever the form has changed.
             Fact(label: "\(prog.people.upperFirst) for Ignitris to decide", value: Format.int(sim.decided))
             Hairline()
-            Fact(label: "Extra value, projected", value: Format.usdSigned((e.diff + sim.gain - was.gain) * sim.decided))
+            Fact(label: "Extra money, projected", value: Format.usdSigned((e.diff + sim.gain - was.gain) * sim.decided))
             Hairline()
             Fact(label: "Approvals needed", value: approvals(sim))
             if !e.isClear && ws.clearSince(prog) == nil {
@@ -1593,13 +1305,13 @@ private struct Projection: View {
                 Fact(label: "Likely to be proven", value: provenText(sim))
             }
         } else {
-            Fact(label: "Gain per \(prog.person), projected", value: Format.usdSigned(sim.gain, 2))
+            Fact(label: "Extra per \(prog.person), projected", value: Format.usdSigned(sim.gain, 2))
             Hairline()
-            Fact(label: "Extra value, projected", value: Format.usdSigned(sim.totalGain))
+            Fact(label: "Extra money, projected", value: Format.usdSigned(sim.totalGain))
             Hairline()
             Fact(label: "\(prog.success), projected", value: Format.pct(sim.successRate))
             Hairline()
-            Fact(label: "On today’s offer, projected", value: Format.pct(sim.baseSuccessRate))
+            Fact(label: "On your usual offer, projected", value: Format.pct(sim.baseSuccessRate))
             Hairline()
             Fact(label: "Approvals needed", value: approvals(sim))
             Hairline()
@@ -1615,8 +1327,8 @@ private struct Projection: View {
         let step: Double = sim.decided >= 500 ? 10 : 1
         return VStack(alignment: .leading, spacing: 0) {
             if e != nil, s != saved {
-                Text("Against the saved settings").eyebrow()
-                Fact(label: "Gain per \(prog.person)", value: moved(Format.usdSigned(sim.gain - was.gain, 2), by: sim.gain - was.gain, small: 0.005))
+                Text("Against the saved settings").ov(13).foregroundStyle(Ov.text3)
+                Fact(label: "Extra per \(prog.person)", value: moved(Format.usdSigned(sim.gain - was.gain, 2), by: sim.gain - was.gain, small: 0.005))
                     .padding(.top, 4)
                 Hairline()
                 Fact(label: prog.success, value: moved(Format.pts(sim.successRate - was.successRate), by: sim.successRate - was.successRate, small: 0.0005))
@@ -1626,7 +1338,7 @@ private struct Projection: View {
                                                             by: sim.totalSpend.rounded() - was.totalSpend.rounded(), small: 0.5))
                 Hairline().padding(.bottom, 14)
             }
-            Text(e != nil ? "Offers going out, projected" : "Offer mix, projected").eyebrow().padding(.bottom, 9)
+            Text(e != nil ? "Offers going out, projected" : "Offer mix, projected").ov(13).foregroundStyle(Ov.text3).padding(.bottom, 9)
             MixBar(mix: shares, labels: prog.rungs.map(\.label),
                    values: e != nil ? shares.map { about(($0 * sim.decided / step).rounded() * step) } : whole.map { "\($0)%" })
         }
@@ -1634,7 +1346,7 @@ private struct Projection: View {
 
     private var foot: some View {
         Text("Worked out from \(Format.int(Double(prog.population.count))) recent \(prog.people).")
-            .textStyle(.small).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
     }
 
     /// The projected share of people given each offer. For a measured program it starts from what Ignitris has
@@ -1721,49 +1433,52 @@ private struct TrustSection: View {
     @Environment(\.room) private var room
     let ws: Workspace
     let prog: Program
-    var index: String? = nil
+    let grid: PageGrid
+
+    /// True when the program has at least one check to show.
+    static func has(_ prog: Program) -> Bool {
+        prog.calibration?.isEmpty == false || prog.fairness?.isEmpty == false || prog.byClub?.isEmpty == false
+    }
 
     var body: some View {
         let cal = prog.calibration.flatMap { $0.isEmpty ? nil : $0 }
         let fair = prog.fairness.flatMap { $0.isEmpty ? nil : $0 }
         let clubs = prog.byClub.flatMap { $0.isEmpty ? nil : $0 }
         let site = model.vertical.site
-        let checks = [cal != nil ? "does the chance Ignitris gave match what happened" : nil,
+        let checks = [cal != nil ? "did the chance Ignitris expected match what happened" : nil,
                       clubs != nil ? "does the result hold \(site) by \(site)" : nil,
                       fair != nil ? "does it treat people of every age the same" : nil].compactMap { $0 }
         if !checks.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        if let index { Text(index).eyebrow(Theme.faint).accessibilityHidden(true) }
-                        Text("Can you trust it?").textStyle(.title).foregroundStyle(Theme.text)
-                    }
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Caption("Can you trust it?")
                     Text(lede(checks))
-                        .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.top, 6)
                 // One small check fits beside the locations even on a narrower page; two need the full width.
                 let both = cal != nil && fair != nil
                 if let clubs, cal != nil || fair != nil, roomy || (!both && room >= 700) {
                     // Two halves: the gap between them is the gap between the second and third tile above.
-                    Bento(weights: [1, 1]) {
-                        VStack(spacing: 16) {
+                    Bento(weights: [1, 1], spacing: grid.gap) {
+                        VStack(spacing: 24) {
                             if let cal { CalibrationCard(prog: prog, points: cal) }
+                            if cal != nil, fair != nil { PlainRule() }
                             if let fair { FairnessCard(prog: prog, rows: fair).fixedSize(horizontal: false, vertical: cal != nil) }
                         }
                         ClubsCard(prog: prog, clubs: clubs)
                     }
                 } else if let clubs, cal != nil || fair != nil {
                     // Less room: the two small checks side by side (or one above the other), the locations below.
-                    Bento(stackBelow: room >= 700 ? 0 : .infinity) {
+                    Bento(spacing: 36, stackBelow: room >= 700 ? 0 : .infinity) {
                         if let cal { CalibrationCard(prog: prog, points: cal) }
                         if let fair { FairnessCard(prog: prog, rows: fair) }
                     }
+                    PlainRule()
                     ClubsCard(prog: prog, clubs: clubs)
                 } else if let clubs {
                     ClubsCard(prog: prog, clubs: clubs)
                 } else {
-                    Bento(stackBelow: room >= 700 ? 0 : .infinity) {
+                    Bento(spacing: 36, stackBelow: room >= 700 ? 0 : .infinity) {
                         if let cal { CalibrationCard(prog: prog, points: cal) }
                         if let fair { FairnessCard(prog: prog, rows: fair) }
                     }
@@ -1787,9 +1502,9 @@ private struct CalibrationCard: View {
     var body: some View {
         let top = max(10, (points.map { max($0.predicted, $0.actual) }.max() ?? 10) * 1.1)
         Tile {
-            Caption("Chance given, and what happened")
-            Text("Each ring is a group of \(prog.people) Ignitris gave a similar chance. On the dashed line, the chance was right.")
-                .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            Caption("The chance Ignitris expected, and what happened", minor: true)
+            Text("Each ring is a group of \(prog.people) with a similar chance. On the dashed line, what Ignitris expected is exactly what happened.")
+                .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             Chart {
                 // On this line the chance given was exactly what happened.
                 ForEach([0.0, top], id: \.self) { v in
@@ -1805,9 +1520,8 @@ private struct CalibrationCard: View {
                     PointMark(x: .value("Given", p.predicted), y: .value("Happened", p.actual))
                         .symbol {
                             let d = max(7, Double(min(400, max(30, p.n / 4))).squareRoot() * 0.72)
-                            Circle().fill(Theme.card).frame(width: d, height: d)
-                                .overlay(Circle().strokeBorder(Color(hex: 0x8CC2FF), lineWidth: 1.6))
-                                .shadow(color: ChartInk.color(0).opacity(0.45), radius: 4)
+                            Circle().fill(Ov.page).frame(width: d, height: d)
+                                .overlay(Circle().strokeBorder(Ov.accent, lineWidth: 1.6))
                         }
                 }
             }
@@ -1827,12 +1541,12 @@ private struct CalibrationCard: View {
                     AxisValueLabel { if let d = v.as(Double.self) { Text(Format.num(d)).textStyle(.small).foregroundStyle(Theme.muted).fixedSize().environment(\.textScale, scale) } }
                 }
             }
-            .chartXAxisLabel(position: .bottom, alignment: .center) { Text("Chance Ignitris gave (%)").eyebrow().environment(\.textScale, scale) }
+            .chartXAxisLabel(position: .bottom, alignment: .center) { Text("Chance Ignitris expected (%)").eyebrow().environment(\.textScale, scale) }
             .chartYAxisLabel(position: .top, alignment: .leading) { Text("Share who \(prog.successVerb) (%)").eyebrow().environment(\.textScale, scale) }
             .chartLegend(.hidden)
             .frame(minHeight: 230 * min(scale, 1.3), idealHeight: 230 * min(scale, 1.3), maxHeight: .infinity)
             .padding(.top, 14)
-            .accessibilityLabel("Chance given against what happened, group by group")
+            .accessibilityLabel("Chance expected against what happened, group by group")
         }
     }
 }
@@ -1851,10 +1565,10 @@ private struct FairnessCard: View {
         let gaps = rows.map { (($0.rate - all) * 1000).rounded() / 10 }
         let span = max(5, (gaps.map { abs($0) }.max() ?? 0).rounded(.up))
         Tile {
-            Caption("Fairness by age")
-            Text("Age is never used to decide. It’s kept only for this check. The middle line is all ages together; each dot is one age group.")
-                .textStyle(.label).foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            Caption("Fairness by age", minor: true)
+            Text("Age is never used to decide. It’s kept only for this check, which covers the \(Format.int(people)) \(prog.people) whose age is on file. The middle line is all ages together; each dot is one age group.")
+                .ov(13).foregroundStyle(Ov.text3)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             // With room, each row has its dot on a rule; without, the numbers alone. A heading is never broken
             // inside a word.
             ViewThatFits(in: .horizontal) {
@@ -1865,12 +1579,14 @@ private struct FairnessCard: View {
         }
     }
 
-    private func word(_ gap: Double) -> String { abs(gap) < 0.05 ? "The same" : Format.pts(gap / 100) }
+    private func word(_ gap: Double) -> String { abs(gap) < 0.05 ? "The same" : points(Format.pts(gap / 100)) }
+    /// "+1.2 pts" in whole words.
+    private func points(_ s: String) -> String { s.replacingOccurrences(of: "pts", with: "points").replacingOccurrences(of: "pt", with: "point") }
 
     private func table(gaps: [Double], span: Double, strip: Bool) -> some View {
         let head = "\(prog.successVerb.upperFirst), against all ages"
-        // Room for the widest figure, "+1.2 pts".
-        let figure = 60 * scale
+        // Room for the widest figure, "+1.2 points".
+        let figure = 78 * scale
         return Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 0) {
             GridRow(alignment: .lastTextBaseline) {
                 Text("Age").eyebrow().fixedSize()
@@ -1919,9 +1635,9 @@ private struct FairnessCard: View {
                     // The ends of the rule, in points.
                     ZStack {
                         HStack(spacing: 0) {
-                            Text(Format.pts(-span / 100, 0)).fixedSize()
+                            Text(points(Format.pts(-span / 100, 0))).fixedSize()
                             Spacer(minLength: 4)
-                            Text(Format.pts(span / 100, 0)).fixedSize()
+                            Text(points(Format.pts(span / 100, 0))).fixedSize()
                         }
                         Text("0").fixedSize()
                     }
@@ -1986,9 +1702,9 @@ private struct ClubsCard: View {
         let least = 28 * scale, axisH = 24 * scale, inset: CGFloat = 24
         let site = model.vertical.site
         Tile {
-            Caption("Gain per \(prog.person), \(site) by \(site)")
-            Text("Each \(site) has fewer \(prog.people), so its likely range is wider. What matters is that they lean the same way.")
-                .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            Caption("Extra per \(prog.person), \(site) by \(site)", minor: true)
+            Text(reading(rows.map(\.1)).keepAmountsTogether)
+                .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             GeometryReader { geo in
                 // The rows share whatever height the card is given.
                 let rowH = max(least, (geo.size.height - axisH) / CGFloat(max(rows.count, 1)))
@@ -2014,14 +1730,13 @@ private struct ClubsCard: View {
                             let a = x(row.1.lo), b = x(row.1.hi)
                             // The likely range: a soft band with a hairline round it.
                             let band = Path(roundedRect: CGRect(x: a, y: y - 3.5, width: max(b - a, 1), height: 7), cornerRadius: 3.5)
-                            // Blue for a location leaning up, coral for one leaning down: the band in the same ink.
-                            let tone = row.1.diff < 0 ? Theme.negative : Color(hex: 0x8CC2FF)
-                            let ink = row.1.diff < 0 ? Theme.negative : ChartInk.color(0)
-                            ctx.fill(band, with: .color(ink.opacity(0.16)))
-                            ctx.stroke(band, with: .color(ink.opacity(0.38)), lineWidth: 1)
+                            // One ink for every row. A location under $0 whose range still reaches over it is not a
+                            // loss, and a red row would say it was: where each one stands against $0 says enough.
+                            ctx.fill(band, with: .color(Ov.accent.opacity(0.14)))
+                            ctx.stroke(band, with: .color(Ov.accent.opacity(0.34)), lineWidth: 1)
                             let c = CGPoint(x: x(row.1.diff), y: y)
-                            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 6.5, y: c.y - 6.5, width: 13, height: 13)), with: .color(Theme.card))
-                            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(tone))
+                            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 6.5, y: c.y - 6.5, width: 13, height: 13)), with: .color(Ov.page))
+                            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(Ov.accent))
                         }
                         for t in ticks {
                             var tick = Path(); tick.move(to: CGPoint(x: x(t), y: plotH)); tick.addLine(to: CGPoint(x: x(t), y: plotH + 4))
@@ -2035,7 +1750,7 @@ private struct ClubsCard: View {
                     VStack(alignment: .trailing, spacing: 0) {
                         ForEach(rows, id: \.0) { _, est in
                             Text(Format.usdSigned(est.diff, 2)).textStyle(.label).monospacedDigit()
-                                .foregroundStyle(est.diff < 0 ? Theme.negative : Theme.text)
+                                .foregroundStyle(Theme.text)
                                 .lineLimit(1).frame(height: rowH, alignment: .trailing)
                         }
                     }
@@ -2049,33 +1764,41 @@ private struct ClubsCard: View {
     }
 }
 
+private extension ClubsCard {
+    /// How to read the rows: how many stand above $0, why each range is wide, and that one under $0 is not a
+    /// loss while its range still reaches over it.
+    func reading(_ rows: [Estimate]) -> String {
+        let site = model.vertical.site, sites = model.vertical.sites
+        let above = rows.filter { $0.diff > 0 }.count
+        let under = rows.filter { $0.diff < 0 }
+        var s = "\(above) of \(rows.count) \(rows.count == 1 ? site : sites) \(above == 1 ? "is" : "are") above $0. One \(site) has far fewer \(prog.people) than all of them together, so its likely range is wide."
+        if !under.isEmpty, under.allSatisfy({ $0.hi > 0 }) {
+            s += under.count == 1 ? " The one under $0 still reaches over it, so it is not clear yet rather than a loss."
+                                  : " The \(under.count) under $0 still reach over it, so they are not clear yet rather than losses."
+        }
+        return s
+    }
+}
+
 // MARK: History
 
 private struct HistoryCard: View {
     let ws: Workspace
     let prog: Program
-    var index: String? = nil
 
     var body: some View {
         let entries = ws.changes(prog).sorted { $0.at > $1.at }
-        Tile {
-            Bento(weights: [1, 2.4], spacing: 32, stackBelow: 620) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Caption("History", index: index)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Numeral("\(entries.count)", style: .bigMetric, rigid: true)
-                        Text(entries.count == 1 ? "entry" : "entries").textStyle(.label).foregroundStyle(Theme.muted)
-                    }
-                    .padding(.top, 6)
-                    Text("Every decision about this program, newest first. Changes made here are also in the audit trail.")
-                        .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 4)
-                }
-                // The newest entry has a white dot; the rest are dim.
-                Rail(entries: entries.enumerated().map { i, c in
-                    Rail.Entry(when: Format.when(c.at, now: .now), text: c.what.inPlainWords, detail: c.who, tone: i == 0 ? Theme.text : nil)
-                })
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            Caption("History")
+            Text("Every decision about this program, newest first. The Data page keeps the full record.")
+                .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+            // The newest entry has a dark dot; the rest are dim.
+            Rail(entries: entries.enumerated().map { i, c in
+                Rail.Entry(when: Format.when(c.at, now: .now), text: c.what.inPlainWords, detail: c.who, tone: i == 0 ? Theme.text : nil)
+            })
+            .padding(.top, 18)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

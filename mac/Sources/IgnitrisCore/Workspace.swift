@@ -196,7 +196,7 @@ public struct Workspace: Sendable {
             if let prog = programs[programID] {
                 let what: String
                 switch to {
-                case .always: what = "Switched \(prog.name) to always on. \(Int(settings(prog).control))% of \(prog.people) stay on today’s offer so the result stays measured."
+                case .always: what = "Switched \(prog.name) to always on. \(Int(settings(prog).control))% of \(prog.people) stay on your usual offer so the result stays measured."
                 case .pilot: what = "Approved the \(prog.name) pilot."
                 default: what = "Moved \(prog.name) to \(to.label.lowercased())."
                 }
@@ -218,7 +218,7 @@ public struct Workspace: Sendable {
             log(r, program: programID, what: "Switched on \((programs[programID]?.name ?? GymSetup.info(programID).name).lowercased()).")
         case let .listMade(programID, round, people, control, _):
             log(r, program: programID, what: "Made come-back list \(round): \(Format.plural(people, "former member", "former members")). "
-                + "\(Format.plural(control, "stays", "stay")) on today’s offer so the gain can be measured.")
+                + "\(Format.plural(control, "stays", "stay")) on your usual offer so the gain can be measured.")
         case let .listDropped(programID, round):
             log(r, program: programID, what: "Set come-back list \(round) aside before it was handed over. Nobody on it was written to, and they can go on the next list.")
         case let .listHandedOver(programID, round, people, file, _):

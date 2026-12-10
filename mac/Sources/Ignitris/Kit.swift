@@ -600,9 +600,10 @@ struct SectionRail: View {
                             guard let at else { return 0 }
                             return max(0, 1 - abs(y - at) / 34)
                         }
-                        // Fine ticks for the body of the page.
+                        // Fine ticks for the body of the page, only while the pointer is on the rail: at rest it is
+                        // one dash for each section and nothing else.
                         var y: CGFloat = 0
-                        while y <= height {
+                        while at != nil, y <= height {
                             let w = 4 + 5 * reach(y)
                             let on = seen.contains(y)
                             ctx.fill(Path(CGRect(x: size.width - w, y: y.rounded(), width: w, height: 1)),
@@ -613,8 +614,10 @@ struct SectionRail: View {
                         for (title, at) in places {
                             let on = seen.contains(at) || title == near?.0
                             let w = 10 + 10 * reach(at)
+                            // Quiet until the pointer is on the rail.
+                            let ink = pointer == nil ? (on ? 0.4 : 0.18) : (on ? 0.95 : 0.4)
                             ctx.fill(Path(roundedRect: CGRect(x: size.width - w, y: at.rounded() - 0.5, width: w, height: 2), cornerRadius: 1),
-                                     with: .color(Color.fg.opacity(on ? 0.95 : 0.4)))
+                                     with: .color(Color.fg.opacity(ink)))
                         }
                     }
                     .frame(width: 22, height: height + 2)

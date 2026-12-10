@@ -20,7 +20,7 @@ import IgnitrisStore
 enum ScreenShots {
     static let all = ["intro", "welcome", "signin", "overview", "programs", "people", "person", "approvals", "data", "report",
                       "setup1", "setup2", "setup3", "setup4", "places", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb",
-                      "change-offer", "reimport"] + winbackScenes
+                      "change-offer", "reimport", "overview-popups"] + winbackScenes
 
     /// A gym's win-backs, in the order they happen. Each scene takes the made-up gym as far as it needs and no
     /// further, so they are drawn in this order. The last one moves the clock on a month: keep them at the end.
@@ -193,6 +193,12 @@ enum ScreenShots {
                     : scene.hasPrefix("own-report") ? .report : .winbacks
                 view = AnyView(MainHost())
                 wait = 1.2
+            case "overview-popups":
+                // The calendar behind Overview's dates, and the day chooser beside today's offers.
+                sample(model)
+                guard let ws = model.workspace else { continue }
+                view = AnyView(OverviewPopups(ws: ws))
+                size = CGSize(width: 900, height: 620)
             case "change-offer":
                 // The Change offer sheet over the People page. --page 0…2 opens it at Offer, Reason or Check.
                 sample(model)
