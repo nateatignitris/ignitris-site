@@ -265,6 +265,13 @@ enum ScreenShots {
             let out = folder.appendingPathComponent("\(scene).png")
             if await draw(view, model: model, size: size, wait: wait, to: out) { print(out.path) }
             else { FileHandle.standardError.write(Data("Couldn’t draw \(scene)\n".utf8)) }
+            // With `--pdf`, the sample's report and any of a gym's own pages also save the report exactly as
+            // Export PDF writes it, or say that there is nothing to export yet.
+            if scene == "report" || scene.hasPrefix("own-"), CommandLine.arguments.contains("--pdf") {
+                let file = folder.appendingPathComponent("\(scene).pdf")
+                if let pdf = Exporter.reportPDF(model) { try? pdf.write(to: file); print(file.path) }
+                else { print("\(scene): no report to export yet") }
+            }
             if scene.hasPrefix("setup") || scene == "places" {
                 model.closeSetup()
                 SetupScene.page = nil
