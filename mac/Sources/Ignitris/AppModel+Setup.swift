@@ -4,12 +4,14 @@ import IgnitrisStore
 
 /// The screens of a gym that has set up but has no daily data yet.
 enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
-    case start, winbacks, members, setup
+    case start, overview, winbacks, members, report, setup
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .start: "Getting started"
+        case .overview: "Overview"
+        case .report: "Report"
         case .winbacks: "Win-backs"
         case .members: "Members"
         case .setup: "Your setup"
@@ -19,6 +21,8 @@ enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
     var icon: String {
         switch self {
         case .start: "flag.checkered"
+        case .overview: "square.grid.2x2"
+        case .report: "chart.bar.doc.horizontal"
         case .winbacks: "arrow.counterclockwise"
         case .members: "person.2"
         case .setup: "list.bullet.rectangle"

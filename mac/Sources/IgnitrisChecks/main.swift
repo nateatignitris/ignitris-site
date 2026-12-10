@@ -737,6 +737,72 @@ winbacks: do {
     check(wp.rungStats?.ignitris.map { $0[0] }.reduce(0, +) == t.n[0] && wp.byClub?.map(\.club) == ["Eastgate", "No location", "Riverside"].filter { c in after.people.contains { $0.club == c } },
           "results by offer and by location")
 
+    // What Overview and Report read. A gym's own result is never a gain, a fee or "proven" from too few people.
+    let wClock = WallClock(dayShift: 0, calendar: cal)
+    if let p0 = w.programs["winback"], let l0 = p0.lists {
+        check(w.lead?.id == "winback" && w.standing(p0) == .none && w.estimate(p0) == nil && w.fee(p0) == 0 && !w.proven(p0) && w.series(p0).isEmpty,
+              "a list that waits is no result")
+        check(l0.made == 1 && l0.out == 0 && l0.people == n1 && l0.kept == r1.controls && l0.asked == 0 && l0.back == 0
+              && l0.toCheck == ListsSummary.ToCheck(round: 1, people: n1, kept: r1.controls, needYes: needing.count), "where a waiting list stands: \(l0.people) people, \(l0.kept) kept")
+    } else { check(false, "a waiting list is summed up") }
+    var out1 = free
+    out1.sent[1] = book.sent[1]
+    out1.counts[1] = c1
+    let wOut = Workspace(snapshot: base.withWinbacks(out1, pool: nil, now: local("2026-12-20T09:00:00"), calendar: cal), clock: wClock)
+    if let p1 = wOut.programs["winback"], let l1 = p1.lists {
+        let igSoFar = r1.entries.filter { !$0.control && c1.back.contains($0.id) }.count
+        check(wOut.standing(p1) == .waiting && wOut.estimate(p1) == nil && wOut.fee(p1) == 0 && wOut.clearSince(p1) == nil, "a list that is out is waited for, not reported")
+        check(l1.out == 1 && l1.settled == 0 && l1.waiting == ListsSummary.Out(round: 1, people: n1, sent: "2026-12-09", settles: "2027-01-08", backSoFar: 4)
+              && l1.back == igSoFar && l1.asked == n1 - r1.controls - igSoFar && l1.notBack == 0 && l1.keptBack == 4 - igSoFar && l1.lastSent == "2026-12-09",
+              "who is with the front desk and who is back so far: \(l1.asked) and \(l1.back)")
+    } else { check(false, "a list that is out is summed up") }
+    if let l2 = wp.lists, let e2 = w2.estimate(wp) {
+        check(w2.standing(wp) == .early && !w2.enough(wp) && !w2.proven(wp) && w2.fee(wp) == 0 && w2.series(wp).isEmpty && w2.clearSince(wp) == nil && wp.proofs?.count == 1,
+              "five people back is too early to say: no gain is shown and nothing is owed")
+        check(l2.settled == 1 && l2.back == 3 && l2.notBack == n1 - r1.controls - 3 && l2.asked == 0 && l2.kept == r1.controls && l2.keptBack == 2 && l2.lastCounted == "2027-01-08"
+              && l2.canAsk == pool2.candidates.count, "a settled list: \(l2.back) back, \(l2.notBack) not")
+        // Enough is five people likely back in the smaller group, at the rate both groups share: 5 of everyone here.
+        let raw = Double(n1) * 5 / (min(e2.nt, e2.nc) * 5 / Double(n1))
+        let step = raw < 1_000 ? 10.0 : 100.0
+        let need = w2.peopleNeeded(wp) ?? 0
+        check(Double(need) == (raw / step).rounded(.up) * step && need > n1,
+              "about how many people it takes before a gain can be told from chance: \(need), with \(n1) so far")
+    } else { check(false, "a settled list is summed up") }
+    // Twelve short lists counted on twelve days: the result builds list by list, and is called only once enough
+    // people are behind it.
+    var spread = WinbackBook()
+    for k in 0..<12 {
+        var copy = r1
+        copy.round = k + 1
+        copy.entries = Array(copy.entries.prefix(20))
+        for i in copy.entries.indices { copy.entries[i].id = "w\(k + 1)-\(i + 1)" }
+        spread = spread.with(copy)
+        spread.sent[k + 1] = WinbackSent(round: k + 1, sentAt: "2026-12-09T09:00:00", file: "f.csv", given: [:], decided: [:])
+        spread.counts[k + 1] = WinbackCount(round: k + 1, countedAt: "2027-01-\(String(format: "%02d", 8 + k))T08:00:00", membersFile: "m.csv", membersSHA256: "x",
+                                            back: copy.entries.enumerated().filter { !$0.element.control && $0.offset % 2 == 0 }.map(\.element.id), final: true)
+    }
+    let wBig = Workspace(snapshot: base.withWinbacks(spread, pool: nil, now: local("2027-01-20T09:00:00"), calendar: cal), clock: wClock)
+    if let pb = wBig.programs["winback"], let proofs = pb.proofs, proofs.count == 12, let eb = wBig.estimate(pb) {
+        let firstEnough = proofs.firstIndex(where: \.enough) ?? 0
+        var since = 11
+        while since > 0, proofs[since - 1].proven { since -= 1 }
+        check(proofs.first?.enough == false && proofs.first?.proven == false && firstEnough > 0 && proofs.last?.proven == true
+              && wBig.series(pb).count == proofs.filter(\.enough).count && wBig.series(pb).count == 12 - firstEnough,
+              "the first lists are too few to call: a gain is shown from list \(firstEnough + 1) of 12")
+        check(wBig.standing(pb) == .proven && wBig.proven(pb) && since >= firstEnough && wBig.clearSince(pb) == wClock.at(proofs[since].at) && wBig.peopleNeeded(pb) == nil,
+              "proven since list \(since + 1), the start of the run of proven results that reaches today")
+        close(wBig.fee(pb), 0.2 * eb.lo * eb.nt, "and the fee the screens show is a share of the low end of the range", tol: 1e-6)
+        close(eb.diff, Winback.proof(spread, value: pb.value)?.estimate.diff, "the newest list-by-list result is the proof over every settled list")
+        check(pb.lists?.settled == 12 && pb.lists?.people == 12 * 20, "all twelve lists are summed up")
+    } else { check(false, "twelve lists give the screens a result") }
+    // The sample gym is measured day by day, as it always was.
+    if let intro = ws.programs["intro"], let ei = ws.estimate(intro) {
+        check(ws.lead?.id == "intro" && intro.proofs == nil && ws.enough(intro) && ws.standing(intro) == (ei.isClear ? .proven : .open) && ws.peopleNeeded(intro) == nil,
+              "the sample's headline program is still intro offers")
+        close(ws.fee(intro), ei.fee(share: ws.meta.feeShare), "and its fee is unchanged")
+    } else { check(false, "the sample has its intro result") }
+    check(gymWS.lead == nil || gymWS.lead?.proofs != nil, "a gym that has only set up has no headline program it can't run from files")
+
     // A list set aside before it was handed over: its people can be asked again, and its number is never reused.
     var aside = WinbackBook().with(r1)
     check(Winback.pool(list1, today: today, book: aside).candidates.isEmpty && aside.numbered == 1, "people on a list that waits are not asked twice")

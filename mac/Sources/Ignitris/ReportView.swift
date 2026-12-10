@@ -116,19 +116,23 @@ struct ReportView: View {
     }
 
     private func panel(_ fit: Fit, _ pick: Binding<Int>) -> some View {
-        let intro = ws.programs["intro"]
+        let lead = ws.lead
+        let standing = lead.map { ws.standing($0) } ?? .none
         return VStack(alignment: .leading, spacing: 12) {
-            SendCard(covers: covers(intro), page: pick, notes: fit.notes) {
+            SendCard(covers: covers(lead), page: pick, notes: fit.notes) {
                 exportButton(wide: true)
                 printButton(wide: false)
             }
-            if let intro, let e = ws.estimate(intro) {
-                Glance(ws: ws, prog: intro, e: e, drawing: fit.drawing, compact: fit.compact, grow: fit.grow)
+            // The gain, its range and the fee are shown once there are enough people behind them to mean anything.
+            if let lead, let e = ws.estimate(lead), standing.hasResult {
+                Glance(ws: ws, prog: lead, e: e, drawing: fit.drawing, compact: fit.compact, grow: fit.grow)
                 HStack(spacing: 12) {
-                    gainTile(intro, e, compact: fit.compact)
-                    feeTile(e, prog: intro, compact: fit.compact)
+                    gainTile(lead, e, compact: fit.compact)
+                    feeTile(lead, e, compact: fit.compact)
                 }
                 .fixedSize(horizontal: false, vertical: true)
+            } else if !model.isSample {
+                NotYetCard(ws: ws, prog: lead, standing: standing, today: model.today)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: fit.grow > 0 ? .infinity : nil, alignment: .topLeading)
@@ -151,13 +155,19 @@ struct ReportView: View {
             Rectangle().fill(Theme.line).frame(height: 1)
             ScrollView(zoom > fit + 0.004 ? [.vertical, .horizontal] : .vertical) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let intro = ws.programs["intro"], let e = ws.estimate(intro) {
-                        GlanceStrip(ws: ws, prog: intro, e: e) {
-                            gainTile(intro, e, compact: true)
-                            feeTile(e, compact: true)
+                    let lead = ws.lead
+                    let standing = lead.map { ws.standing($0) } ?? .none
+                    if let lead, let e = ws.estimate(lead), standing.hasResult {
+                        GlanceStrip(ws: ws, prog: lead, e: e) {
+                            gainTile(lead, e, compact: true)
+                            feeTile(lead, e, compact: true)
                         }
                         .frame(width: max(size.width - Desk.outer * 2, 0))
                         .padding(.leading, Desk.outer).padding(.top, 16)
+                    } else if !model.isSample {
+                        NotYetCard(ws: ws, prog: lead, standing: standing, today: model.today)
+                            .frame(width: max(size.width - Desk.outer * 2, 0))
+                            .padding(.leading, Desk.outer).padding(.top, 16)
                     }
                     pages(zoom: zoom)
                         .padding(.bottom, 40)
@@ -202,7 +212,8 @@ struct ReportView: View {
         }
         .buttonStyle(.primaryAction)
         .buttonIcon(.leading)
-        .help("Save the report as a PDF (⌘E)")
+        .disabled(!model.canReport)
+        .help(model.canReport ? "Save the report as a PDF (⌘E)" : "There is nothing to report until a list has gone to the front desk")
     }
 
     private func printButton(wide: Bool) -> some View {
@@ -214,7 +225,8 @@ struct ReportView: View {
             .frame(maxWidth: wide ? .infinity : nil)
         }
         .buttonIcon(.leading)
-        .help("Print the report (⌘P)")
+        .disabled(!model.canReport)
+        .help(model.canReport ? "Print the report (⌘P)" : "There is nothing to report until a list has gone to the front desk")
     }
 
     private func gainTile(_ prog: Program, _ e: Estimate, compact: Bool = false) -> some View {
@@ -232,16 +244,17 @@ struct ReportView: View {
         }
     }
 
-    private func feeTile(_ e: Estimate, prog: Program? = nil, compact: Bool = false) -> some View {
-        let label = "Ignitris fee to date", value = Format.usd(e.fee(share: ws.meta.feeShare))
-        let detail = "\(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely gain"
+    private func feeTile(_ prog: Program, _ e: Estimate, compact: Bool = false) -> some View {
+        let label = "Ignitris fee to date", value = Format.usd(ws.fee(prog))
+        // Nothing is owed until the gain is proven.
+        let detail = ws.proven(prog) ? "\(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely gain" : "Nothing is owed until the gain is proven"
         return Group {
             if compact {
                 CompactTile(label: label, value: value, detail: detail, tone: Theme.lilac)
             } else {
                 StatTile(label: label, value: value, tone: Theme.lilac) {
                     TileDetail(text: detail)
-                    if let prog { TileSpark(values: ResultTiles.thin(ws.series(prog).map { $0.estimate.fee(share: ws.meta.feeShare) }), color: Theme.lilac) }
+                    TileSpark(values: ResultTiles.thin(ws.series(prog).map { $0.estimate.fee(share: ws.meta.feeShare) }), color: Theme.lilac)
                 }
             }
         }
@@ -251,7 +264,12 @@ struct ReportView: View {
     private func covers(_ prog: Program?) -> String {
         // Each date stays whole on its line.
         func whole(_ s: String) -> String { s.replacingOccurrences(of: " ", with: "\u{00A0}") }
-        if let prog, let from = ws.start(prog) { return "\(whole(Format.day(from))) to \(whole(Format.dayYear(ws.asOf)))." }
+        let cal = ws.clock.calendar
+        // A stretch that began today is a single day; one that crosses a new year names both years.
+        if let prog, let from = ws.start(prog), !cal.isDate(from, inSameDayAs: ws.asOf) {
+            let sameYear = cal.component(.year, from: from) == cal.component(.year, from: ws.asOf)
+            return "\(whole(sameYear ? Format.day(from) : Format.dayYear(from))) to \(whole(Format.dayYear(ws.asOf)))."
+        }
         return "As of \(whole(Format.dayYear(ws.asOf)))."
     }
 
@@ -635,9 +653,9 @@ private struct StageLine: View {
     let e: Estimate
 
     var body: some View {
-        let stage = ws.stage(prog)
+        let (stage, label) = ws.shownStage(prog)
         HStack(spacing: 8) {
-            Chip(text: stage.label, color: Theme.stageColor(stage))
+            Chip(text: label, color: Theme.stageColor(stage))
             if let words {
                 Text(words).textStyle(.label).foregroundStyle(Theme.muted).fixedSize()
             }
@@ -646,9 +664,65 @@ private struct StageLine: View {
     }
 
     private var words: String? {
-        let stage = ws.stage(prog)
+        let stage = ws.shownStage(prog).stage
         if let since = ws.clearSince(prog) { return stage == .proven ? "since \(Format.day(since))" : "proven since \(Format.day(since))" }
-        return e.isClear ? nil : "not proven yet"
+        return ws.proven(prog) ? nil : "not proven yet"
+    }
+}
+
+extension Workspace {
+    /// A program's stage as the report shows it. One read list by list is proven as soon as its own results say
+    /// so and "Running" until then; one a gym can't run from files has not started.
+    func shownStage(_ p: Program) -> (stage: Stage, label: String) {
+        let s = stage(p)
+        if p.proofs != nil {
+            if proven(p) { return (.proven, Stage.proven.label) }
+            return s == .draft ? (.draft, "Not started") : (.pilot, "Running")
+        }
+        return snapshot.setup != nil && s == .draft ? (.draft, "Not started") : (s, s.label)
+    }
+}
+
+/// On a gym's own report while there is no gain to show: what has happened so far and the plain counts behind it,
+/// in the place of the total and the two groups.
+private struct NotYetCard: View {
+    let ws: Workspace
+    let prog: Program?
+    let standing: Standing
+    let today: String
+
+    var body: some View {
+        let words = ResultWords(ws: ws, prog: prog, today: today)
+        let facts = words.facts(standing) + (prog != nil && standing != .none ? [("Ignitris fee to date", Format.usd(0))] : [])
+        VStack(alignment: .leading, spacing: 0) {
+            Text(prog.map { "Extra value from \($0.name.lowercased())" } ?? "Results").eyebrow()
+                .fixedSize(horizontal: false, vertical: true)
+            Text(words.headline(standing)).textStyle(.metric).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+            Text(words.detail(standing).keepAmountsTogether).textStyle(.label).foregroundStyle(Theme.muted).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+            if !facts.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(facts.enumerated()), id: \.offset) { _, f in
+                        Rectangle().fill(Theme.line).frame(height: 1)
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(f.label).textStyle(.label).foregroundStyle(Theme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Text(f.value).textStyle(.bodyStrong).foregroundStyle(Theme.text).monospacedDigit().fixedSize()
+                        }
+                        .padding(.vertical, 9)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.top, 14)
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, facts.isEmpty ? 16 : 7)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .panel()
     }
 }
 
@@ -1076,9 +1150,12 @@ private struct ReportPageOne: View {
 
     var body: some View {
         PageFrame(ws: ws, number: 1, sample: sample) {
-            if let intro = ws.programs["intro"], let e = ws.estimate(intro) {
+            let lead = ws.lead
+            let standing = lead.map { ws.standing($0) } ?? .none
+            if let intro = lead, let e = ws.estimate(intro), standing.hasResult {
                 let proven = ws.clearSince(intro)
                 let series = ws.series(intro)
+                let listed = intro.proofs != nil
                 HStack(alignment: .firstTextBaseline) {
                     Text(sample ? "Sample results report" : "Results report").paperCaption(Ink.text, size: 7.6)
                     Spacer()
@@ -1087,7 +1164,7 @@ private struct ReportPageOne: View {
                             Rectangle().fill(Ink.green).frame(width: 4.5, height: 4.5).rotationEffect(.degrees(45))
                             Text("Proven since \(Format.day(proven))").paperCaption(Ink.green, size: 7.6)
                         }
-                    } else if !e.isClear {
+                    } else if !ws.proven(intro) {
                         Text("Not proven yet").paperCaption(Ink.muted, size: 7.6)
                     }
                 }
@@ -1104,7 +1181,7 @@ private struct ReportPageOne: View {
 
                 if series.count > 1 {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("Gain per \(intro.person), as it stood each morning").paperCaption(Ink.text)
+                        Text("Gain per \(intro.person), as it stood \(listed ? "each time a list was counted" : "each morning")").paperCaption(Ink.text)
                         Spacer()
                         key { RoundedRectangle(cornerRadius: 0.5).fill(Ink.text).frame(width: 12, height: 1.4) } text: { "Gain" }
                         key { Rectangle().fill(Ink.text.opacity(0.13)).frame(width: 12, height: 7) } text: { "Likely range" }
@@ -1117,29 +1194,96 @@ private struct ReportPageOne: View {
 
                 Text("Given per \(intro.successNoun), group by group").paperCaption(Ink.text).padding(.top, 15)
                 PaperGroups(prog: intro, e: e).padding(.top, 5)
+            } else if !sample {
+                notYet(lead, standing)
             } else {
-                Text(sample ? "Sample results report" : "Results report").paperCaption(Ink.text, size: 7.6)
+                Text("Sample results report").paperCaption(Ink.text, size: 7.6)
                 Text("No results to report yet").font(.ig(17, .medium)).padding(.top, 12)
             }
             Text("All programs").paperCaption(Ink.text).padding(.top, 15).padding(.bottom, 2)
             VStack(spacing: 0) {
+                let all = ws.snapshot.programs
                 row("Program", "Stage", "Gain", "Likely range", head: true)
-                ForEach(ws.snapshot.programs) { p in
-                    let stage = ws.stage(p)
-                    if let e = ws.estimate(p) {
-                        row(p.name, stage.label, "\(Format.usdSigned(e.diff, 2)) per \(p.person)",
-                            "\(Format.usdSigned(e.lo, 2)) to \(Format.usdSigned(e.hi, 2))\(e.isClear ? "" : ", not proven yet")", stage: stage)
+                // A gym's own running program first.
+                ForEach(sample ? all : all.filter { $0.proofs != nil } + all.filter { $0.proofs == nil }) { p in
+                    let (stage, label) = ws.shownStage(p)
+                    let standing = ws.standing(p)
+                    if let e = ws.estimate(p), standing.hasResult {
+                        row(p.name, label, "\(Format.usdSigned(e.diff, 2)) per \(p.person)",
+                            "\(Format.usdSigned(e.lo, 2)) to \(Format.usdSigned(e.hi, 2))\(ws.proven(p) ? "" : ", not proven yet")", stage: stage)
+                    } else if sample {
+                        row(p.name, label, "\(Format.usdSigned(ws.simulate(p).gain, 2)) per \(p.person)", "Projected. Not started yet", stage: stage)
                     } else {
-                        row(p.name, stage.label, "\(Format.usdSigned(ws.simulate(p).gain, 2)) per \(p.person)", "Projected. Not started yet", stage: stage)
+                        // A gym's own report never carries a projected figure, or one from too few people.
+                        row(p.name, label, "\u{2013}", unmeasured(p, standing), stage: stage)
                     }
                 }
             }
         }
     }
 
+    /// Why a gym's program has no figure yet.
+    private func unmeasured(_ p: Program, _ standing: Standing) -> String {
+        guard p.proofs != nil else { return "Needs daily data from the gym’s system" }
+        switch standing {
+        case .none: return "No list has gone to the front desk yet"
+        case .waiting: return p.lists?.waiting.map { "First result from \(WinbackWords.day($0.settles))" } ?? "Waiting for a result"
+        default:
+            let counted = ws.estimate(p).map { Int($0.nt + $0.nc) } ?? 0
+            return "Too early to say: \(Format.plural(counted, "person", "people")) counted so far"
+        }
+    }
+
+    /// A gym's own first page while there is no gain to report: what has happened, and the plain counts behind it.
+    @ViewBuilder private func notYet(_ p: Program?, _ standing: Standing) -> some View {
+        let words = ResultWords(ws: ws, prog: p, today: String(ws.meta.asOf.prefix(10)))
+        HStack(alignment: .firstTextBaseline) {
+            Text("Results report").paperCaption(Ink.text, size: 7.6)
+            Spacer()
+            if standing == .early { Text("Not proven yet").paperCaption(Ink.muted, size: 7.6) }
+        }
+        Text(standing == .early ? "\(p?.name ?? "Results"): too early to say" : "No results to report yet").font(.ig(17, .medium)).padding(.top, 12)
+        Text(words.detail(standing).keepAmountsTogether).font(.ig(9.6)).lineSpacing(3.2)
+            .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+        let cells = counts(p, standing)
+        if !cells.isEmpty { ruled(cells).padding(.top, 15) }
+    }
+
+    /// The counts on a gym's first page before there is a gain: who was asked and when, then who came back.
+    private func counts(_ p: Program?, _ standing: Standing) -> [PaperMetric] {
+        guard let p, let l = p.lists else { return [] }
+        switch standing {
+        case .waiting:
+            guard let w = l.waiting else { return [] }
+            return [PaperMetric(label: "Asked back", value: Format.int(Double(l.asked + l.back)), detail: ["\(p.people) Ignitris", "chose an offer for"]),
+                    PaperMetric(label: "Kept for comparison", value: Format.int(Double(l.kept)), detail: ["\(p.people) on", "today’s offer"]),
+                    PaperMetric(label: "Handed over", value: WinbackWords.day(w.sent), detail: ["to the front desk"]),
+                    PaperMetric(label: "Can be counted", value: WinbackWords.day(w.settles), detail: ["from a member list", "exported that day or later"])]
+        case .early:
+            guard let e = ws.estimate(p) else { return [] }
+            let need = ws.peopleNeeded(p)
+            return [PaperMetric(label: "Back, offer from Ignitris", value: "\(Format.int(e.ignitris.successes)) of \(Format.int(e.nt))",
+                                detail: ["\(WinbackWords.rate(Int(e.ignitris.successes), of: Int(e.nt))) are members again"]),
+                    PaperMetric(label: "Back, on today’s offer", value: "\(Format.int(e.control.successes)) of \(Format.int(e.nc))",
+                                detail: ["\(WinbackWords.rate(Int(e.control.successes), of: Int(e.nc))) are members again"]),
+                    PaperMetric(label: "People needed", value: need.map { "About \(Format.int(Double($0)))" } ?? "More",
+                                detail: ["on the lists, at this rate", "\(Format.int(e.nt + e.nc)) counted so far"]),
+                    PaperMetric(label: "Ignitris fee to date", value: Format.usd(0), detail: ["Nothing is owed until", "a gain is proven"])]
+        default:
+            return []
+        }
+    }
+
     private func summary(_ p: Program, _ e: Estimate, _ proven: Date?) -> String {
         let since = ws.start(p).map { "Since \(Format.day($0)), " } ?? ""
-        return "\(since)Ignitris has chosen the offer for \(Format.int(e.nt)) \(p.people) and kept a random \(Format.int(e.nc)) on today’s offer as a comparison group. After the cost of offers, each \(p.person) Ignitris decided for was worth \(Format.usdSigned(e.diff, 2)) more (likely between \(Format.usdSigned(e.lo, 2)) and \(Format.usdSigned(e.hi, 2))).\(proven.map { " That range has been above zero since \(Format.day($0)), so the result is proven." } ?? "")"
+        let worth = "After the cost of offers, each \(p.person) Ignitris decided for was worth \(Format.usdSigned(e.diff, 2)) more (likely between \(Format.usdSigned(e.lo, 2)) and \(Format.usdSigned(e.hi, 2)))."
+        // A program read list by list counts only the lists whose 30 days have passed.
+        if let l = p.lists {
+            let end = proven.map { " That range has been above zero since \(Format.day($0)), so the result is proven." }
+                ?? " That range still includes zero, so the result is not proven and nothing is owed."
+            return "\(since)Ignitris has chosen an offer for \(Format.int(e.nt)) \(p.people) on \(Format.plural(l.settled, "come-back list", "come-back lists")) and kept a random \(Format.int(e.nc)) on today’s offer as a comparison group. A newer member list showed who was a member again 30 days after each list went to the front desk. \(worth)\(end)"
+        }
+        return "\(since)Ignitris has chosen the offer for \(Format.int(e.nt)) \(p.people) and kept a random \(Format.int(e.nc)) on today’s offer as a comparison group. \(worth)\(proven.map { " That range has been above zero since \(Format.day($0)), so the result is proven." } ?? "")"
     }
 
     /// The same four numbers as the tiles on Today, ruled off like a line of a specification.
@@ -1153,10 +1297,16 @@ private struct ReportPageOne: View {
                         detail: ["Today’s offer \(Format.usd(theirs, 2))"] + (Glance.gap(mine, theirs).map { [$0] } ?? [])),
             PaperMetric(label: p.success, value: Format.pct(e.ignitris.rate),
                         detail: ["Today’s offer \(Format.pct(e.control.rate))", gap.withinNoise ? "Too close to call" : Format.pts(gap.diff)]),
-            PaperMetric(label: "Ignitris fee to date", value: Format.usd(e.fee(share: ws.meta.feeShare)),
-                        detail: ["\(Format.pct(ws.meta.feeShare, 0)) of the low end", "of the likely gain"]),
+            PaperMetric(label: "Ignitris fee to date", value: Format.usd(ws.fee(p)),
+                        detail: ws.proven(p) ? ["\(Format.pct(ws.meta.feeShare, 0)) of the low end", "of the likely gain"]
+                                             : ["Nothing is owed until", "the gain is proven"]),
         ]
-        return VStack(spacing: 0) {
+        return ruled(cells)
+    }
+
+    /// Four numbers across the page, ruled off like a line of a specification.
+    private func ruled(_ cells: [PaperMetric]) -> some View {
+        VStack(spacing: 0) {
             Rectangle().fill(Ink.text).frame(height: 0.75)
             HStack(alignment: .top, spacing: 0) {
                 ForEach(Array(cells.enumerated()), id: \.offset) { i, cell in
@@ -1442,12 +1592,16 @@ private struct ReportPageTwo: View {
     let sample: Bool
 
     var body: some View {
-        let intro = ws.programs["intro"]
+        // A gym's own programs are read list by list, whether or not one is running yet.
+        let intro = ws.lead ?? (sample ? nil : ws.snapshot.setup?.program(Winback.programID))
         let e = intro.flatMap { ws.estimate($0) }
+        let listed = !sample
         PageFrame(ws: ws, number: 2, sample: sample) {
             Text("How it is measured").paperCaption(Ink.text, size: 7.6)
-            Text("A fair comparison, every day").font(.ig(17, .medium)).padding(.top, 12)
-            para("Each \(intro?.person ?? "person") is assigned at random to Ignitris or to the existing offer rule. We compare the average net value per person after the outcome window closes. The difference estimates what Ignitris added.")
+            Text(listed ? "A fair comparison, list by list" : "A fair comparison, every day").font(.ig(17, .medium)).padding(.top, 12)
+            para(listed
+                 ? "Everyone on a come-back list is put at random in one of two groups. Ignitris chooses an offer for one group; the other stays on today’s offer. Thirty days after a list goes to the front desk, a newer member list shows who is a member again. The difference between the two groups estimates what Ignitris added."
+                 : "Each \(intro?.person ?? "person") is assigned at random to Ignitris or to the existing offer rule. We compare the average net value per person after the outcome window closes. The difference estimates what Ignitris added.")
                 .padding(.top, 6)
             if let intro, let e {
                 PaperSplit(prog: intro, e: e).padding(.bottom, 16)
@@ -1456,11 +1610,23 @@ private struct ReportPageTwo: View {
             HStack(alignment: .top, spacing: 26) {
                 VStack(alignment: .leading, spacing: 0) {
                     heading("What counts")
-                    para("Each \(intro?.person ?? "person") counts as the value of a \(intro?.successNoun ?? "success") minus the cost of their offer, or as nothing if they did not become one. Only people whose deadline has passed are counted, so nothing still in play moves the result.")
-                    para("The 95% interval is the estimated gain plus or minus 1.96 standard errors at this reporting date. Ignitris labels a result proven when the lower bound is above zero.")
-                    if let intro, let e {
+                    if listed {
+                        para("Each \(intro?.person ?? "person") counts as the value of a \(intro?.successNoun ?? "success") minus the cost of their offer, or as nothing if they did not come back. Only lists whose 30 days have passed are counted, so nothing still in play moves the result.")
+                        para("The likely range is the estimated gain plus or minus about two standard errors, made wider while the groups are small. Ignitris calls a result proven only when both groups are large enough to tell a gain from chance and the whole range is above zero.")
+                    } else {
+                        para("Each \(intro?.person ?? "person") counts as the value of a \(intro?.successNoun ?? "success") minus the cost of their offer, or as nothing if they did not become one. Only people whose deadline has passed are counted, so nothing still in play moves the result.")
+                        para("The 95% interval is the estimated gain plus or minus 1.96 standard errors at this reporting date. Ignitris labels a result proven when the lower bound is above zero.")
+                    }
+                    if listed {
                         heading("The fee")
-                        para("Ignitris charges \(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely range, and nothing while the range includes zero. For \(intro.name.lowercased()): \(Format.pct(ws.meta.feeShare, 0)) of the low end (\(Format.usdSigned(e.lo, 2)) a \(intro.person), to the nearest cent) for \(Format.int(e.nt)) \(intro.people) comes to \(Format.usd(e.fee(share: ws.meta.feeShare))).")
+                        if let intro, let e, ws.proven(intro) {
+                            para("Ignitris charges \(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely range, and nothing until the result is proven. For \(intro.name.lowercased()): \(Format.pct(ws.meta.feeShare, 0)) of the low end (\(Format.usdSigned(e.lo, 2)) a \(intro.person), to the nearest cent) for \(Format.int(e.nt)) \(intro.people) comes to \(Format.usd(ws.fee(intro))).")
+                        } else {
+                            para("Ignitris charges \(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely range, and nothing until the result is proven. Nothing is owed so far.")
+                        }
+                    } else if let intro, let e {
+                        heading("The fee")
+                        para("Ignitris charges \(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely range, and nothing while the range includes zero. For \(intro.name.lowercased()): \(Format.pct(ws.meta.feeShare, 0)) of the low end (\(Format.usdSigned(e.lo, 2)) a \(intro.person), to the nearest cent) for \(Format.int(e.nt)) \(intro.people) comes to \(Format.usd(ws.fee(intro))).")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)

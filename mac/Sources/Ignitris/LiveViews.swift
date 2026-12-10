@@ -25,6 +25,8 @@ struct LiveMainView: View {
         } detail: {
             switch model.liveScreen {
             case .start: LiveStartView(ws: ws)
+            case .overview: OverviewView(ws: ws)
+            case .report: ReportView(ws: ws)
             case .winbacks: LiveWinbacksView(ws: ws)
             case .members: LiveMembersView(ws: ws)
             case .setup: LiveSetupView(ws: ws)

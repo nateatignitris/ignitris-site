@@ -266,10 +266,54 @@ public struct Workspace: Sendable {
 
     public func simulate(_ prog: Program) -> Simulation { Policy.simulate(prog, settings(prog)) }
 
-    public func estimate(_ prog: Program) -> Estimate? { prog.estimate(clock: WallClock(dayShift: 0, calendar: clock.calendar)) }
+    /// The comparison so far. For a program proven list by list it is the newest of its list-by-list results, which
+    /// are already made safe for small groups.
+    public func estimate(_ prog: Program) -> Estimate? {
+        if let proofs = prog.proofs { return proofs.last?.estimate }
+        return prog.estimate(clock: WallClock(dayShift: 0, calendar: clock.calendar))
+    }
 
-    /// The running estimate with dates as shown.
+    /// Whether there are enough results yet for the range around the estimate to mean anything. A program measured
+    /// daily has no estimate at all before then.
+    public func enough(_ prog: Program) -> Bool {
+        if let proofs = prog.proofs { return proofs.last?.enough ?? false }
+        return estimate(prog) != nil
+    }
+
+    /// Proven: enough results, and the whole likely range above zero.
+    public func proven(_ prog: Program) -> Bool { enough(prog) && estimate(prog)?.isClear == true }
+
+    /// How far a program's result has come, in the five steps the screens tell apart.
+    public func standing(_ prog: Program) -> Standing {
+        guard let e = estimate(prog) else { return (prog.lists?.out ?? 0) > 0 ? .waiting : .none }
+        guard enough(prog) else { return .early }
+        return e.isClear ? .proven : .open
+    }
+
+    /// Ignitris's fee so far for a program. Nothing unless its gain is proven.
+    public func fee(_ prog: Program) -> Double { proven(prog) ? (estimate(prog)?.fee(share: meta.feeShare) ?? 0) : 0 }
+
+    /// The program the headline numbers are about: intro offers where they have a result, else the first program
+    /// that has one, else a program that is read from the gym's own lists and has no result yet. A gym that has set
+    /// itself up has none until one of its programs is running: the others can't run from files.
+    public var lead: Program? {
+        if let intro = programs["intro"], estimate(intro) != nil { return intro }
+        return snapshot.programs.first { estimate($0) != nil } ?? snapshot.programs.first { $0.proofs != nil }
+            ?? (snapshot.setup == nil ? programs["intro"] : nil)
+    }
+
+    /// For a program proven list by list whose result is still from too few people: about how many people its
+    /// lists need before a gain can be told from chance, at the rate people have come back so far. Nil when it is
+    /// not such a program, or nobody has come back yet.
+    public func peopleNeeded(_ prog: Program) -> Int? {
+        guard prog.proofs != nil, let e = estimate(prog), !enough(prog) else { return nil }
+        return Winback.peopleNeeded(e)
+    }
+
+    /// The running estimate with dates as shown. For a program proven list by list: one point each time a list's
+    /// result settled, from the first with enough results to mean anything.
     public func series(_ prog: Program) -> [(date: Date, estimate: Estimate)] {
+        if let proofs = prog.proofs { return proofs.filter(\.enough).map { (clock.at($0.at), $0.estimate) } }
         let base = WallClock(dayShift: 0, calendar: clock.calendar)
         return prog.runningSeries(asOf: meta.asOf, clock: base).map { (clock.addDays($0.date, clock.dayShift), $0.estimate) }
     }

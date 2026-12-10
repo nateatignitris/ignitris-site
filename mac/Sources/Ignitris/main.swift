@@ -85,12 +85,12 @@ struct IgnitrisCommands: Commands {
         CommandGroup(replacing: .printItem) {
             Button("Print Report…") { Exporter.printReport(model) }
                 .keyboardShortcut("p")
-                .disabled(model.workspace == nil || !model.showsResults || model.setup != nil || model.locked)
+                .disabled(!model.canReport || model.setup != nil || model.locked)
         }
         CommandGroup(after: .importExport) {
             Button("Export Report as PDF…") { Exporter.saveReportPDF(model) }
                 .keyboardShortcut("e")
-                .disabled(model.workspace == nil || !model.showsResults || model.setup != nil || model.locked)
+                .disabled(!model.canReport || model.setup != nil || model.locked)
             Button("Export Approvals as CSV…") { Exporter.saveActionsCSV(model, filter: nil) }
                 .disabled(model.workspace == nil || !model.showsResults || model.setup != nil || model.locked)
             Button("Export Audit Trail…") { Exporter.saveLedger(model) }
@@ -117,9 +117,18 @@ struct IgnitrisCommands: Commands {
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(!model.showsResults || model.workspace == nil || model.setup != nil || model.locked)
             Divider()
-            ForEach(Screen.allCases) { s in
-                Button(s.title) { model.go(s) }.keyboardShortcut(s.key, modifiers: .command)
-                    .disabled(!model.showsResults || model.workspace == nil || model.setup != nil || model.locked)
+            if model.showsResults || model.workspace == nil {
+                ForEach(Screen.allCases) { s in
+                    Button(s.title) { model.go(s) }.keyboardShortcut(s.key, modifiers: .command)
+                        .disabled(!model.showsResults || model.workspace == nil || model.setup != nil || model.locked)
+                }
+            } else {
+                // A gym's own pages, in the order of its sidebar.
+                ForEach(Array(LiveScreen.allCases.enumerated()), id: \.element) { i, s in
+                    Button(s.title) { model.liveScreen = s }
+                        .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
+                        .disabled(model.setup != nil || model.locked)
+                }
             }
         }
     }

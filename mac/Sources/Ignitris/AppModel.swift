@@ -175,8 +175,15 @@ final class AppModel {
     var vertical: Vertical { Vertical.named(record?.vertical ?? "fitness") }
     var isSample: Bool { record?.isSample ?? true }
     /// True when the open workspace shows the full set of screens: the sample gym. A gym's own workspace has its
-    /// own screens (getting started, win-backs, members, setup) until each of the others is ready for real data.
+    /// own screens (getting started, overview, win-backs, members, report, setup) until each of the others is
+    /// ready for real data.
     var showsResults: Bool { isSample }
+    /// Whether there is a report to save or print: always for the sample; for a gym's own lists, once one of them
+    /// has gone to the front desk.
+    var canReport: Bool {
+        guard let ws = workspace else { return false }
+        return isSample || (ws.lead.map { ws.standing($0) != .none } ?? false)
+    }
     /// The newest of the person's own gyms, if they have set one up.
     var newestLive: WorkspaceRecord? { allWorkspaces.last { !$0.isSample } }
 

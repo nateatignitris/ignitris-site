@@ -16,8 +16,8 @@ struct ShareFigures {
 
     @MainActor
     static func impact(_ ws: Workspace) -> ShareFigures? {
-        guard let prog = ws.programs["intro"] ?? ws.snapshot.programs.first(where: { ws.estimate($0) != nil }),
-              let e = ws.estimate(prog) else { return nil }
+        // Never a result from too few people for its range to mean anything.
+        guard let prog = ws.lead, ws.standing(prog).hasResult, let e = ws.estimate(prog) else { return nil }
         let series = ws.series(prog).map(\.estimate.total)
         let week = series.count > 8 ? series[series.count - 1] - series[series.count - 8] : nil
         let since = ws.clearSince(prog).map { "Proven since \(Format.day($0))" } ?? "Likely between \(Format.usdSigned(e.lo * e.nt)) and \(Format.usdSigned(e.hi * e.nt))"

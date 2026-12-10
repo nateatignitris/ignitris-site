@@ -159,6 +159,12 @@ public struct Program: Codable, Sendable, Identifiable {
     public var population: [[Double]]
     public var changes: [ChangeEntry]?
     public var clearSince: String?
+    /// For a program proven list by list from a gym's own member lists, not day by day: the comparison as it stood
+    /// each time a list's result settled, already made safe for small groups. Never stored: it is worked out afresh
+    /// from the lists. Nil for a program measured daily.
+    public var proofs: [ProofPoint]? = nil
+    /// Where such a program's lists stand.
+    public var lists: ListsSummary? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, status, value, current, B, rungs, start, mature, who, success, person, people, decides, volume

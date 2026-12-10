@@ -60,6 +60,87 @@ public struct Estimate: Sendable, Hashable {
     public var total: Double { diff * nt }
 }
 
+/// The comparison as it stood on one day, and whether there were enough results by then for its range to mean
+/// anything. A few dozen people can't prove a gain, however the numbers fall.
+public struct ProofPoint: Sendable, Hashable {
+    /// When it was worked out, as "YYYY-MM-DDTHH:MM:SS".
+    public let at: String
+    public let estimate: Estimate
+    public let enough: Bool
+    /// Proven: enough results, and the whole range above zero.
+    public var proven: Bool { enough && estimate.isClear }
+
+    public init(at: String, estimate: Estimate, enough: Bool) { self.at = at; self.estimate = estimate; self.enough = enough }
+}
+
+/// How far a program's result has come.
+public enum Standing: Sendable, Hashable {
+    /// Nothing has gone out that could be measured.
+    case none
+    /// Lists are out; none has a counted result yet.
+    case waiting
+    /// A result is counted, from too few people for its range to mean anything.
+    case early
+    /// Enough people, and the likely range still includes zero.
+    case open
+    /// Enough people, and the whole likely range is above zero.
+    case proven
+
+    /// There is a gain to show, with a range that can be trusted.
+    public var hasResult: Bool { self == .open || self == .proven }
+}
+
+/// Where the lists of a program proven list by list stand.
+public struct ListsSummary: Sendable, Hashable {
+    /// A list that is with the front desk, its result not settled yet.
+    public struct Out: Sendable, Hashable {
+        public let round: Int
+        public let people: Int
+        /// The day it was handed over, and the first day its result can settle: "YYYY-MM-DD".
+        public let sent: String
+        public let settles: String
+        /// People on it who are members again in a newer member list, if one has been read since.
+        public let backSoFar: Int?
+
+        public init(round: Int, people: Int, sent: String, settles: String, backSoFar: Int?) {
+            self.round = round; self.people = people; self.sent = sent; self.settles = settles; self.backSoFar = backSoFar
+        }
+    }
+
+    /// A list made and not yet handed over.
+    public struct ToCheck: Sendable, Hashable {
+        public let round: Int
+        public let people: Int
+        /// People kept on today's offer, and offers that wait for a yes.
+        public let kept: Int
+        public let needYes: Int
+
+        public init(round: Int, people: Int, kept: Int, needYes: Int) {
+            self.round = round; self.people = people; self.kept = kept; self.needYes = needYes
+        }
+    }
+
+    /// Lists made, handed over and settled.
+    public var made = 0, out = 0, settled = 0
+    public var toCheck: ToCheck?
+    /// People Ignitris chose an offer for, on lists that are handed over: with the front desk and not back yet,
+    /// members again, and not back when their list's result was counted.
+    public var asked = 0, back = 0, notBack = 0
+    /// People kept on today's offer on any list, and how many of them are members again.
+    public var kept = 0, keptBack = 0
+    /// Everyone on a list.
+    public var people = 0
+    /// The newest day a list was handed over, and the day the newest result was counted: "YYYY-MM-DD".
+    public var lastSent: String?
+    public var lastCounted: String?
+    /// The oldest list still out.
+    public var waiting: Out?
+    /// People who can go on the next list.
+    public var canAsk = 0
+
+    public init() {}
+}
+
 public struct RatePoint: Sendable, Hashable {
     public let diff: Double
     public let se: Double

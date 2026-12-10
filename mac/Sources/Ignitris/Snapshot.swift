@@ -24,11 +24,19 @@ enum ScreenShots {
 
     /// A gym's win-backs, in the order they happen. Each scene takes the made-up gym as far as it needs and no
     /// further, so they are drawn in this order. The last one moves the clock on a month: keep them at the end.
-    static let winbackScenes = ["winbacks-empty", "start-list", "winbacks-off", "winbacks", "winbacks-offers", "winbacks-desk", "winbacks-waiting",
-                                "start-out", "winbacks-results", "winbacks-next"]
-    /// How far along its win-backs the gym is in each of those scenes. The two "start" scenes show Getting started.
-    private static let winbackStage = ["winbacks-empty": 0, "start-list": 1, "winbacks-off": 1, "winbacks": 2, "winbacks-offers": 3, "winbacks-desk": 4,
-                                       "winbacks-waiting": 5, "start-out": 5, "winbacks-results": 6, "winbacks-next": 7]
+    static let winbackScenes = ["winbacks-empty", "own-overview-off", "start-list", "winbacks-off", "winbacks", "own-overview-on",
+                                "winbacks-offers", "own-overview-list", "winbacks-desk", "winbacks-waiting", "start-out",
+                                "own-overview-waiting", "own-report-waiting", "winbacks-results", "own-overview-early", "own-report-early",
+                                "winbacks-next", "own-overview-next", "own-overview-two", "own-report-two"]
+    /// How far along its win-backs the gym is in each of those scenes. The two "start" scenes show Getting started,
+    /// and the "own" ones the gym's own Overview and Report. With `--large-gym` the gym has thousands of former members
+    /// and the people given an offer come back more often, so its result is proven; add `--even` and they come
+    /// back no more often than the rest.
+    private static let winbackStage = ["winbacks-empty": 0, "own-overview-off": 1, "start-list": 1, "winbacks-off": 1, "winbacks": 2,
+                                       "own-overview-on": 2, "winbacks-offers": 3, "own-overview-list": 3, "winbacks-desk": 4,
+                                       "winbacks-waiting": 5, "start-out": 5, "own-overview-waiting": 5, "own-report-waiting": 5,
+                                       "winbacks-results": 6, "own-overview-early": 6, "own-report-early": 6, "winbacks-next": 7,
+                                       "own-overview-next": 7, "own-overview-two": 9, "own-report-two": 9]
 
     static func argument(_ name: String) -> String? {
         let a = CommandLine.arguments
@@ -142,33 +150,47 @@ enum ScreenShots {
                 let at = winbackStage[scene] ?? 0
                 // A newer-list sheet left open by the scene before would sit over these.
                 if model.reimportTable != nil { model.cancelReimport() }
+                let big = CommandLine.arguments.contains("--large-gym")
                 // A member list with people who left in it.
-                if at >= 1, (model.winbackPool?.former ?? 0) == 0, let url = memberFile(former: true) {
+                if at >= 1, (model.winbackPool?.former ?? 0) == 0, let url = memberFile(former: true, big: big) {
                     model.chooseMemberFile(url, forSetup: false)
-                    await pause(1.0)
+                    await pause(big ? 3.0 : 1.0)
                     model.confirmReimport()
                 }
                 if at >= 2, model.winbackProgram == nil { model.turnOnWinbacks() }
                 if at >= 3, model.book.rounds.isEmpty { model.makeWinbackList() }
                 LiveWinbacksView.opensSaving = at == 4
-                if at >= 5, let r = model.book.waiting, let ws = model.workspace {
+                if at >= 5, model.book.rounds.count == 1, let r = model.book.waiting, let ws = model.workspace {
                     // One yes, one no, and the rest left for nobody to decide.
                     let waiting = r.entries.filter { r.needsYes($0) }.compactMap { ws.people[$0.id] }
                     if let p = waiting.first { model.approve(p) }
                     if waiting.count > 1 { model.decline(waiting[1]) }
                     model.recordHandOver(r, file: Winback.fileName(r, day: model.today))
                 }
-                if at >= 6, let r = model.book.rounds.last, model.book.stage(r) == .sent, let url = memberFile(former: true, back: true) {
+                if at >= 6, model.book.rounds.count == 1, let r = model.book.rounds.last, model.book.stage(r) == .sent,
+                   let url = memberFile(former: true, back: 1, big: big, returning: big ? returners(model) : nil) {
                     // A month on, a newer member list: some of them are members again.
                     AppModel.clockShift = 31 * 86_400
                     model.chooseMemberFile(url, forSetup: false)
-                    await pause(1.0)
+                    await pause(big ? 3.0 : 1.0)
                     model.confirmReimport()
                 }
                 // The next list, from the people who have since been gone long enough.
                 if at >= 7, model.book.waiting == nil, model.book.rounds.count == 1 { model.makeWinbackList() }
+                // That list goes to the front desk too, and a month later a third member list counts it.
+                if at >= 8, model.book.rounds.count == 2, let r = model.book.waiting {
+                    model.recordHandOver(r, file: Winback.fileName(r, day: model.today))
+                }
+                if at >= 9, model.book.rounds.count == 2, let r = model.book.rounds.last, model.book.stage(r) == .sent,
+                   let url = memberFile(former: true, back: 2, big: big, returning: big ? returners(model) : nil) {
+                    AppModel.clockShift = 62 * 86_400
+                    model.chooseMemberFile(url, forSetup: false)
+                    await pause(big ? 3.0 : 1.0)
+                    model.confirmReimport()
+                }
                 model.toast = nil
-                model.liveScreen = scene.hasPrefix("start") ? .start : .winbacks
+                model.liveScreen = scene.hasPrefix("start") ? .start : scene.hasPrefix("own-overview") ? .overview
+                    : scene.hasPrefix("own-report") ? .report : .winbacks
                 view = AnyView(MainHost())
                 wait = 1.2
             case "change-offer":
@@ -425,7 +447,24 @@ enum ScreenShots {
 
     /// A made-up member list, the same every time. With `former`, people who left are in it too, each with a
     /// member number and the day they left; with `back`, some of them are members again.
-    private static func memberFile(former: Bool = false, back: Bool = false) -> URL? {
+    /// For the big made-up gym: who on a handed-over list is a member again in the next member list, by email.
+    /// About one in sixteen of the people kept on today's offer, and more of the people given an offer, the more
+    /// the bigger it is. With `--even` an offer makes no difference.
+    private static func returners(_ model: AppModel) -> Set<String> {
+        let even = CommandLine.arguments.contains("--even")
+        var out = Set<String>()
+        for r in model.book.rounds where model.book.sent[r.round] != nil {
+            for (k, e) in r.entries.enumerated() where !e.email.isEmpty {
+                let chance = even || e.control ? 6 : 8 + 5 * model.book.given(e, in: r)
+                if (k &* 7919 &+ r.round &* 104_729) % 100 < chance { out.insert(e.email) }
+            }
+        }
+        return out
+    }
+
+    /// A made-up member list. `back` is how many months on it was exported (1 or 2): by then some of the people
+    /// who had left are members again — the ones in `returning`, or about one in nine if none are named.
+    private static func memberFile(former: Bool = false, back: Int = 0, big: Bool = false, returning: Set<String>? = nil) -> URL? {
         let first = ["Ava", "Noah", "Mia", "Liam", "Zoe", "Ethan", "Ivy", "Owen", "Nora", "Caleb", "Ruth", "Hugo", "Tess", "Amir", "Lena", "Jude",
                      "Maya", "Reid", "Elsa", "Dean", "Rosa", "Cole", "Faye", "Omar"]
         let last = ["Park", "Murphy", "Silva", "Novak", "Tanaka", "Doyle", "Brennan", "Farah", "Andersen", "Kowalski", "Reyes", "Hale", "Okafor", "Lindgren"]
@@ -438,7 +477,7 @@ enum ScreenShots {
         let f = DateFormatter()
         f.dateFormat = "MM/dd/yyyy"
         var lines = ["First Name,Last Name,Email,Mobile Phone,Home Location,Status,Membership,Member Since,Last Visit" + (former ? ",Client ID,End Date" : "")]
-        for i in 0..<184 {
+        for i in 0..<(big ? 2_400 : 184) {
             let a = first[next(first.count)], b = last[next(last.count)]
             let joined = listDay.addingTimeInterval(-day * Double(40 + next(900)))
             let gap = [1, 2, 3, 5, 8, 13, 21, 34, 55, 90][next(10)]
@@ -450,7 +489,7 @@ enum ScreenShots {
         if former {
             // 96 people who left, from a week ago to a year and a half ago. A few can't be asked: no leaving date, or
             // nothing to reach them by.
-            for i in 0..<96 {
+            for i in 0..<(big ? 2_600 : 96) {
                 let a = first[next(first.count)], b = last[next(last.count)]
                 let gone = 6 + next(540)
                 let left = listDay.addingTimeInterval(-day * Double(gone))
@@ -459,14 +498,18 @@ enum ScreenShots {
                 let idle = [0, 1, 3, 6, 12, 25, 45, 80][next(8)]
                 let visit = left.addingTimeInterval(-day * Double(min(idle, stayed)))
                 let club = next(3) == 0 ? "Old Mill" : "Riverside", plan = next(4) == 0 ? "Annual" : "Monthly"
-                let phone = next(5) == 0 ? "" : "(415) 555-02\(10 + next(89))"
+                // Drawn in the order they always were, so the small gym's people stay who they are.
+                let hasPhone = next(5) != 0
+                let roll = hasPhone ? next(89) : 0
+                let phone = !hasPhone ? "" : big ? "(415) 6\(10 + i / 1000)-\(String(format: "%04d", i % 1000 * 7 + roll % 7))" : "(415) 555-02\(10 + roll)"
                 let email = i % 31 == 7 ? "" : "\(a.lowercased()).\(b.lowercased())\(200 + i)@example.com"
                 // A month on, about one in nine of them has joined again.
-                let again = back && i % 9 == 4 && gone >= 30 && gone <= 365
+                let again = back > 0 && (returning.map { $0.contains(email) } ?? (i % 9 == 4 && gone >= 30 && gone <= 365))
                 lines.append("\(a),\(b),\(email),\(i % 31 == 7 ? "" : phone),\(club),\(again ? "Active" : "Expired"),\(plan),\(f.string(from: joined)),\(f.string(from: again ? listDay.addingTimeInterval(day * 20) : visit)),2000\(1000 + i),\(again || i % 29 == 11 ? "" : f.string(from: left))")
             }
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(back ? "Riverside members January.csv" : "Riverside members.csv")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+            back == 2 ? "Riverside members February.csv" : back == 1 ? "Riverside members January.csv" : "Riverside members.csv")
         do { try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8); return url } catch { return nil }
     }
 }

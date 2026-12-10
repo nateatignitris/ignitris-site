@@ -578,10 +578,80 @@ public enum Winback {
             for g in 0..<2 { n[g] += t.n[g]; s[g] += t.s[g]; c[g] += t.c[g]; c2[g] += t.c2[g] }
         }
         guard let e = Estimate.cautious(n: n, s: s, c: c, c2: c2, value: value) else { return nil }
-        // The range is only to be trusted once each group would have seen a handful come back at the rate both
-        // groups share. Before that a group with nobody back looks certain when it is only small.
-        let rate = (s[0] + s[1]) / (n[0] + n[1])
-        return WinbackProof(estimate: e, enough: min(n[0], n[1]) * rate >= WinbackProof.fewest)
+        return WinbackProof(estimate: e, enough: enough(n: n, s: s))
+    }
+
+    /// The range is only to be trusted once each group would have seen a handful come back at the rate both groups
+    /// share. Before that a group with nobody back looks certain when it is only small.
+    static func enough(n: [Double], s: [Double]) -> Bool {
+        let all = n[0] + n[1]
+        guard all > 0 else { return false }
+        return min(n[0], n[1]) * (s[0] + s[1]) / all >= WinbackProof.fewest
+    }
+
+    /// About how many people have to be on the lists, split as they are now, before each group would have seen a
+    /// handful come back at the rate both groups share. Rounded up to a round number, since it is only a guide.
+    public static func peopleNeeded(_ e: Estimate) -> Int? {
+        let all = e.nt + e.nc, back = e.ignitris.successes + e.control.successes
+        guard all > 0, back > 0 else { return nil }
+        let likely = min(e.nt, e.nc) * back / all
+        guard likely > 0 else { return nil }
+        let raw = all * WinbackProof.fewest / likely
+        let step: Double = raw < 1_000 ? 10 : 100
+        return Int((raw / step).rounded(.up) * step)
+    }
+
+    /// The proof as it stood each time a list's result settled, oldest first. Lists settled by the same member list
+    /// make one point.
+    public static func proofs(_ book: WinbackBook, value: Double) -> [ProofPoint] {
+        let settled = book.rounds.filter { book.stage($0) == .settled }
+            .sorted { (book.counts[$0.round]?.countedAt ?? "", $0.round) < (book.counts[$1.round]?.countedAt ?? "", $1.round) }
+        var n = [0.0, 0.0], s = n, c = n, c2 = n
+        var out: [ProofPoint] = []
+        for r in settled {
+            let t = totals(r, book: book)
+            for g in 0..<2 { n[g] += t.n[g]; s[g] += t.s[g]; c[g] += t.c[g]; c2[g] += t.c2[g] }
+            guard let e = Estimate.cautious(n: n, s: s, c: c, c2: c2, value: value) else { continue }
+            let point = ProofPoint(at: book.counts[r.round]?.countedAt ?? r.madeAt, estimate: e, enough: enough(n: n, s: s))
+            if out.last?.at == point.at { out[out.count - 1] = point } else { out.append(point) }
+        }
+        return out
+    }
+
+    /// Where a gym's lists stand, for the pages that sum them up.
+    public static func summary(_ book: WinbackBook, pool: WinbackPool?) -> ListsSummary {
+        var out = ListsSummary()
+        out.made = book.rounds.count
+        out.canAsk = pool?.candidates.count ?? 0
+        for r in book.rounds {
+            let stage = book.stage(r)
+            let back = book.back(r)
+            out.people += r.entries.count
+            for e in r.entries {
+                if e.control {
+                    out.kept += 1
+                    if back.contains(e.id) { out.keptBack += 1 }
+                } else if stage != .made {
+                    if back.contains(e.id) { out.back += 1 } else if stage == .settled { out.notBack += 1 } else { out.asked += 1 }
+                }
+            }
+            if let sent = book.sent[r.round] { out.lastSent = max(out.lastSent ?? "", sent.sentDay) }
+            switch stage {
+            case .made:
+                out.toCheck = ListsSummary.ToCheck(round: r.round, people: r.entries.count, kept: r.entries.filter(\.control).count,
+                                                   needYes: r.entries.filter { r.needsYes($0) }.count)
+            case .sent:
+                out.out += 1
+                if out.waiting == nil, let sent = book.sent[r.round], let settles = book.settlesOn(r) {
+                    out.waiting = ListsSummary.Out(round: r.round, people: r.entries.count, sent: sent.sentDay, settles: settles,
+                                                   backSoFar: book.counts[r.round].map { $0.back.count })
+                }
+            case .settled:
+                out.out += 1; out.settled += 1
+                if let at = book.counts[r.round]?.countedAt { out.lastCounted = max(out.lastCounted ?? "", String(at.prefix(10))) }
+            }
+        }
+        return out
     }
 
     /// What a list is expected to cost the gym: each offer's cost times the chance its person comes back.
@@ -717,6 +787,17 @@ public extension Snapshot {
             prog.start = first.sentAt
         }
         prog.daily = handed.map { Winback.totals($0, book: book) }
+        // The proof is read list by list, made safe for the small groups one gym has. "Proven since" is the start of
+        // the unbroken run of proven results that reaches the newest one.
+        let proofs = Winback.proofs(book, value: prog.value)
+        prog.proofs = proofs
+        prog.lists = Winback.summary(book, pool: pool)
+        prog.clearSince = nil
+        if proofs.last?.proven == true {
+            var first = proofs.count - 1
+            while first > 0, proofs[first - 1].proven { first -= 1 }
+            prog.clearSince = proofs[first].at
+        }
         let settled = book.rounds.filter { book.stage($0) == .settled }
         if !settled.isEmpty {
             var clubs = Set<String>()

@@ -11,8 +11,8 @@ enum Exporter {
     // MARK: Report
 
     static func reportPDF(_ model: AppModel) -> Data? {
-        // A gym that has only just set up has no results to report yet.
-        guard let ws = model.workspace, model.showsResults else { return nil }
+        // A gym that has only just set up has nothing to report until a list has gone out.
+        guard let ws = model.workspace, model.canReport else { return nil }
         let data = NSMutableData()
         var box = CGRect(origin: .zero, size: ReportPages.size)
         guard let consumer = CGDataConsumer(data: data as CFMutableData),

@@ -1,7 +1,9 @@
 import SwiftUI
 import IgnitrisCore
 
-/// The first screen: what intro offers have earned so far, the day's offer decisions, and the programs.
+/// The first screen: what the offers have earned so far, where the decisions stand, and the programs. For the
+/// sample gym the decisions are a day's flow of offers; for a gym working from its own member lists they are its
+/// come-back lists, and the gain is read list by list.
 struct OverviewView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
@@ -14,13 +16,18 @@ struct OverviewView: View {
             // Side by side when there is room; one above the other in a narrow window or at large text.
             let wide = geo.size.width >= 1040 * min(scale, 1.3)
             let flowWidth = max(470 * min(scale, 1.2), (min(geo.size.width, PageSize.widest) - 56) * 0.385)
+            let live = !model.isSample
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ViewThatFits(in: .horizontal) {
-                        heading(withDay: true)
-                        VStack(alignment: .leading, spacing: 18) {
-                            heading(withDay: false)
-                            DayControl(ws: ws, day: $day)
+                    if live {
+                        heading(withDay: false)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            heading(withDay: true)
+                            VStack(alignment: .leading, spacing: 18) {
+                                heading(withDay: false)
+                                DayControl(ws: ws, day: $day)
+                            }
                         }
                     }
 
@@ -28,19 +35,22 @@ struct OverviewView: View {
                         if wide {
                             HStack(alignment: .top, spacing: 16) {
                                 ImpactPanel(ws: ws).frame(maxWidth: .infinity, maxHeight: .infinity)
-                                FlowPanel(ws: ws, day: $day).frame(width: flowWidth).frame(maxHeight: .infinity)
+                                Group {
+                                    if live { ListsPanel(ws: ws) } else { FlowPanel(ws: ws, day: $day) }
+                                }
+                                .frame(width: flowWidth).frame(maxHeight: .infinity)
                             }
                             .fixedSize(horizontal: false, vertical: true)
                         } else {
                             VStack(spacing: 16) {
                                 ImpactPanel(ws: ws)
-                                FlowPanel(ws: ws, day: $day)
+                                if live { ListsPanel(ws: ws) } else { FlowPanel(ws: ws, day: $day) }
                             }
                         }
                     }
                     .padding(.top, 18)
 
-                    ProgramsTable(ws: ws).padding(.top, 24)
+                    if !live || !ws.snapshot.programs.isEmpty { ProgramsTable(ws: ws).padding(.top, 24) }
 
                     HStack(spacing: 8) {
                         if model.isSample {
@@ -48,7 +58,12 @@ struct OverviewView: View {
                             Text("Sample workspace").ov(13).foregroundStyle(Ov.text3)
                         }
                         Spacer(minLength: 12)
-                        Text("Data as of \(Format.clock(ws.asOf))").ov(12.5, mono: true).foregroundStyle(Ov.text3)
+                        // A gym working from files is as fresh as the newest member list it brought in.
+                        if !live {
+                            Text("Data as of \(Format.clock(ws.asOf))").ov(12.5, mono: true).foregroundStyle(Ov.text3)
+                        } else if let at = model.membersStoredAt {
+                            Text("Member list brought in \(Format.when(at, now: .now))").ov(12.5).foregroundStyle(Ov.text3)
+                        }
                     }
                     .padding(.top, 20)
                 }
@@ -78,7 +93,8 @@ struct OverviewView: View {
             HStack(spacing: 9) {
                 LocationsLink(ws: ws, label: Format.plural(ws.meta.clubs.count, model.vertical.site, model.vertical.sites), map: model.isSample)
                 Circle().fill(Ov.text3).frame(width: 3.4, height: 3.4).padding(.horizontal, 4)
-                Text("\(Format.int(Double(ws.meta.members))) \(model.vertical.customers)")
+                // A gym's own count is the people still with it in its newest member list.
+                Text("\(Format.int(Double(model.isSample ? ws.meta.members : model.members?.staying ?? ws.meta.members))) \(model.vertical.customers)")
             }
             .ov(14.5).foregroundStyle(Ov.text2)
         }
@@ -116,7 +132,11 @@ private struct ImpactPanel: View {
     @State private var picked = Date()
     @State private var menuHover = false
 
-    private var prog: Program? { ws.programs["intro"] ?? ws.snapshot.programs.first { ws.estimate($0) != nil } }
+    @Environment(AppModel.self) private var model
+
+    private var prog: Program? { ws.lead }
+    /// The program's name for the title. A gym's own win-backs are named before they are switched on.
+    private var name: String? { (prog ?? (model.isSample ? nil : model.winbackPlan))?.name }
 
     /// The running estimate from launch, starting at nothing on the first day.
     private var full: [ImpactPoint] {
@@ -150,12 +170,16 @@ private struct ImpactPanel: View {
     var body: some View {
         let all = full
         let pts = points(all)
-        let end = pts.last
+        // A program read list by list has a handful of points, one for each counted result: no stretch to choose.
+        let listed = prog?.proofs != nil
+        let standing = prog.map { ws.standing($0) } ?? .none
+        // A gain is only shown once there are enough people behind it for its range to mean anything.
+        let end = listed && !standing.hasResult ? nil : pts.last
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(prog.map { "\(Self.singular($0.name)) impact" } ?? "Impact").ov(19, .regular, tracking: -0.3).foregroundStyle(Ov.text)
+                Text(name.map { "\(Self.singular($0)) impact" } ?? "Impact").ov(19, .regular, tracking: -0.3).foregroundStyle(Ov.text)
                 Spacer(minLength: 12)
-                rangeMenu(all)
+                if !listed, prog != nil { rangeMenu(all) }
                 // The drawing sits in the middle of a 30-point button: pulled out by the 9 points of air to its
                 // right, so the drawing itself ends on the card's inset, over the end of the chart.
                 if let f = ShareFigures.impact(ws) { ShareResultButton(figures: f).padding(.leading, 2).padding(.trailing, -9) }
@@ -169,8 +193,18 @@ private struct ImpactPanel: View {
                     .contentTransition(.numericText(value: end.mid))
                     .padding(.top, 12)
                 HStack(spacing: 10) {
-                    Text("Estimated gain over the existing offer rule").ov(15.5).foregroundStyle(Ov.text2)
-                    if let week = Self.weekChange(pts) {
+                    Text(listed ? "Estimated gain over today’s offer" : "Estimated gain over the existing offer rule").ov(15.5).foregroundStyle(Ov.text2)
+                    if listed, let prog {
+                        if let since = ws.clearSince(prog) {
+                            HStack(spacing: 7) {
+                                Circle().fill(Ov.stage(.proven)).frame(width: 6.4, height: 6.4)
+                                Text("Proven since \(Format.day(since))").ov(13).foregroundStyle(Ov.text2)
+                            }
+                            .padding(.leading, 2)
+                        } else {
+                            Text("Not proven yet").ov(13).foregroundStyle(Ov.text3)
+                        }
+                    } else if let week = Self.weekChange(pts) {
                         TrendBadge(change: week, label: Format.usdSigned(week))
                         Text("this week").ov(13).foregroundStyle(Ov.text3)
                     }
@@ -193,10 +227,12 @@ private struct ImpactPanel: View {
                 .frame(height: 40 * min(scale, 1.2))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .top) { Rectangle().fill(Ov.rule).frame(height: 1) }
-            } else {
+            } else if model.isSample {
                 Text("The estimate starts once enough people have been through an offer.")
                     .ov(15).foregroundStyle(Ov.text2).padding(.top, 20)
                 Spacer(minLength: 20)
+            } else {
+                notYet(standing)
             }
         }
         .padding(.top, 20).padding(.horizontal, 24)
@@ -209,6 +245,46 @@ private struct ImpactPanel: View {
         .ovPanel([Ov.card, Ov.card])
         // A new range slides in, unless the person has asked for less motion: then it simply appears.
         .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: range)
+    }
+
+    /// A gym's own result before there is a gain to show: what has happened so far, in the place of the number,
+    /// and the plain counts behind it along the foot of the card where the range would be.
+    @ViewBuilder private func notYet(_ standing: Standing) -> some View {
+        let words = ResultWords(ws: ws, prog: prog, today: model.today)
+        Text(words.headline(standing))
+            .ov(34, .regular, tracking: -0.9).foregroundStyle(Ov.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 16)
+        Text(words.detail(standing).keepAmountsTogether)
+            .ov(15.5).foregroundStyle(Ov.text2).lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 560 * min(scale, 1.25), alignment: .leading)
+            .padding(.top, 8)
+        if let line = words.progress(standing) {
+            Spacer(minLength: 22)
+            ProgressLine(share: line.share, from: line.from, to: line.to, at: line.at)
+            Spacer(minLength: 18)
+        } else {
+            Spacer(minLength: 24)
+        }
+        let facts = words.facts(standing)
+        if !facts.isEmpty {
+            HStack(spacing: 0) {
+                ForEach(Array(facts.enumerated()), id: \.offset) { i, f in
+                    if i > 0 { Rectangle().fill(Ov.rule).frame(width: 1, height: 30 * min(scale, 1.2)).padding(.horizontal, 20) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(f.label).ov(13).foregroundStyle(Ov.text3).lineLimit(1)
+                        Text(f.value).ov(17, .regular, tracking: -0.15).foregroundStyle(Ov.text).lineLimit(1)
+                    }
+                    .fixedSize()
+                    .accessibilityElement(children: .combine)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) { Rectangle().fill(Ov.rule).frame(height: 1) }
+        }
     }
 
     /// How much the gain grew over the last seven days.
@@ -689,6 +765,311 @@ private struct FlowPanel: View {
     }
 }
 
+// MARK: Lists
+
+/// For a gym working from its own member lists, in the place of the day's flow: everyone on a come-back list and
+/// where they stand, and what happens next.
+private struct ListsPanel: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.textScale) private var scale
+    let ws: Workspace
+    @State private var hover: Int?
+
+    private var lists: ListsSummary { ws.programs[Winback.programID]?.lists ?? ListsSummary() }
+
+    /// Everyone on a list, in the order things happen to them.
+    private func rows(_ l: ListsSummary) -> (rows: [FlowRow], accent: Int?) {
+        var out: [FlowRow] = []
+        if let c = l.toCheck {
+            let yes = min(ws.pendingApprovals, c.people - c.kept)
+            if yes > 0 { out.append(FlowRow(id: "approval", title: "Waiting for a yes", count: yes)) }
+            let rest = c.people - c.kept - yes
+            if rest > 0 { out.append(FlowRow(id: "scheduled", title: "Ready to hand over", count: rest)) }
+        }
+        if l.asked > 0 { out.append(FlowRow(id: "delivered", title: "With the front desk", count: l.asked)) }
+        if l.back > 0 || l.settled > 0 { out.append(FlowRow(id: "back", title: "Back as members", count: l.back)) }
+        if l.notBack > 0 { out.append(FlowRow(id: "lost", title: "Not back", count: l.notBack)) }
+        if l.kept > 0 { out.append(FlowRow(id: "kept", title: "Kept for comparison", count: l.kept)) }
+        return (out, out.firstIndex { $0.id == "approval" })
+    }
+
+    var body: some View {
+        let l = lists
+        let (list, accent) = rows(l)
+        let hot = hover ?? accent
+        let s = min(scale, 1.25)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Text("Come-back lists").ov(19, .regular, tracking: -0.3).foregroundStyle(Ov.text)
+                Spacer(minLength: 8)
+                if l.made > 0 { Text(Format.plural(l.made, "list", "lists")).ov(13.5).foregroundStyle(Ov.text2) }
+            }
+            .frame(minHeight: 32 * min(scale, 1.2))
+
+            if list.isEmpty {
+                none(l)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 13) {
+                    Text("\(l.people)").ov(55, .regular, tracking: -1.9).foregroundStyle(Ov.text)
+                        .contentTransition(.numericText(value: Double(l.people)))
+                    Text(l.made == 1 ? "people on your list" : "people on your lists").ov(16).foregroundStyle(Ov.text2).fixedSize()
+                }
+                .padding(.top, 10)
+
+                HStack(spacing: 0) {
+                    FlowRibbons(counts: list.map(\.count), colors: list.map { Self.color($0.id) }, hot: hover)
+                        .frame(minWidth: 80)
+                    VStack(spacing: 0) {
+                        ForEach(Array(list.enumerated()), id: \.element.id) { i, r in
+                            Button { model.liveScreen = .winbacks } label: {
+                                HStack(spacing: 11) {
+                                    SeriesRing(color: Self.color(r.id), size: 9)
+                                    Text(r.title).ov(14.5).foregroundStyle(i == hot ? Ov.text : Ov.text2).lineLimit(1).fixedSize()
+                                    Spacer(minLength: 14)
+                                    Text("\(r.count)").ov(17, .regular, tracking: -0.15).foregroundStyle(i == accent ? Ov.accent : Ov.text)
+                                        .contentTransition(.numericText(value: Double(r.count)))
+                                }
+                                .padding(.leading, 9).padding(.trailing, 2)
+                                .frame(maxHeight: .infinity)
+                                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.fg.opacity(hover == i ? 0.05 : 0)).padding(.vertical, 3))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { hover = $0 ? i : (hover == i ? nil : hover) }
+                            .help("Open Win-backs")
+                        }
+                    }
+                    .frame(minWidth: 200 * min(scale, 1.3))
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+                .frame(minHeight: CGFloat(max(list.count, 3)) * 38 * s, maxHeight: .infinity)
+                .background { DotField().padding(.horizontal, -8) }
+                .padding(.top, 6)
+                .animation(.easeOut(duration: 0.18), value: hover)
+            }
+
+            Rectangle().fill(Ov.rule).frame(height: 1).padding(.top, 10)
+
+            let next = next(l)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(next.label).ov(13).foregroundStyle(Ov.text3).lineLimit(1)
+                    HStack(spacing: 8) {
+                        Glyph(next.icon, size: 14 * scale).foregroundStyle(Ov.text2)
+                        Text(next.value).ov(15.5, .regular).foregroundStyle(Ov.text).lineLimit(1)
+                    }
+                }
+                .fixedSize()
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 8)
+                Button { model.liveScreen = .winbacks } label: {
+                    Label(next.button, systemImage: "arrow.right")
+                }
+                .buttonStyle(OvButtonStyle(primary: next.primary))
+            }
+            .padding(.top, 14)
+        }
+        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 18)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .ovPanel([Ov.card, Ov.card])
+    }
+
+    /// Before the first list: who could go on one.
+    @ViewBuilder private func none(_ l: ListsSummary) -> some View {
+        if l.canAsk > 0 {
+            HStack(alignment: .firstTextBaseline, spacing: 13) {
+                Text("\(l.canAsk)").ov(55, .regular, tracking: -1.9).foregroundStyle(Ov.text)
+                Text(l.canAsk == 1 ? "person can be asked back" : "people can be asked back").ov(16).foregroundStyle(Ov.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 10)
+        } else {
+            Text("No lists yet").ov(34, .regular, tracking: -0.9).foregroundStyle(Ov.text).padding(.top, 16)
+        }
+        Text(model.winbackProgram == nil
+             ? "Win-backs are not switched on yet. Once they are, Ignitris makes a list of former members to ask back from your member list."
+             : l.canAsk > 0 ? "A list picks who to ask, keeps some on today’s offer so the gain can be measured, and chooses an offer for everyone else."
+                            : "Nobody in your newest member list can be asked back today. People can be asked from 30 days after they leave.")
+            .ov(15.5).foregroundStyle(Ov.text2).lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 8)
+        Spacer(minLength: 24)
+    }
+
+    private struct Next {
+        let label: String, icon: String, value: String, button: String, primary: Bool
+    }
+
+    /// The one thing that happens next, and the button that leads to it.
+    private func next(_ l: ListsSummary) -> Next {
+        if let c = l.toCheck {
+            let yes = min(ws.pendingApprovals, c.people - c.kept)
+            return Next(label: "Next step", icon: "checkmark.circle", value: "Check list \(c.round)",
+                        button: yes > 0 ? "Review \(Format.plural(yes, "offer", "offers"))" : "Open Win-backs", primary: true)
+        }
+        if let w = l.waiting {
+            let ready = w.settles <= model.today
+            return Next(label: ready ? "Ready to count" : "Result can be counted from", icon: "calendar",
+                        value: ready ? "Bring in a newer member list" : WinbackWords.day(w.settles), button: "Open Win-backs", primary: false)
+        }
+        if model.winbackProgram == nil {
+            return Next(label: "Next step", icon: "arrow.counterclockwise", value: "Switch on win-backs", button: "Open Win-backs", primary: true)
+        }
+        if l.made == 0, l.canAsk > 0 {
+            return Next(label: "Next step", icon: "plus", value: "Make your first list", button: "Make a list", primary: true)
+        }
+        return Next(label: "Can be asked back now", icon: "person.2", value: Format.plural(l.canAsk, "person", "people"),
+                    button: l.canAsk > 0 ? "Make a list" : "Open Win-backs", primary: false)
+    }
+
+    /// One colour for each place a person can stand: waiting for a yes is the app's blue, as everywhere else, and
+    /// back is the green of a good result.
+    static func color(_ id: String) -> Color {
+        switch id {
+        case "approval": ChartInk.color(0)
+        case "scheduled": ChartInk.color(4)
+        case "delivered": ChartInk.color(1)
+        case "back": ChartInk.color(3)
+        case "kept": ChartInk.color(2)
+        default: Color(dark: 0x5B5F68, light: 0xA1A1AA)
+        }
+    }
+}
+
+/// The words for a gym's own result while there is no gain to show yet: what has happened, and what comes next.
+@MainActor struct ResultWords {
+    let ws: Workspace
+    let prog: Program?
+    /// Today, as "YYYY-MM-DD".
+    let today: String
+
+    private var lists: ListsSummary { prog?.lists ?? ListsSummary() }
+
+    func headline(_ s: Standing) -> String {
+        switch s {
+        case .none: "No results yet"
+        case .waiting:
+            if let w = lists.waiting { w.settles <= today ? "Ready to count" : "First result from \(WinbackWords.day(w.settles))" } else { "No results yet" }
+        case .early: "Too early to say"
+        case .open: "Not proven yet"
+        case .proven: "Proven"
+        }
+    }
+
+    func detail(_ s: Standing) -> String {
+        let l = lists
+        switch s {
+        case .none:
+            if prog == nil { return "Results show here once win-backs are on and your first list has been with the front desk for 30 days." }
+            if let c = l.toCheck { return "List \(c.round) is ready to check. Results start 30 days after it goes to the front desk, when a newer member list shows who came back." }
+            return "Results start 30 days after your first list goes to the front desk, when a newer member list shows who came back."
+        case .waiting:
+            guard let w = l.waiting else { return "" }
+            let out = "\(l.out == 1 ? "Your list" : "List \(w.round)") went to the front desk on \(WinbackWords.day(w.sent))."
+            let soFar = w.backSoFar.map { " \(Format.plural($0, "person is", "people are")) a member again so far." } ?? ""
+            return w.settles <= today
+                ? "\(out) It has had its 30 days: bring in a member list exported today and Ignitris counts who came back.\(soFar)"
+                : "\(out) Bring in a member list exported on or after \(WinbackWords.day(w.settles)) and Ignitris counts who came back.\(soFar)"
+        case .early:
+            guard let e = prog.flatMap({ ws.estimate($0) }) else { return "" }
+            let need = prog.flatMap { ws.peopleNeeded($0) }.map { " At this rate it takes about \(Format.int(Double($0))) people on your lists." } ?? " It builds up with every list."
+            return "\(Self.of(e.ignitris)) Ignitris chose an offer for \(e.ignitris.successes == 1 ? "is a member" : "are members") again, and \(Self.of(e.control)) kept on today’s offer. That is too few people to tell a real gain from chance, so nothing is owed.\(need)"
+        case .open:
+            return "The likely range still includes zero, so nothing is owed."
+        case .proven:
+            return ""
+        }
+    }
+
+    /// "8 of the 45 people", "1 of the 11 people".
+    static func of(_ g: GroupStats) -> String { "\(Format.int(g.successes)) of the \(Format.plural(Int(g.n), "person", "people"))" }
+
+    /// The plain counts behind the words, for the foot of a card.
+    func facts(_ s: Standing) -> [(label: String, value: String)] {
+        let l = lists
+        switch s {
+        case .none:
+            // Nothing to count yet, so the foot of the card says how a result comes about.
+            return [(label: "First", value: "Make a list"),
+                    (label: "Then", value: "Hand it to the front desk"),
+                    (label: "30 days later", value: "Count who came back")]
+        case .waiting:
+            return [(label: "Asked back", value: Format.plural(l.asked + l.back, "person", "people")),
+                    (label: "Kept for comparison", value: Format.plural(l.kept, "person", "people"))]
+        case .early, .open, .proven:
+            guard let e = prog.flatMap({ ws.estimate($0) }) else { return [] }
+            return [("Back, with an offer from Ignitris", "\(Format.int(e.ignitris.successes)) of \(Format.int(e.ignitris.n))"),
+                    ("Back, on today’s offer", "\(Format.int(e.control.successes)) of \(Format.int(e.control.n))")]
+                + (l.lastCounted.map { [("Counted", WinbackWords.day($0))] } ?? [])
+        }
+    }
+
+    /// How far along the wait is, where there is something to measure it by: the 30 days before a list can be
+    /// counted, or the people needed before a gain can be told from chance.
+    func progress(_ s: Standing) -> (share: Double, from: String?, to: String, at: String)? {
+        let l = lists
+        switch s {
+        case .waiting:
+            guard let w = l.waiting, let total = DayNumber.between(w.sent, w.settles), total > 0,
+                  let gone = DayNumber.between(w.sent, today) else { return nil }
+            let day = min(max(gone, 0), total)
+            return (Double(day) / Double(total), "Handed over \(WinbackWords.day(w.sent))", "Can be counted \(WinbackWords.day(w.settles))",
+                    day >= total ? "Ready today" : day == 0 ? "Today" : "Day \(day) of \(total)")
+        case .early:
+            guard let prog, let need = ws.peopleNeeded(prog), let e = ws.estimate(prog) else { return nil }
+            let have = Int(e.nt + e.nc)
+            return (Double(have) / Double(max(need, 1)), nil, "About \(Format.int(Double(need))) needed", "\(Format.int(Double(have))) counted so far")
+        default:
+            return nil
+        }
+    }
+}
+
+/// How far along something is, as one plain line: solid as far as it has come, dotted for the rest, with a word
+/// over where it stands and a word under each end.
+private struct ProgressLine: View {
+    @Environment(\.textScale) private var scale
+    let share: Double
+    var from: String?
+    let to: String
+    let at: String
+
+    var body: some View {
+        let s = min(scale, 1.2)
+        let t = CGFloat(min(max(share, 0), 1))
+        GeometryReader { geo in
+            let w = geo.size.width, y = 30 * s
+            let x0: CGFloat = 5, x1 = w - 5, px = x0 + (x1 - x0) * t
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, _ in
+                    var rest = Path(); rest.move(to: CGPoint(x: px, y: y)); rest.addLine(to: CGPoint(x: x1, y: y))
+                    ctx.stroke(rest, with: .color(Ov.text3.opacity(0.55)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [1.5, 5]))
+                    var done = Path(); done.move(to: CGPoint(x: x0, y: y)); done.addLine(to: CGPoint(x: px, y: y))
+                    ctx.stroke(done, with: .color(ChartInk.color(0)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                    // The far end: an open ring, still to be reached.
+                    let ring = Path(ellipseIn: CGRect(x: x1 - 4, y: y - 4, width: 8, height: 8))
+                    ctx.fill(ring, with: .color(Ov.card))
+                    ctx.stroke(ring, with: .color(Ov.text3), lineWidth: 1.2)
+                    ctx.marker(at: CGPoint(x: px, y: y), color: ChartInk.color(0), radius: 4.6)
+                }
+                Text(at).ov(13).foregroundStyle(Ov.text).lineLimit(1).fixedSize()
+                    .alignmentGuide(.leading) { d in -min(max(0, px - d.width / 2), w - d.width) }
+                HStack(spacing: 12) {
+                    if let from { Text(from).lineLimit(1) }
+                    Spacer(minLength: 0)
+                    Text(to).lineLimit(1)
+                }
+                .ov(13).foregroundStyle(Ov.text3)
+                .frame(width: w)
+                .alignmentGuide(.top) { _ in -(y + 14 * s) }
+            }
+        }
+        .frame(height: 64 * s)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([from, "\(at).", to].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
 /// A faint field of dots behind the flow, fading out at its edges.
 private struct DotField: View {
     var body: some View {
@@ -905,7 +1286,9 @@ private struct ProgramsTable: View {
     @State private var hoverMore = false
 
     var body: some View {
-        let progs = ws.snapshot.programs
+        // A gym's own running program first: the others wait for a direct connection.
+        let all = ws.snapshot.programs
+        let progs = model.isSample ? all : all.filter { $0.proofs != nil } + all.filter { $0.proofs == nil }
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 13) {
                 Text("Programs").ov(26, .regular, tracking: -0.55).foregroundStyle(Ov.text)
@@ -914,9 +1297,9 @@ private struct ProgramsTable: View {
                     .background(Color(hex: 0x25272B), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color(hex: 0x3A3D41)))
                 Spacer()
-                Button { model.go(.programs) } label: {
+                Button { if model.isSample { model.go(.programs) } else { model.liveScreen = .winbacks } } label: {
                     HStack(spacing: 9) {
-                        Text("View programs").ov(14)
+                        Text(model.isSample ? "View programs" : "Open Win-backs").ov(14)
                         Glyph("arrow.right", size: 13 * scale).offset(x: hoverMore ? 2 : 0)
                     }
                     .foregroundStyle(hoverMore ? Ov.text : Ov.text2)
@@ -932,7 +1315,8 @@ private struct ProgramsTable: View {
             VStack(spacing: 0) {
                 // The headings of every other table (see ConsoleList): the same letters, height and faint band.
                 ProgramRowLayout(icon: { EmptyView() }, name: Text("Program"), audience: Text("Audience"),
-                                 stage: Text("Stage"), gain: Text("Gain per person"), unit: Text(""), chevron: false, header: true)
+                                 stage: Text("Stage"), gain: Text("Gain per person"), unit: Text(""), chevron: false, header: true,
+                                 trendTitle: model.isSample ? "30 days" : "List by list")
                     .eyebrow(Theme.text.opacity(0.78))
                     .frame(height: 26 + 14 * scale)
                     .background(Color.fg.opacity(0.022))
@@ -953,9 +1337,21 @@ private struct ProgramRow: View {
 
     var body: some View {
         let stage = ws.stage(prog)
-        let estimate = ws.estimate(prog)
+        // A program read list by list has a gain to show only once enough people are behind it. Until then the row
+        // says where it stands, and no figure.
+        let listed = prog.proofs != nil
+        let standing = ws.standing(prog)
+        let estimate = listed && !standing.hasResult ? nil : ws.estimate(prog)
         let gain = estimate?.diff ?? ws.simulate(prog).gain
-        Button { model.go(.programs, program: prog.id) } label: {
+        let live = !model.isSample
+        let stageLabel = live ? Self.word(standing, started: stage != .draft) : stage.label
+        let stageColor = live ? Ov.stage(standing == .proven ? .proven : stage == .draft ? .draft : .pilot) : Ov.stage(stage)
+        // What a gym's own row says while it has no figure: where its lists stand, or that it can't run from files.
+        let waiting = !listed ? "Needs daily data"
+            : standing.hasResult ? "\(Format.plural(prog.proofs?.filter(\.enough).count ?? 0, "result", "results")) so far" : Self.waitingWord(standing)
+        Button {
+            if !live { model.go(.programs, program: prog.id) } else { model.liveScreen = listed ? .winbacks : .start }
+        } label: {
             ProgramRowLayout(
                 icon: {
                     // The same icon box as the browser workspace (demo/dashboard.css .program-glyph and .i).
@@ -968,11 +1364,13 @@ private struct ProgramRow: View {
                 },
                 name: Text(prog.name).foregroundStyle(Ov.text),
                 audience: Text(prog.who).foregroundStyle(Ov.text2),
-                stage: Text(stage.label).foregroundStyle(Ov.text2),
-                gain: Text(Format.usdSigned(gain, 2)).foregroundStyle(Ov.text),
-                unit: Text(estimate == nil ? "projected" : "per \(prog.person)").foregroundStyle(Ov.text3),
-                chevron: true, header: false, stageColor: Ov.stage(stage), hover: hover,
-                trend: estimate == nil ? [] : Array(ws.series(prog).suffix(30).map(\.estimate.diff)))
+                stage: Text(stageLabel).foregroundStyle(Ov.text2),
+                // A gym's own row never shows a projected figure: only what its lists have measured.
+                gain: Text(live && estimate == nil ? "\u{2013}" : Format.usdSigned(gain, 2)).foregroundStyle(live && estimate == nil ? Ov.text3 : Ov.text),
+                unit: Text(estimate != nil ? "per \(prog.person)" : live ? "" : "projected").foregroundStyle(Ov.text3),
+                chevron: true, header: false, stageColor: stageColor, hover: hover,
+                trend: estimate == nil ? [] : Array(ws.series(prog).suffix(30).map(\.estimate.diff)),
+                noTrend: live ? waiting : "Not measured yet")
             .frame(minHeight: 58 * min(scale, 1.2))
             .background(Color.fg.opacity(hover ? 0.035 : 0))
             .overlay(alignment: .top) { Rectangle().fill(Ov.rule).frame(height: 1) }
@@ -981,7 +1379,28 @@ private struct ProgramRow: View {
         .buttonStyle(.plain)
         .onHover { hover = $0 }
         .animation(.easeOut(duration: 0.15), value: hover)
-        .accessibilityLabel("\(prog.name), \(prog.who), \(stage.label), \(Format.usdSigned(gain, 2)) \(estimate == nil ? "projected" : "per \(prog.person)")")
+        .accessibilityLabel(live && estimate == nil
+            ? "\(prog.name), \(prog.who), \(stageLabel), \(waiting.lowerFirst)"
+            : "\(prog.name), \(prog.who), \(stageLabel), \(Format.usdSigned(gain, 2)) \(estimate == nil ? "projected" : "per \(prog.person)")")
+    }
+
+    /// Where a gym's own program stands, in a word or two.
+    static func word(_ s: Standing, started: Bool) -> String {
+        switch s {
+        case .none: started ? "Running" : "Not started"
+        case .waiting, .early, .open: "Running"
+        case .proven: "Proven"
+        }
+    }
+
+    /// In the place of the small line, while there is nothing to draw.
+    static func waitingWord(_ s: Standing) -> String {
+        switch s {
+        case .none: "No list out yet"
+        case .waiting: "Waiting for a result"
+        case .early: "Too early to say"
+        case .open, .proven: ""
+        }
     }
 }
 
@@ -1000,6 +1419,9 @@ private struct ProgramRowLayout<Icon: View>: View {
     var hover = false
     /// The gain per person over the last 30 days, for the small line in its own column.
     var trend: [Double] = []
+    /// The heading of that column, and what it says while there is no line to draw.
+    var trendTitle = "30 days"
+    var noTrend = "Not measured yet"
 
     var body: some View {
         let s = min(scale, 1.3)
@@ -1025,11 +1447,11 @@ private struct ProgramRowLayout<Icon: View>: View {
             .frame(width: 150 * s, alignment: .leading)
             Group {
                 if header {
-                    Text("30 days")
+                    Text(trendTitle)
                 } else if trend.count > 2 {
                     Sparkline(values: trend, color: ChartInk.color(0)).frame(height: 24)
                 } else {
-                    Text("Not measured yet").font(.ig(12.5 * scale)).foregroundStyle(Ov.text3)
+                    Text(noTrend).font(.ig(12.5 * scale)).foregroundStyle(Ov.text3).lineLimit(1).minimumScaleFactor(0.85)
                 }
             }
             .frame(width: 110 * s, alignment: .leading)
@@ -1067,7 +1489,8 @@ private struct LocationsLink: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!map)
+        // Without a map it is plain words: not a dimmed button.
+        .allowsHitTesting(map)
         .onHover { hover = $0 }
         .help(map ? "See them on a map" : "")
         .sheet(isPresented: $open) {
