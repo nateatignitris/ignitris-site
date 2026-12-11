@@ -1390,6 +1390,30 @@ winbacks: do {
 
     book.sent[1] = WinbackSent(round: 1, sentAt: "2026-12-09T09:00:00", file: Winback.fileName(r1, day: today), given: given, decided: decided)
     check(book.stage(r1) == .sent && book.waiting == nil && book.settlesOn(r1) == "2027-01-08" && Winback.fileName(r1, day: today) == "Come-back list 1 (2026-12-09).csv", "handed over; its result can settle on \(book.settlesOn(r1) ?? "?")")
+    // Due once its days are up, until a member list from that day or later comes in.
+    check(ListFolder.due([(.winback, book)], lastList: "2026-12-09", today: "2027-01-07").isEmpty, "a list is not due before its days are up")
+    check(ListFolder.due([(.winback, book)], lastList: "2026-12-09", today: "2027-01-08") == [ListFolder.Due(job: .winback, round: 1, sent: "2026-12-09", from: "2027-01-08")],
+          "a list is due on the day it can settle")
+    check(ListFolder.due([(.winback, book)], lastList: "2027-01-08", today: "2027-01-20").isEmpty, "and not once a member list from that day is in")
+
+    // The next member list from a watched folder.
+    do {
+        let at = { (s: String) in local(s) }
+        let files = [ListFolder.File(name: "Members.csv", saved: at("2027-01-09T10:00:00")),
+                     ListFolder.File(name: "Lost Sheep.xlsx", saved: at("2027-01-09T10:05:00")),
+                     ListFolder.File(name: "Old members.csv", saved: at("2026-12-01T09:00:00")),
+                     ListFolder.File(name: "Earlier.csv", saved: at("2027-01-08T09:00:00")),
+                     ListFolder.File(name: "~$Members.xlsx", saved: at("2027-01-09T10:06:00")),
+                     ListFolder.File(name: "notes.pdf", saved: at("2027-01-09T11:00:00"))]
+        let fresh = ListFolder.fresh(files, after: at("2026-12-09T08:00:00"), offered: [], calendar: cal)
+        check(fresh.map(\.name) == ["Lost Sheep.xlsx", "Members.csv"], "the newest day's files are offered together, and only member-list kinds: \(fresh.map(\.name))")
+        check(ListFolder.fresh(files, after: at("2027-01-09T12:00:00"), offered: [], calendar: cal).isEmpty, "nothing saved before the last list came in")
+        let again = ListFolder.fresh(files, after: at("2026-12-09T08:00:00"), offered: Set(fresh.map(ListFolder.key)), calendar: cal)
+        check(again.map(\.name) == ["Earlier.csv"], "a file is offered once")
+        let resaved = ListFolder.File(name: "Members.csv", saved: at("2027-02-09T10:00:00"))
+        check(ListFolder.fresh([resaved], after: at("2027-01-09T12:00:00"), offered: Set(fresh.map(ListFolder.key)), calendar: cal).map(\.name) == ["Members.csv"],
+              "the same name saved again is a new list")
+    }
 
     // A newer member list. Some people are members again, each recognised a different way.
     func later(_ readAt: String, back: [String: (ImportedMember) -> ImportedMember]) -> MemberRead {

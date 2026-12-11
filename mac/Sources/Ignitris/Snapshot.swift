@@ -20,7 +20,7 @@ import IgnitrisStore
 enum ScreenShots {
     static let all = ["intro", "welcome", "signin", "overview", "programs", "people", "person", "approvals", "data", "report",
                       "setup1", "setup2", "setup3", "setup4", "places", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb",
-                      "change-offer", "reimport", "overview-popups"] + winbackScenes + driftingScenes
+                      "change-offer", "reimport", "overview-popups"] + winbackScenes + driftingScenes + ["own-settings"]
 
     /// A gym's win-backs, in the order they happen. Each scene takes the made-up gym as far as it needs and no
     /// further, so they are drawn in this order. The last one moves the clock on a month: keep them at the end.
@@ -307,6 +307,14 @@ enum ScreenShots {
             case "settings":
                 sample(model)
                 size = CGSize(width: 560, height: 860)
+                view = AnyView(SettingsView())
+            case "own-settings":
+                // Settings for a gym of its own, watching a folder for new member lists, with the reminder on.
+                // Draw it after a win-back scene, which makes the gym.
+                if let live = model.newestLive, model.record?.id != live.id { model.switchTo(live) }
+                model.listFolder = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/Member lists", isDirectory: true)
+                model.remindWhenDue = true
+                size = CGSize(width: 560, height: 1000)
                 view = AnyView(SettingsView())
             default:
                 FileHandle.standardError.write(Data("Unknown scene \(scene). Scenes: \(all.joined(separator: ", "))\n".utf8))

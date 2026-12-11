@@ -8,6 +8,9 @@
 	<!-- Save panels for reports, CSV lists and the audit trail. -->
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<!-- A folder the person chooses for new member lists, kept so Ignitris can look in it again after a restart. -->
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
 	<!-- Apple Maps: tiles for the locations map, and the places that match the gym's name and what is typed into
 	     the location box in setup. Only the map area on screen, the gym's own name and the letters typed into that
 	     one box are sent; no member data is. -->

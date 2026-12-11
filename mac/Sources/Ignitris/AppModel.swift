@@ -118,6 +118,13 @@ final class AppModel {
     var setupTable: MemberTable?
     var setupPreview: MemberRead?
     var readingFile = false
+    /// The folder the open gym's new member lists are picked up from; nil until the person chooses one.
+    var listFolder: URL?
+    /// Whether the open gym gets a Mac notification when a handed-over list can be counted and no newer member
+    /// list has come in. Off until the person turns it on.
+    var remindWhenDue = false
+    @ObservationIgnored var listWatch: Timer?
+    @ObservationIgnored var listWatchActive: NSObjectProtocol?
     var draftExists = false
     var draftTask: Task<Void, Never>?
     var previewTask: Task<Void, Never>?
@@ -344,6 +351,7 @@ final class AppModel {
         allWorkspaces = try store.workspaces()
         if workspace?.programs[programID] == nil { programID = snap.programs.first?.id ?? "" }
         phase = .ready
+        startWatchingLists()
     }
 
     /// Builds what the screens read: the stored snapshot, with a gym's come-back lists added to it, and the

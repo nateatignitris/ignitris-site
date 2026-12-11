@@ -31,6 +31,10 @@ struct SettingsView: View {
                 section("Signing in", lit: signInOnOpen) { signingIn }
                 section("Your gym") { gym }
                     .disabled(model.locked)
+                if model.record?.isSample == false {
+                    section("New member lists", lit: model.listFolder != nil || model.remindWhenDue) { memberLists }
+                        .disabled(model.locked)
+                }
                 section("Your data") { yourData }
             }
             .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 20)
@@ -203,6 +207,40 @@ struct SettingsView: View {
                     setUpButton
                 }
             }
+        }
+        .panel(radius: 20)
+    }
+
+    // MARK: New member lists
+
+    /// A folder new member lists are picked up from, and a reminder when one is due. Both off until turned on.
+    private var memberLists: some View {
+        VStack(spacing: 0) {
+            Row(label: "Folder", line: false) {
+                if let folder = model.listFolder {
+                    HStack(spacing: 10) {
+                        value(folder.lastPathComponent)
+                        Button("Stop Watching") { model.stopWatchingListFolder() }
+                    }
+                } else {
+                    Button("Choose a Folder…") { model.chooseListFolder() }
+                }
+            }
+            Text("Save each member list you export to this folder, and Ignitris opens it for you to check. Nothing comes in until you say so.")
+                .textStyle(.label).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).padding(.bottom, 12)
+            VStack(alignment: .leading, spacing: 7) {
+                Switch(isOn: Binding(get: { model.remindWhenDue }, set: { model.setRemindWhenDue($0) }),
+                       label: "Remind me when a list can be counted")
+                Text("A Mac notification on the day a list at your front desk has had its days and no newer member list has come in.")
+                    .textStyle(.label).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1).padding(.horizontal, 16) }
         }
         .panel(radius: 20)
     }
