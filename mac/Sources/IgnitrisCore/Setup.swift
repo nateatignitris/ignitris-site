@@ -19,9 +19,10 @@ public enum SetupStep: Int, CaseIterable, Codable, Sendable, Identifiable {
     }
 }
 
-/// The system that holds a gym's member records.
+/// The system that holds a gym's member records. Ignitris works from the member file each one exports, so any
+/// system will do; these are the ones whose files it knows, in the order a gym is offered them.
 public enum MemberSystem: String, CaseIterable, Codable, Sendable, Identifiable {
-    case mindbody, abc, glofox, other
+    case mindbody, abc, clubReady, clubAutomation, marianaTek, walla, arketa, glofox, zenPlanner, rockGymPro, redpoint, other
 
     public var id: String { rawValue }
 
@@ -29,9 +30,47 @@ public enum MemberSystem: String, CaseIterable, Codable, Sendable, Identifiable 
         switch self {
         case .mindbody: "Mindbody"
         case .abc: "ABC Fitness"
+        case .clubReady: "ClubReady"
+        case .clubAutomation: "Club Automation"
+        case .marianaTek: "Mariana Tek"
+        case .walla: "Walla"
+        case .arketa: "Arketa"
         case .glofox: "Glofox"
+        case .zenPlanner: "Zen Planner"
+        case .rockGymPro: "Rock Gym Pro"
+        case .redpoint: "Redpoint HQ"
         case .other: "Something else"
         }
+    }
+
+    /// Who mostly runs it, in a few words.
+    public var who: String {
+        switch self {
+        case .mindbody: "Studios and gyms"
+        case .abc: "Ignite or Evolve"
+        case .clubReady: "Clubs and franchises"
+        case .clubAutomation: "Full-size clubs"
+        case .marianaTek, .walla: "Boutique studios"
+        case .arketa: "Studios"
+        case .glofox: "Studios and boutiques"
+        case .zenPlanner: "CrossFit gyms"
+        case .rockGymPro, .redpoint: "Climbing gyms"
+        case .other: "Tell us its name"
+        }
+    }
+
+    /// Which file to export from it, as one step. `named` is what the gym calls a system Ignitris doesn't know.
+    public func exportStep(named: String = "your system") -> String {
+        switch self {
+        case .mindbody: "In Mindbody, export the Members report with every status, as a CSV or Excel file."
+        case .other: "In \(named), export your member list with former members too, as a CSV or Excel file."
+        default: "In \(name), export your member list with former members too, as a CSV or Excel file."
+        }
+    }
+
+    /// The system a workspace was set up with, from the name it keeps. Nil for one Ignitris doesn't know.
+    public static func named(_ name: String?) -> MemberSystem? {
+        allCases.first { $0 != .other && $0.name == name }
     }
 }
 
@@ -234,6 +273,11 @@ public struct GymSetup: Codable, Sendable, Equatable {
         guard let system else { return "your system" }
         if system == .other { return otherSystem.trimmed.isEmpty ? "your system" : otherSystem.trimmed }
         return system.name
+    }
+
+    /// Which file to export, as one step, for the system chosen.
+    public var exportStep: String {
+        (system ?? .other).exportStep(named: systemName)
     }
 
     public var canNameMembers: Bool {

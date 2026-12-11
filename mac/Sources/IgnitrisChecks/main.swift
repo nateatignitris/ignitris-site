@@ -563,6 +563,22 @@ for (bad, why) in [(cutBook, "a sheet cut short"), (lieBook, "a sheet bigger tha
         check(error.localizedDescription.contains("damaged"), "\(why) is refused as damaged: \(error.localizedDescription)")
     }
 }
+// Any system will do: each one Ignitris knows says which file to export from it, and is found again by the name a
+// workspace keeps. A system it doesn't know is called what the gym calls it.
+for sys in MemberSystem.allCases where sys != .other {
+    check(!sys.who.isEmpty && sys.exportStep().hasPrefix("In \(sys.name),") && sys.exportStep().contains("CSV or Excel"),
+          "\(sys.name) says which file to export: \(sys.exportStep())")
+    check(MemberSystem.named(sys.name) == sys, "\(sys.name) is found again by its name")
+}
+check(MemberSystem.named("Something else") == nil && MemberSystem.named("Gymnasium Pro") == nil && MemberSystem.named(nil) == nil,
+      "a system Ignitris doesn't know isn't taken for one it does")
+do {
+    var g = GymSetup()
+    g.system = .other; g.otherSystem = "  Gymnasium Pro "
+    check(g.exportStep.hasPrefix("In Gymnasium Pro, export"), "a system Ignitris doesn't know is called what the gym calls it: \(g.exportStep)")
+    g.otherSystem = ""
+    check(g.exportStep.hasPrefix("In your system, export"), "with no name typed it is 'your system': \(g.exportStep)")
+}
 // Some systems save a web page with an Excel name.
 let page = """
 <html><body><table border=1><tr><th>Client Name</th><th>Status</th><th>Last Visit</th></tr>

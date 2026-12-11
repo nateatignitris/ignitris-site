@@ -136,7 +136,7 @@ private struct LaunchStep: Identifiable {
                                   action: .init(title: "Import a Newer List…") { model.choosingNewerFile = true }))
         } else {
             out.append(LaunchStep(id: 2, state: .next, glyph: "person.2.fill", title: "Bring in your member list",
-                                  detail: "Export it from \(system) as a CSV or Excel file, then choose it here or drop it on the Ignitris icon in the Dock. You’ll see your members by \(model.vertical.site), and who has gone quiet.",
+                                  detail: "\((MemberSystem.named(m.system) ?? .other).exportStep(named: system)) Then choose it here or drop it on the Ignitris icon in the Dock. You’ll see your members by \(model.vertical.site), and who has gone quiet.",
                                   action: .init(title: "Choose File…", primary: true) { model.choosingNewerFile = true }))
         }
         // Once the list is in, the first list is what comes next: it needs nothing but the list. Come-back lists,
@@ -179,13 +179,13 @@ private struct LaunchStep: Identifiable {
                                     + " Ignitris chooses an offer for each one, within your limits, and keeps \(control)% on your usual offer so every gain is proven. You hand the list to your front desk.",
                                   action: open))
         }
-        // The connection is the Ignitris team's to switch on.
+        // A direct connection isn't built: Mindbody's terms don't allow keeping member history, and other systems
+        // are unchecked. So this says what it would bring, and what to do meanwhile, without promising a date.
         let also = audience(ws)
         out.append(LaunchStep(id: 4, state: out1 == nil ? .later : .next, glyph: "link", title: "Connect \(system) directly",
-                              detail: (m.system == MemberSystem.mindbody.name
-                                ? "Site ID \(m.siteID ?? "not added yet"). The Ignitris team switches this on with you: you approve it once inside Mindbody, then new data reaches Ignitris every morning, with no files to import."
-                                : "The Ignitris team connects \(system) with you, so new data reaches Ignitris every morning with no files to import.")
-                                + (also.isEmpty ? "" : " Offers for \(also) start then.")))
+                              detail: "Not ready yet. A direct connection would bring new data every morning, with no files to import"
+                                + (also.isEmpty ? "." : ", and let offers for \(also) start.")
+                                + " Until then, import a newer member list from \(system) each month."))
         return out
     }
 
@@ -1126,8 +1126,7 @@ private struct NoMembersYet: View {
                 EyebrowTick()
                 Text("Three steps").eyebrow(Theme.muted)
             }
-            LiveStepRail(steps: [system == MemberSystem.mindbody.name ? "In Mindbody, export the Members report with every status, as a CSV or Excel file."
-                                                                    : "In \(system), export your client list as a CSV or Excel file.",
+            LiveStepRail(steps: [(MemberSystem.named(system) ?? .other).exportStep(named: system),
                                  // The last three words stay together, so "the Dock." is never left on a line alone.
                                  "Choose it below, or drop it on the Ignitris icon in\u{00A0}the\u{00A0}Dock.",
                                  "Check the columns Ignitris matched, then import."])

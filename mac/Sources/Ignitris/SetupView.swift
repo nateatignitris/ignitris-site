@@ -368,7 +368,7 @@ enum SetupPages {
                     "Rough numbers are fine. They set what a new member is worth to you."][safe: page] ?? ""
         case .members:
             return page == 0 ? "Ignitris reads your members from it. You can change this later."
-                : "Optional. Export your member list from \(s.systemName) as a CSV or Excel file and choose it here, or add it later."
+                : "Optional. \(s.exportStep) Choose it here, or add it later."
         case .offers:
             return page < s.programs.count
                 ? "Ignitris only ever chooses from the offers you allow here, and never goes past your limits."
@@ -1096,7 +1096,8 @@ struct MembersStep: View {
 
     private func system(_ s: Binding<GymSetup>, _ v: GymSetup) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            let columns = width >= 520 * scale ? 2 : 1
+            // Three across where there's room, so the systems fit above the question that follows.
+            let columns = width >= 700 * scale ? 3 : width >= 460 * scale ? 2 : 1
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 12) {
                 ForEach(MemberSystem.allCases) { sys in
                     SystemChoice(system: sys, selected: v.system == sys) { s.wrappedValue.system = sys }
@@ -1168,7 +1169,7 @@ struct DropZone: View {
     }
 }
 
-/// One of the four systems, as a choice card in the stepper look: the chosen one is raised, edged and ticked.
+/// One of the systems, as a choice card in the stepper look: the chosen one is raised, edged and ticked.
 struct SystemChoice: View {
     let system: MemberSystem
     let selected: Bool
@@ -1176,19 +1177,10 @@ struct SystemChoice: View {
     @Environment(\.textScale) private var scale
 
     var body: some View {
-        StepChoice(title: system.name, caption: caption, on: selected, pick: choose) {
+        StepChoice(title: system.name, caption: system.who, on: selected, pick: choose) {
             Glyph(system == .other ? "doc.text.fill" : "externaldrive", size: 14 * scale).frame(width: 20)
         }
         .modifier(HoverSpot(spot: .system))
-    }
-
-    private var caption: String {
-        switch system {
-        case .mindbody: "Most gyms we work with"
-        case .abc: "Evo or Ignite"
-        case .glofox: "Studios and boutiques"
-        case .other: "Tell us its name"
-        }
     }
 }
 
