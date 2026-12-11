@@ -26,13 +26,22 @@ public enum Spreadsheet {
         if zip.names.contains(where: { $0.hasSuffix(".iwa") }) {
             throw ImportError("This is a Numbers file. In Numbers, choose File > Export To > CSV or Excel, then try again.")
         }
-        guard let sheetPath = firstSheet(zip), let sheet = zip.file(sheetPath) else {
+        guard let sheetPath = firstSheet(zip) else {
             throw ImportError("Ignitris couldn’t find a sheet in this workbook. Save it as CSV and try again.")
         }
-        let strings = zip.file("xl/sharedStrings.xml").map(SharedStrings.read) ?? []
-        let styles = zip.file("xl/styles.xml").map(Styles.read) ?? Styles()
+        // A part that is there but can't be read whole means a damaged file: better no list than half of one.
+        let damaged = ImportError("This workbook seems to be damaged, so Ignitris didn’t read it. Export it again, or save it as CSV, and try again.")
+        func part<T>(_ name: String, _ read: (Data) -> T?) throws -> T? {
+            guard zip.has(name) else { return nil }
+            guard let data = zip.file(name), let out = read(data) else { throw damaged }
+            return out
+        }
+        guard let sheet = zip.file(sheetPath) else { throw damaged }
+        let strings = try part("xl/sharedStrings.xml", SharedStrings.read) ?? []
+        let styles = try part("xl/styles.xml", Styles.read) ?? Styles()
         let base1904 = zip.file("xl/workbook.xml").map { String(decoding: $0, as: UTF8.self).range(of: #"date1904="(1|true)""#, options: .regularExpression) != nil } ?? false
-        return SheetReader.read(sheet, strings: strings, dateStyles: styles.dateStyles, base1904: base1904)
+        guard let rows = SheetReader.read(sheet, strings: strings, dateStyles: styles.dateStyles, base1904: base1904) else { throw damaged }
+        return rows
     }
 
     /// The first sheet's path, through the workbook's own list of sheets.
@@ -172,14 +181,15 @@ struct Zip {
         case 0: return raw
         case 8:
             guard e.size > 0 else { return Data() }
-            var out = Data(count: e.size)
+            // One byte more than the stated size, so a part bigger than it says is caught rather than cut short.
+            var out = Data(count: e.size + 1)
             let n = out.withUnsafeMutableBytes { dst in
                 raw.withUnsafeBytes { src in
-                    compression_decode_buffer(dst.bindMemory(to: UInt8.self).baseAddress!, e.size,
+                    compression_decode_buffer(dst.bindMemory(to: UInt8.self).baseAddress!, e.size + 1,
                                               src.bindMemory(to: UInt8.self).baseAddress!, raw.count, nil, COMPRESSION_ZLIB)
                 }
             }
-            return n == e.size ? out : nil
+            return n == e.size ? out.prefix(e.size) : nil
         default: return nil
         }
     }
@@ -194,12 +204,11 @@ private final class SharedStrings: NSObject, XMLParserDelegate {
     var out: [String] = []
     private var current = "", inItem = false, inText = false, phonetic = 0
 
-    static func read(_ data: Data) -> [String] {
+    static func read(_ data: Data) -> [String]? {
         let d = SharedStrings()
         let p = XMLParser(data: data)
         p.delegate = d
-        p.parse()
-        return d.out
+        return p.parse() ? d.out : nil
     }
 
     func parser(_ parser: XMLParser, didStartElement qualified: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) {
@@ -230,11 +239,11 @@ private final class Styles: NSObject, XMLParserDelegate {
     private var formats: [Int] = []
     private var inCellXfs = false
 
-    static func read(_ data: Data) -> Styles {
+    static func read(_ data: Data) -> Styles? {
         let s = Styles()
         let p = XMLParser(data: data)
         p.delegate = s
-        p.parse()
+        guard p.parse() else { return nil }
         for (i, id) in s.formats.enumerated() where Spreadsheet.isDateFormat(id: id, code: s.codes[id]) { s.dateStyles.insert(i) }
         return s
     }
@@ -264,13 +273,16 @@ private final class SheetReader: NSObject, XMLParserDelegate {
         self.strings = strings; self.dateStyles = dateStyles; self.base1904 = base1904
     }
 
-    static func read(_ data: Data, strings: [String], dateStyles: Set<Int>, base1904: Bool) -> [[String]] {
+    static func read(_ data: Data, strings: [String], dateStyles: Set<Int>, base1904: Bool) -> [[String]]? {
         let r = SheetReader(strings: strings, dateStyles: dateStyles, base1904: base1904)
         let p = XMLParser(data: data)
         p.delegate = r
-        p.parse()
-        return r.rows
+        return p.parse() ? r.rows : nil
     }
+
+    /// Columns past this are ignored: no member list is this wide, and a stray cell far to the right would
+    /// otherwise widen every row.
+    static let maxColumns = 1_024
 
     /// "BC12" → 54: the column letters, counted from zero.
     private static func columnIndex(_ ref: String) -> Int? {
@@ -278,6 +290,7 @@ private final class SheetReader: NSObject, XMLParserDelegate {
         for ch in ref.unicodeScalars {
             guard ("A"..."Z").contains(ch) else { break }
             n = n * 26 + Int(ch.value - 64); any = true
+            if n > maxColumns { return maxColumns }
         }
         return any ? n - 1 : nil
     }
@@ -313,7 +326,7 @@ private final class SheetReader: NSObject, XMLParserDelegate {
                 else { text = value }
             default: text = value
             }
-            guard column < 16_384 else { return }
+            guard column < Self.maxColumns, !text.isEmpty else { column += 1; return }
             if row.count < column { row += Array(repeating: "", count: column - row.count) }
             if row.count == column { row.append(text) } else { row[column] = text }
             column += 1

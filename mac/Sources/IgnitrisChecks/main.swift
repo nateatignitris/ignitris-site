@@ -331,7 +331,11 @@ do {
     check(by["Eve Park"]?.ended == "2026-10-15", "of two leaving dates, the one that has already happened: \(by["Eve Park"]?.ended ?? "-")")
     check(by["Dev Shah"]?.joined == "2026-02-01" && by["Dev Shah"]?.ended == nil && by["Dev Shah"]?.status == .frozen,
           "a freeze's dates are not taken for joining or leaving")
-    check(r.columns["ended"] == "Expired On or Terminated On", "both leaving columns are named: \(r.columns["ended"] ?? "-")")
+    check(r.columns["ended"] == "Expired On" && r.columns[MemberRead.endedAlso] == "Terminated On",
+          "the leaving column keeps its own heading for the next import, and the other is named apart: \(r.columns)")
+    let later = t.read(mapping: m, system: "Mindbody", now: local("2027-02-05T09:00:00"), calendar: cal)
+    check(later.members.first { $0.name == "Eve Park" }?.ended == "2026-10-15",
+          "a leaving day stays the same however much later the file is read, so nobody is asked twice for it")
     let pool = Winback.pool(r, today: "2026-12-03")
     check(pool.former == 3 && pool.noDate == 0, "every former member in the report has a leaving date: \(pool.former) former, \(pool.noDate) without")
     // A row for each membership: someone who switched plans is still a member, and nobody is listed twice.
@@ -352,6 +356,14 @@ do {
 } catch {
     check(false, "reading the Members report: \(error)")
 }
+// With no status in the file, a second leaving column doesn't fill in: an expiry date may be a term that renewed.
+do {
+    let t = try MemberTable(fileName: "m.csv", data: Data("Name,Email,Cancel Date,Expiration Date,Last Visit\nAna Ruiz,ana@x.com,,6/30/2026,11/30/2026\n".utf8))
+    let r = t.read(mapping: t.guessMapping(), system: "", now: local("2026-12-03T09:00:00"), calendar: cal)
+    check(r.members.first.map { $0.status != .ended && $0.ended == nil } == true, "a member with only a past expiry date isn't taken to have left: \(String(describing: r.members.first))")
+} catch {
+    check(false, "reading a file with no status: \(error)")
+}
 // A row for each membership: one person on several rows is read as one member.
 let perMembership = """
 Client ID,Client Name,Phone,Location,Membership Name,Status,Joined On,Last Visit,Terminated On
@@ -371,6 +383,9 @@ do {
     check(by["Ben Cole"].map { $0.status == .ended && $0.ended == "2026-08-20" && $0.number == "8" } == true,
           "someone who left two memberships left on the later day, matched by name and phone: \(String(describing: by["Ben Cole"]))")
     check(by["Cara Cole"]?.status == .active, "someone else on the same phone is someone else")
+    let household = MemberTable.onePerPerson([ImportedMember(id: 1, name: "Ana Ruiz", status: .ended, ended: "2026-09-01", number: "A100"),
+                                             ImportedMember(id: 2, name: "Luis Ruiz", status: .active, number: "A100")])
+    check(household.count == 2, "a household on one account number is still two people")
     check(r.merged == 2 && r.skippedNoName == 0, "two rows were further memberships: \(r.merged)")
     // The import says so, and an import entry from before merging is stored exactly as it was.
     let encI = JSONEncoder(); encI.outputFormatting = [.sortedKeys]
@@ -441,6 +456,112 @@ do {
     check(false, "a Numbers file is refused")
 } catch {
     check(error.localizedDescription.contains("Export To > CSV or Excel"), "a Numbers file is refused with how to export it: \(error.localizedDescription)")
+}
+// Odd and damaged workbooks: a cell reference too long to be a column and a styled cell at the far right on every
+// row are read without crashing or widening the rows; a sheet cut short, or bigger than it says, is refused.
+let oddBook = Data(base64Encoded:
+        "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") ?? Data()
+let cutBook = Data(base64Encoded:
+        "UEsDBBQAAAAIAGkki121rDtCgAcAANRRAAAYAAAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1snZzLjhpXFEV/pcUHGOrWO6KxnEQZRpE8yRR1sBulgRYQO58f2oo5ZensvaTyyP3Yu7w8OYuqW2f9/t" +
+        "/Dy8OX3fmyPx0fF9W71eL9Zv31dP778rzbXR9uPz1eHhfP1+vrT8vl5el5d9he3p1ed8fbTz6dzoft9fbl+fPy8nrebf/6Fjq8LMtq1S0P2/1xsVl/+96v2+t2sz6fvj6cb1e5fffp7S8fqsXD9XGx" +
+        "P77sj7uP1/Pt+/vLZn3d/L497NbL62a9fPt6+fT/7/+sfv/jdXv95/JjYnm72v2S5X7JIir+uP0fnI4PJbusynx4uu6/ZP/QP3/75Za5vKEuv1/4xz+q8tP2bDDqO0btMeoMQ2UcRu0xVKXHaO4Yjc" +
+        "doMgyVcRiNx1CVHqO9Y7Qeo80wVMZhtB5DVXqM7o7ReYwuw1AZh9F5DFXpMfo7Ru8x+gxDZRxG7zFUpccY7hiDxxgyDJVxGIPHUJUeY7xjjB5jzDBUxmGMHkNVeoxqFbNq5UGqVTqxVMqhvIUciywF" +
+        "mMngVZP0O0yVwqiUhakARpUCTIz0CmZ6lQ51mbIwMNZlKcDEYK9gslfpaJcpCwPDXZYCTIz3CuZ7lQ54mbIwMOJlKcDEkK9gylfpmJcpCwODXpYCTIz6CmZ9lQ57mbIwMO5lKcDEwK9g4lfpyJcpCw" +
+        "NDX5YCTIz9CuZ+lQ5+mbIwMPplKcDE8K9g+lfp+JcpCwMCIEs9TAkDKGAAJTUAmbKfHsEAZCnAhAEUMICSGoBMWRgwAFkKMJMP9fSpPv9YP+tzPX2wn2cAJQyggAGU1ABkysKAAchSgAkDKGAAJTUA" +
+        "mbIwYACyFGDCAAoYQEkNQKYsDBiALAWYMIACBlBSA5ApCwMGIEsBJgyggAGU1ABkysKAAchSgAkDKGAAJTUAmbIwYACyFGDCAAoYQEkNQKYsDBiALIWbrmEANRhAnRqATNkbr2AAshRgwgBqMIA6NQ" +
+        "CZsjBgALIUYMIAajCAOjUAmbIwYACyFGAmN/fp7n5+e3/W/X26wT/PAOowgBoMoE4NQKYsDBiALAWYMIAaDKBODUCmLAwYgCwFmDCAGgygTg1ApiwMGIAsBZgwgBoMoE4NQKYsDBiALAWYMIAaDKBO" +
+        "DUCmLAwYgCwFmDCAGgygTg1ApiwMGIAsheeVYQANGECTGoBM2WeWYACyFGDCABowgCY1AJmyMGAAshRgwgAaMIAmNQCZsjBgALIUYMIAGjCAJjUAmbIwYACyFGAmD/npKX/+mH/Wc3560D/PAJowgA" +
+        "YMoEkNQKYsDBiALAWYMIAGDKBJDUCmLAwYgCwFmDCABgygSQ1ApiwMGIAsBZgwgAYMoEkNQKYsDBiALAWYMIAGDKBJDUCmLAwYgCyFoz5hAC0YQJsagEzZ4z5gALIUYMIAWjCANjUAmbIwYACyFGDC" +
+        "AFowgDY1AJmyMGAAshRgwgBaMIA2NQCZsjBgALIUYMIAWjCANjUAmbIwYACyFGAmh/3otF9+3G/WeT868DfPANowgBYMoE0NQKYsDBiALAWYMIAWDKBNDUCmLAwYgCwFmDCAFgygTQ1ApiwMGIAsBZ" +
+        "gwgBYMoE0NQKYsDBiALIVTsmEAHRhAlxqATNmTsmAAshRgwgA6MIAuNQCZsjBgALIUYMIAOjCALjUAmbIwYACyFGDCADowgC41AJmyMGAAshRgwgA6MIAuNQCZsjBgALIUYMIAOjCALjUAmbIwYACy" +
+        "FGAmh/7p1H9+7H/WuX86+D/PALowgA4MoEsNQKYsDBiALAWYMIAODKBLDUCmLAwYgCwFmDCADgygSw1ApiwMGIAshRdMwgB6MIA+NQCZsi+ZgAHIUoAJA+jBAPrUAGTKwoAByFKACQPowQD61ABkys" +
+        "KAAchSgAkD6MEA+tQAZMrCgAHIUoAJA+jBAPrUAGTKwoAByFKACQPowQD61ABkysKAAchSgAkD6MEA+tQAZMrCgAHIUoCZvPxHb//lr//Nev+PXgCcZwB9GEAPBtCnBiBTFgYMQJYCTBhADwbQpwYg" +
+        "UxYGDECWwruZYQADGMCQGoBM2fczwQBkKcCEAQxgAENqADJlYcAAZCnAhAEMYABDagAyZWHAAGQpwIQBDGAAQ2oAMmVhwABkKcCEAQxgAENqADJlYcAAZCnAhAEMYABDagAyZWHAAGQpwIQBDGAAQ2" +
+        "oAMmVhwABkKcCEAQxgAENqADJlYcAAZCnATJYA0BaAfA3ArD0AtAhgngEMYQADGMCQGoBMWRgwAFkKaw3CAEYwgDE1AJmyqw3AAGQpwIQBjGAAY2oAMmVhwABkKcCEAYxgAGNqADJlYcAAZCnAhAGM" +
+        "YABjagAyZWHAAGQpwIQBjGAAY2oAMmVhwABkKcCEAYxgAGNqADJlYcAAZCnAhAGMYABjagAyZWHAAGQpwIQBjGAAY2oAMmVhwABkKcCEAYxgAGNqADJlYcAAZCnATJYB0TagfB3QrH1AtBBo7kag6U" +
+        "og3AkklgLN2wqEa4Fm7gVaTRYDrWgz0CpfDSRzHomWA8laQioTJNoPtMoXBMmcR6IVQbKWkCZLglbGCv4DUEsBAhQDFAAAAAgAaSSLXbWsO0KABwAA1FEAABgAAAAAAAAAAAAAAIABAAAAAHhsL3dv" +
+        "cmtzaGVldHMvc2hlZXQxLnhtbFBLBQYAAAAAAQABAEYAAAC2BwAAAAA=") ?? Data()
+let lieBook = Data(base64Encoded:
+        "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") ?? Data()
+do {
+    let rows = try Spreadsheet.xlsxRows(oddBook)
+    check(rows.count == 201 && rows.allSatisfy { $0.count == 2 } && rows[1] == ["Person 2", "Active"], "odd cells don't widen the rows: \(rows.first ?? [])")
+} catch {
+    check(false, "reading the odd workbook: \(error)")
+}
+for (bad, why) in [(cutBook, "a sheet cut short"), (lieBook, "a sheet bigger than it says")] {
+    do {
+        let rows = try Spreadsheet.xlsxRows(bad)
+        check(false, "\(why) is refused, not read in part: \(rows.count) rows")
+    } catch {
+        check(error.localizedDescription.contains("damaged"), "\(why) is refused as damaged: \(error.localizedDescription)")
+    }
 }
 // Some systems save a web page with an Excel name.
 let page = """

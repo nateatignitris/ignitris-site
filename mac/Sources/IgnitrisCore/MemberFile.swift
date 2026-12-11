@@ -198,6 +198,9 @@ public struct MemberRead: Codable, Sendable {
 
     /// "184 members", or "184 members and 96 former members" when the list has people who left in it: a list
     /// made for asking people back is partly people who are not members.
+    /// The key in `columns` for further leaving columns that fill in for the chosen one.
+    public static let endedAlso = "endedAlso"
+
     /// Rows that were further memberships of someone already counted.
     public var merged: Int { max(0, rows - skippedNoName - members.count) }
 
@@ -379,21 +382,23 @@ public struct MemberTable: Sendable {
             }
             let joined = date(.joined), lastVisit = date(.lastVisit)
             var ended = date(.ended)
-            if !moreEnds.isEmpty {
+            var status = Self.status(value(r, .status))
+            if status == .unknown, col(.status) == nil || value(r, .status).isEmpty {
+                if let e = ended { status = e <= today ? .ended : .active }
+                // A list with no status and no end dates is a list of current members.
+                else if col(.status) == nil, col(.ended) == nil { status = .active }
+            }
+            // The other leaving columns count only for someone the file itself says has left: elsewhere an
+            // expiry date can be a term that renewed. Of the dates, the first that has passed, which stays the
+            // same however much later the file is read.
+            if !moreEnds.isEmpty, status == .ended, !value(r, .status).isEmpty {
                 var days = ended.map { [$0] } ?? []
                 for m in moreEnds {
                     let raw = r[m.column].trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !raw.isEmpty else { continue }
                     if let d = DateText.day(raw, dayFirst: m.dayFirst) { days.append(d) } else { badDates += 1 }
                 }
-                // The latest leaving that has already happened; failing that, the soonest one still to come.
-                ended = days.filter { $0 <= today }.max() ?? days.min()
-            }
-            var status = Self.status(value(r, .status))
-            if status == .unknown, col(.status) == nil || value(r, .status).isEmpty {
-                if let e = ended { status = e <= today ? .ended : .active }
-                // A list with no status and no end dates is a list of current members.
-                else if col(.status) == nil, col(.ended) == nil { status = .active }
+                ended = days.filter { $0 <= today }.min() ?? days.min()
             }
             members.append(ImportedMember(id: i + headerLine + 1, name: name, email: value(r, .email), phone: value(r, .phone),
                                           club: value(r, .club), status: status, plan: value(r, .plan),
@@ -402,16 +407,15 @@ public struct MemberTable: Sendable {
         }
         var columns: [String: String] = [:]
         for (f, c) in mapping where c < headers.count { columns[f.rawValue] = headers[c] }
-        if let first = columns[MemberField.ended.rawValue], !moreEnds.isEmpty {
-            columns[MemberField.ended.rawValue] = ([first] + moreEnds.map { headers[$0.column] }).joined(separator: " or ")
-        }
+        // Kept apart from the leaving column's own heading, which the next import looks up as it is.
+        if !moreEnds.isEmpty { columns[MemberRead.endedAlso] = moreEnds.map { headers[$0.column] }.joined(separator: " or ") }
         return MemberRead(file: fileName, readAt: DateText.isoTime(now, calendar: calendar), system: system, columns: columns,
                           rows: rows.count, skippedNoName: noName, unreadableDates: badDates, members: Self.onePerPerson(members))
     }
 
     /// Some systems give a row for each membership, so one person can be on several rows: an old membership that
-    /// ended and a new one that is current, or two at once. Rows that are plainly one person (the same member number,
-    /// or the same name with the same email or phone) become one member: a member if any of their memberships is
+    /// ended and a new one that is current, or two at once. Rows that are plainly one person (the same name with the
+    /// same member number, email or phone) become one member: a member if any of their memberships is
     /// current, with their first joining, their latest visit, and their latest leaving if all have ended.
     public static func onePerPerson(_ rows: [ImportedMember]) -> [ImportedMember] {
         // Rows joined through any key they share.
@@ -419,7 +423,9 @@ public struct MemberTable: Sendable {
         func root(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
         var owner: [String: Int] = [:]
         for (i, m) in rows.enumerated() {
-            for k in Identity.keys(m) {
+            // A number joins rows only with the same name: some systems give a whole household one account number.
+            let number = m.number.map(Identity.fold).flatMap { $0.isEmpty ? nil : "#\($0)|~\(Identity.anyOrder(m.name))" }
+            for k in Identity.keys(m).filter({ !$0.hasPrefix("#") }) + (number.map { [$0] } ?? []) {
                 if let j = owner[k] { let a = root(i), b = root(j); if a != b { parent[max(a, b)] = min(a, b) } } else { owner[k] = i }
             }
         }
