@@ -494,7 +494,8 @@ enum ScreenShots {
         s.members = 184
         s.dues = 59
         s.joiningFee = 49
-        s.system = .mindbody
+        // --system marianaTek (or any other) draws the pictures for that system.
+        s.system = argument("--system").flatMap(MemberSystem.init(rawValue:)) ?? .mindbody
         s.siteID = "482913"
         s.textsConsent = true
         s.easyCancel = true

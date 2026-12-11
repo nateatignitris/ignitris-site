@@ -6,6 +6,13 @@ import Foundation
 // card details or staff notes, is ignored and never stored.
 
 public enum CSV {
+    /// One field as it is written in a CSV file: in quotes, with quotes doubled, where it holds a comma, a quote or a
+    /// line break.
+    public static func quoted(_ field: String) -> String {
+        guard field.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" || $0 == ";" || $0 == "\t" }) else { return field }
+        return "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+
     /// Turns file bytes into text: UTF-8 first, then UTF-16 with a byte-order mark, then the encodings Excel
     /// uses on Windows and older Macs.
     public static func text(from data: Data) -> String? {
@@ -95,19 +102,29 @@ public enum MemberField: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Column headings this field is known by, in lower case with spaces and punctuation removed.
     var exact: [String] {
         switch self {
-        case .fullName: ["name", "fullname", "clientname", "membername", "customername", "client", "member", "contactname"]
-        case .firstName: ["firstname", "first", "givenname", "fname", "forename"]
-        case .lastName: ["lastname", "last", "surname", "familyname", "lname"]
+        case .fullName: ["name", "fullname", "clientname", "membername", "customername", "client", "member", "contactname",
+                         "clientfullname", "customerfullname", "memberfullname", "customer", "membernamelastfirst", "namelastfirst"]
+        case .firstName: ["firstname", "first", "givenname", "fname", "forename", "clientfirstname", "customerfirstname", "memberfirstname", "membernamefirst", "clientfirst"]
+        case .lastName: ["lastname", "last", "surname", "familyname", "lname", "clientlastname", "customerlastname", "memberlastname", "membernamelast", "clientlast"]
         case .email: ["email", "emailaddress", "mail"]
-        case .phone: ["phone", "mobile", "mobilephone", "cellphone", "cell", "phonenumber", "mobilenumber", "homephone", "telephone"]
-        case .club: ["location", "homelocation", "club", "homeclub", "site", "studio", "homestudio", "gym", "branch"]
-        case .status: ["status", "membershipstatus", "memberstatus", "clientstatus", "agreementstatus", "contractstatus", "active"]
-        case .plan: ["membership", "membershiptype", "membershipname", "plan", "contract", "contractname", "pricingoption", "agreement", "package"]
-        case .joined: ["joined", "joinedon", "joineddate", "joindate", "datejoined", "membersince", "startedon", "startdate", "membershipstartdate", "contractstartdate", "creationdate", "datecreated", "created", "signupdate"]
-        case .lastVisit: ["lastvisit", "lastvisitdate", "lastcheckin", "lastcheckindate", "lastattended", "lastclassdate", "lastattendance", "lastseen"]
+        case .phone: ["phone", "mobile", "mobilephone", "cellphone", "cell", "phonenumber", "mobilenumber", "homephone", "telephone",
+                      "clientphone", "customerphone", "clientphonenumber", "customerphonenumber", "primaryphone"]
+        case .club: ["location", "homelocation", "club", "homeclub", "site", "studio", "homestudio", "gym", "branch", "clubname", "homefacility", "locationname"]
+        case .status: ["status", "membershipstatus", "memberstatus", "clientstatus", "agreementstatus", "contractstatus", "active",
+                       "currentstatus", "planstatus", "subscriptionstatus", "statusatconclusion", "customerstatus", "membershipstate"]
+        case .plan: ["membership", "membershiptype", "membershipname", "plan", "contract", "contractname", "pricingoption", "agreementtype", "agreementname", "package",
+                     "planname", "currentpricingoption", "membershipplan", "membershipcontract", "subscription", "passtype"]
+        case .joined: ["joined", "joinedon", "joineddate", "joindate", "datejoined", "membersince", "startedon", "startdate", "membershipstartdate", "contractstartdate", "creationdate", "datecreated", "created", "signupdate",
+                       "membersincedate", "clientsince", "clientsincedate", "customersince", "commenceddate", "commencedat", "clientcreationdate", "createdatdate", "purchasedate", "datesigned", "begindate", "createddate", "dateadded"]
+        case .lastVisit: ["lastvisit", "lastvisitdate", "lastcheckin", "lastcheckindate", "lastattended", "lastclassdate", "lastattendance", "lastseen",
+                          "lastattendancedate", "lastattdate", "mostrecentvisit", "lastvisited", "lastbooking", "lastbookingdate", "lastvisitdatetime",
+                          "checkindate"]
         case .ended: ["enddate", "ended", "endedon", "canceldate", "cancellationdate", "cancelled", "canceled", "cancelledon", "canceledon",
-                      "terminationdate", "terminatedon", "expirationdate", "expirydate", "expires", "expiredon", "membershipenddate", "contractenddate"]
-        case .memberID: ["id", "clientid", "memberid", "customerid", "membernumber", "memberno", "clientnumber", "customernumber", "accountnumber", "barcodeid", "barcode", "mindbodyid", "uniqueid", "userid"]
+                      "terminationdate", "terminatedon", "expirationdate", "expirydate", "expires", "expiredon", "membershipenddate", "contractenddate",
+                      "concludeddate", "concludedon", "finishat", "finishedat", "finishdate", "dropdate", "droppedon", "cancelatdate", "cancelat",
+                      "membershipended", "membershipeffectiveend", "laststatuschange", "laststatuschangedate", "statuschangedate", "statusdate"]
+        case .memberID: ["id", "clientid", "memberid", "customerid", "membernumber", "memberno", "clientnumber", "customernumber", "accountnumber", "barcodeid", "barcode", "mindbodyid", "uniqueid", "userid",
+                         "recordid", "wallaclientid", "clientuserid", "ordinalidentifier", "clubreadymemberid"]
         }
     }
 
@@ -128,7 +145,12 @@ public enum MemberField: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Words in a heading that mean its dates are about something else: a freeze, a failed payment, the next charge,
     /// or the reason for a change ("Suspension Start Date", "Reason for Termination"). Such a heading is never taken
     /// for a member's join, last visit or leaving on a partial match.
-    static let notAboutTheMember = ["suspen", "freeze", "frozen", "hold", "pause", "declin", "reason", "next", "renew"]
+    static let notAboutTheMember = ["suspen", "freeze", "frozen", "hold", "pause", "declin", "reason", "next", "renew",
+                                    "dayssince", "type", "location", "upcoming", "initiated"]
+
+    /// Headings for the day a membership last changed. That is the day it ended only for someone the file says has
+    /// left (Mariana Tek's "Last Status Change"); for anyone else it is some other change.
+    static let endedOnlyIfLeft: Set<String> = ["laststatuschange", "laststatuschangedate", "statuschangedate", "statusdate"]
 
     /// The order fields are matched in: specific names first, so "Last Visit" isn't taken for "Last Name".
     static let matchOrder: [MemberField] = [.memberID, .firstName, .lastName, .fullName, .email, .phone, .lastVisit, .joined, .ended, .club, .plan, .status]
@@ -200,6 +222,9 @@ public struct MemberRead: Codable, Sendable {
     /// made for asking people back is partly people who are not members.
     /// The key in `columns` for further leaving columns that fill in for the chosen one.
     public static let endedAlso = "endedAlso"
+    /// The key in `columns` for the last-visit column, when the file has no leaving dates and a former member's last
+    /// visit is taken as the day they left.
+    public static let endedFromVisit = "endedFromVisit"
 
     /// Rows that were further memberships of someone already counted.
     public var merged: Int { max(0, rows - skippedNoName - members.count) }
@@ -361,12 +386,26 @@ public struct MemberTable: Sendable {
             return (c, rows.contains { DateText.mustBeDayFirst($0[c]) })
         }
         let today = DateText.iso(now, calendar: calendar)
+        // A status-change day stands for leaving only where the file says the person has left; there it is the
+        // day itself, so it comes before any expiry date (ABC's "Status Date" beside its "Expiration Date").
+        let isWeak = { (c: Int) in MemberField.endedOnlyIfLeft.contains(Self.normalize(headers[c])) }
+        let weakEnd = col(.ended).map(isWeak) ?? false
+        let changeDay = ([col(.ended)].compactMap { $0 } + moreEnds.map(\.column)).first(where: isWeak)
+        let changeDayFirst = changeDay.map { c in rows.contains { DateText.mustBeDayFirst($0[c]) } } ?? false
+        // With no leaving column at all, someone the file says has left left when they last came in: the nearest day
+        // the file has, and one that doesn't move once they've gone.
+        let endFromVisit = col(.ended) == nil && col(.status) != nil && col(.lastVisit) != nil
+        // ABC's "Member Name (last, first)": turned round to be written as people say it.
+        let lastFirst = col(.fullName).map { Self.normalize(headers[$0]).contains("lastfirst") } ?? false
 
         var members: [ImportedMember] = []
         members.reserveCapacity(rows.count)
         var noName = 0, badDates = 0
         for (i, r) in rows.enumerated() {
             var name = value(r, .fullName)
+            if lastFirst, case let parts = name.split(separator: ",", omittingEmptySubsequences: true), parts.count == 2 {
+                name = parts[1].trimmingCharacters(in: .whitespaces) + " " + parts[0].trimmingCharacters(in: .whitespaces)
+            }
             if name.isEmpty {
                 name = [value(r, .firstName), value(r, .lastName)].filter { !$0.isEmpty }.joined(separator: " ")
             }
@@ -383,6 +422,8 @@ public struct MemberTable: Sendable {
             let joined = date(.joined), lastVisit = date(.lastVisit)
             var ended = date(.ended)
             var status = Self.status(value(r, .status))
+            if weakEnd, status != .ended { ended = nil }
+            if endFromVisit, status == .ended { ended = lastVisit }
             if status == .unknown, col(.status) == nil || value(r, .status).isEmpty {
                 if let e = ended { status = e <= today ? .ended : .active }
                 // A list with no status and no end dates is a list of current members.
@@ -391,9 +432,12 @@ public struct MemberTable: Sendable {
             // The other leaving columns count only for someone the file itself says has left: elsewhere an
             // expiry date can be a term that renewed. Of the dates, the first that has passed, which stays the
             // same however much later the file is read.
-            if !moreEnds.isEmpty, status == .ended, !value(r, .status).isEmpty {
-                var days = ended.map { [$0] } ?? []
-                for m in moreEnds {
+            if status == .ended, !value(r, .status).isEmpty, let c = changeDay,
+               let d = DateText.day(r[c].trimmingCharacters(in: .whitespacesAndNewlines), dayFirst: changeDayFirst) {
+                ended = d
+            } else if !moreEnds.isEmpty, status == .ended, !value(r, .status).isEmpty {
+                var days = weakEnd ? [] : ended.map { [$0] } ?? []
+                for m in moreEnds where !isWeak(m.column) {
                     let raw = r[m.column].trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !raw.isEmpty else { continue }
                     if let d = DateText.day(raw, dayFirst: m.dayFirst) { days.append(d) } else { badDates += 1 }
@@ -407,6 +451,7 @@ public struct MemberTable: Sendable {
         }
         var columns: [String: String] = [:]
         for (f, c) in mapping where c < headers.count { columns[f.rawValue] = headers[c] }
+        if endFromVisit, let c = col(.lastVisit) { columns[MemberRead.endedFromVisit] = headers[c] }
         // Kept apart from the leaving column's own heading, which the next import looks up as it is.
         if !moreEnds.isEmpty { columns[MemberRead.endedAlso] = moreEnds.map { headers[$0.column] }.joined(separator: " or ") }
         return MemberRead(file: fileName, readAt: DateText.isoTime(now, calendar: calendar), system: system, columns: columns,
@@ -432,14 +477,16 @@ public struct MemberTable: Sendable {
         var groups: [Int: [Int]] = [:]
         for i in rows.indices { groups[root(i), default: []].append(i) }
         guard groups.count < rows.count else { return rows }
-        let rank: [MemberStatus: Int] = [.active: 0, .frozen: 1, .unknown: 2, .ended: 3]
+        // A row that says nothing of where they stand (a client list beside a list of memberships) doesn't outrank
+        // one that says they left.
+        let rank: [MemberStatus: Int] = [.active: 0, .frozen: 1, .ended: 2, .unknown: 3]
         return groups.keys.sorted().map { first in
             let all = groups[first]!.map { rows[$0] }
             guard all.count > 1 else { return all[0] }
-            // The membership that says where they stand now: current before frozen before unknown before ended,
+            // The membership that says where they stand now: current before frozen before ended before unknown,
             // and of those, the latest to end.
             let lead = all.min { a, b in
-                let ra = rank[a.status] ?? 2, rb = rank[b.status] ?? 2
+                let ra = rank[a.status] ?? 3, rb = rank[b.status] ?? 3
                 return ra != rb ? ra < rb : (a.ended ?? "") > (b.ended ?? "")
             }!
             var m = lead
@@ -448,6 +495,8 @@ public struct MemberTable: Sendable {
             if m.email.trimmed.isEmpty { m.email = all.first { !$0.email.trimmed.isEmpty }?.email ?? "" }
             if m.phone.trimmed.isEmpty { m.phone = all.first { !$0.phone.trimmed.isEmpty }?.phone ?? "" }
             if m.number == nil { m.number = all.first { $0.number != nil }?.number }
+            if m.club.trimmed.isEmpty { m.club = all.first { !$0.club.trimmed.isEmpty }?.club ?? "" }
+            if m.plan.trimmed.isEmpty { m.plan = all.first { !$0.plan.trimmed.isEmpty }?.plan ?? "" }
             m.joined = all.compactMap(\.joined).min()
             m.lastVisit = all.compactMap(\.lastVisit).max()
             m.ended = m.status == .ended ? all.compactMap(\.ended).max() : lead.ended
@@ -455,12 +504,53 @@ public struct MemberTable: Sendable {
         }
     }
 
-    static func status(_ raw: String) -> MemberStatus {
-        let s = raw.lowercased()
+    /// Several files from one system, made into one: many systems keep last visits in a list of people and leaving
+    /// days in a list of memberships. Each file is read with the columns Ignitris finds in it, and the people in all
+    /// of them are written out as one plain table, which is read like any other file. Rows that are plainly one
+    /// person then become one member, standing as the files together say.
+    public static func combining(_ files: [(name: String, data: Data)], now: Date, calendar: Calendar = WallClock.localCalendar) throws -> (table: MemberTable, data: Data) {
+        guard files.count > 1 else { throw ImportError("Choose two or more files to read together.") }
+        let words: [MemberStatus: String] = [.active: "Active", .frozen: "Frozen", .ended: "Ended", .unknown: ""]
+        var out = [["Name", "Email", "Phone", "Location", "Status", "Membership", "Joined", "Last Visit", "Ended", "Member ID"]]
+        var reads: [MemberRead] = []
+        for f in files {
+            let t = try MemberTable(fileName: f.name, data: f.data)
+            let mapping = t.guessMapping()
+            guard [MemberField.fullName, .firstName, .lastName].contains(where: { mapping[$0] != nil }) else {
+                throw ImportError("Ignitris couldn’t find your members’ names in \(f.name). Check it is a list of people or memberships, with a heading on each column.")
+            }
+            reads.append(t.read(mapping: mapping, system: "", now: now, calendar: calendar))
+        }
+        // Where some file says who is a member, a file that doesn't (a list of check-ins, say) makes nobody one.
+        let says = { (r: MemberRead) in r.columns[MemberField.status.rawValue] != nil || r.columns[MemberField.ended.rawValue] != nil }
+        let someSay = reads.contains(where: says)
+        for read in reads {
+            let silent = someSay && !says(read)
+            for m in read.members {
+                out.append([m.name, m.email, m.phone, m.club, silent ? "" : words[m.status] ?? "", m.plan, m.joined ?? "", m.lastVisit ?? "", m.ended ?? "", m.number ?? ""])
+            }
+        }
+        let text = out.map { $0.map(CSV.quoted).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let data = Data(text.utf8)
+        return (try MemberTable(fileName: files.map(\.name).joined(separator: " + "), data: data), data)
+    }
+
+    public static func status(_ raw: String) -> MemberStatus {
+        let s = raw.lowercased().replacingOccurrences(of: "_", with: " ")
         guard !s.isEmpty else { return .unknown }
+        // Never a member, or not yet: a prospect, a lead, someone who only bought a drop-in.
+        if ["non-member", "nonmember", "non member", "prospect", "lead", "not started"].contains(where: s.contains) { return .unknown }
+        // Sent to collections for an unpaid balance: not a member, and not someone to offer a discount to.
+        if s.contains("collection") || s == "rfc" { return .unknown }
+        // Leaving, but not gone yet: still a member until the day comes.
+        if ["pending cancel", "cancellation scheduled", "cancel scheduled", "set to cancel", "canceling", "cancelling",
+            "drop pending", "pending drop", "drop upcoming", "pending termination", "pending expir"].contains(where: s.contains) { return .active }
         if ["frozen", "freeze", "suspend", "on hold", "hold", "paused"].contains(where: s.contains) { return .frozen }
-        if ["inactive", "cancel", "terminat", "expired", "ended", "former", "lapsed", "left", "closed", "non-member", "nonmember"].contains(where: s.contains) { return .ended }
-        if ["active", "current", "member", "paid", "ok", "good standing", "yes", "true"].contains(where: s.contains) || s == "1" { return .active }
+        if ["inactive", "deactivat", "cancel", "terminat", "expired", "ended", "former", "lapsed", "left", "closed",
+            "alumni", "ex-member", "exmember", "dropped", "concluded", "completed", "finished", "expire"].contains(where: s.contains) || s == "done" { return .ended }
+        // Behind on payment is still a member.
+        if ["failure", "failed", "declined", "past due", "overdue", "billing issue", "unpaid"].contains(where: s.contains) { return .active }
+        if ["active", "current", "member", "paid", "ok", "good standing", "yes", "true", "on-ramp", "onramp"].contains(where: s.contains) || s == "1" { return .active }
         if s == "no" || s == "false" || s == "0" { return .ended }
         return .unknown
     }

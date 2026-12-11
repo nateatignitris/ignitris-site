@@ -56,7 +56,8 @@ public enum Drifting {
         }
         // A file can have a row for each membership: each person once, by their latest visit.
         var seen = Set<String>()
-        let members = read.members.filter { $0.status != .ended }.sorted { ($0.lastVisit ?? "") > ($1.lastVisit ?? "") }
+        // Members only: someone the file doesn't mark as one (a prospect, a drop-in, a lapsed client) has no membership to keep.
+        let members = read.members.filter { $0.status == .active || $0.status == .frozen }.sorted { ($0.lastVisit ?? "") > ($1.lastVisit ?? "") }
         for m in members {
             let ids = Identity.keys(m)
             if ids.contains(where: seen.contains) { continue }

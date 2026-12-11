@@ -59,12 +59,31 @@ public enum MemberSystem: String, CaseIterable, Codable, Sendable, Identifiable 
         }
     }
 
-    /// Which file to export from it, as one step. `named` is what the gym calls a system Ignitris doesn't know.
+    /// Which file to export from it, as one step: the report, and the setting that keeps former members in, as each
+    /// system's own help describes them. `named` is what the gym calls a system Ignitris doesn't know.
     public func exportStep(named: String = "your system") -> String {
         switch self {
         case .mindbody: "In Mindbody, export the Members report with every status, as a CSV or Excel file."
+        case .abc: "In ABC, make a custom Members report with Member Name, Ordinal Identifier, Email, Cell Phone, Club Name, Member Status, Status Date, Member Since Date and Last Visit Date, and no Membership State filter. Export it as a CSV or Excel file."
+        case .clubReady: "In ClubReady, export the Member List twice, once for Active Members and once for Inactive Members, and the Lost Sheep report for last check-ins. Choose all three files together."
+        case .marianaTek: "In Mariana Tek, export Customers - Details and Membership Details, each with dates from your opening day. Choose both files together."
+        case .walla: "In Walla, export the Active Plans report with every status ticked, Canceled and Completed too, as a CSV file."
+        case .arketa: "In Arketa, export Client’s Last Visit and All Subscriptions, with Client ID and Email ticked. Choose both files together."
+        case .glofox: "In Glofox, export the Lost members report for a custom period from your opening day, and the Members report. Choose both files together."
+        case .zenPlanner: "In Zen Planner, make a People report with Status, Signup Date and Last Att. Date ticked and the default filters removed, then export it as CSV."
+        case .rockGymPro: "In Rock Gym Pro, run a Customer Query for Customer Type MEMBER with no status limit, then save a Contact List Report as CSV. With more than one location, do this at each and choose the files together."
+        case .redpoint: "In Redpoint HQ, export the membership tenure report (Insights, Reports, Standard Reports, Contracts) as a CSV or Excel file."
         case .other: "In \(named), export your member list with former members too, as a CSV or Excel file."
-        default: "In \(name), export your member list with former members too, as a CSV or Excel file."
+        case .clubAutomation: "In \(name), export your member list with former members too, as a CSV or Excel file."
+        }
+    }
+
+    /// How many files its step asks for: more than one where members and memberships come out apart.
+    public var files: Int {
+        switch self {
+        case .clubReady: 3
+        case .marianaTek, .arketa, .glofox: 2
+        default: 1
         }
     }
 

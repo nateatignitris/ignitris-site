@@ -39,8 +39,8 @@ struct LiveMainView: View {
             case .setup: LiveSetupView(ws: ws)
             }
         }
-        .fileImporter(isPresented: $model.choosingNewerFile, allowedContentTypes: UTType.memberFiles) { result in
-            if case .success(let url) = result { model.chooseMemberFile(url, forSetup: false) }
+        .fileImporter(isPresented: $model.choosingNewerFile, allowedContentTypes: UTType.memberFiles, allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { model.chooseMemberFiles(urls, forSetup: false) }
         }
         .sheet(isPresented: Binding(get: { model.reimportTable != nil }, set: { if !$0 { model.cancelReimport() } })) {
             ReimportSheet(ws: ws)
@@ -136,7 +136,7 @@ private struct LaunchStep: Identifiable {
                                   action: .init(title: "Import a Newer List…") { model.choosingNewerFile = true }))
         } else {
             out.append(LaunchStep(id: 2, state: .next, glyph: "person.2.fill", title: "Bring in your member list",
-                                  detail: "\((MemberSystem.named(m.system) ?? .other).exportStep(named: system)) Then choose it here or drop it on the Ignitris icon in the Dock. You’ll see your members by \(model.vertical.site), and who has gone quiet.",
+                                  detail: "\((MemberSystem.named(m.system) ?? .other).exportStep(named: system)) \((MemberSystem.named(m.system)?.files ?? 1) > 1 ? "Then choose them here, or drop them" : "Then choose it here, or drop it") on the Ignitris icon in the Dock. You’ll see your members by \(model.vertical.site), and who has gone quiet.",
                                   action: .init(title: "Choose File…", primary: true) { model.choosingNewerFile = true }))
         }
         // Once the list is in, the first list is what comes next: it needs nothing but the list. Come-back lists,
@@ -1126,13 +1126,15 @@ private struct NoMembersYet: View {
                 EyebrowTick()
                 Text("Three steps").eyebrow(Theme.muted)
             }
-            LiveStepRail(steps: [(MemberSystem.named(system) ?? .other).exportStep(named: system),
+            let sys = MemberSystem.named(system) ?? .other
+            LiveStepRail(steps: [sys.exportStep(named: system),
                                  // The last three words stay together, so "the Dock." is never left on a line alone.
-                                 "Choose it below, or drop it on the Ignitris icon in\u{00A0}the\u{00A0}Dock.",
+                                 sys.files > 1 ? "Choose them together below, or drop them on the Ignitris icon in\u{00A0}the\u{00A0}Dock."
+                                               : "Choose it below, or drop it on the Ignitris icon in\u{00A0}the\u{00A0}Dock.",
                                  "Check the columns Ignitris matched, then import."])
                 .padding(.top, 8)
             Button(action: choose) {
-                HStack(spacing: 8) { Glyph("doc.badge.plus", size: 13); Text("Choose Your Member List…") }
+                HStack(spacing: 8) { Glyph("doc.badge.plus", size: 13); Text((MemberSystem.named(system)?.files ?? 1) > 1 ? "Choose Your Member Files…" : "Choose Your Member List…") }
             }
             .buttonStyle(.primaryAction).controlSize(.large)
             .fixedSize()

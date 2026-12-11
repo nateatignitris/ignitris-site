@@ -127,8 +127,8 @@ final class AppModel {
     var reimportTable: MemberTable?
     var reimportMapping: [MemberField: Int] = [:]
     var reimportPreview: MemberRead?
-    /// A member list opened from Finder before the data was ready; taken in once it is.
-    var fileFromFinder: URL?
+    /// Member files opened from Finder before the data was ready; taken in once it is.
+    var fileFromFinder: [URL]?
 
     // Signing in. A workspace opens behind the sign-in page; nothing in it shows, and no menu command reaches it,
     // until the person has signed in with the Mac's Touch ID or password.
@@ -260,9 +260,9 @@ final class AppModel {
     func enter() {
         signInMessage = nil
         withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { signedIn = true }
-        if let url = fileFromFinder {
+        if let urls = fileFromFinder {
             fileFromFinder = nil
-            openFromFinder(url)
+            openFromFinder(urls)
         }
     }
 
@@ -292,9 +292,9 @@ final class AppModel {
                 phase = .welcome
             }
             store.backupIfDue(to: Self.backupsDirectory)
-            if let url = fileFromFinder {
+            if let urls = fileFromFinder {
                 fileFromFinder = nil
-                openFromFinder(url)
+                openFromFinder(urls)
             }
         } catch {
             phase = .failed(String(describing: error))

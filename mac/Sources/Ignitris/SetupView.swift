@@ -368,7 +368,7 @@ enum SetupPages {
                     "Rough numbers are fine. They set what a new member is worth to you."][safe: page] ?? ""
         case .members:
             return page == 0 ? "Ignitris reads your members from it. You can change this later."
-                : "Optional. \(s.exportStep) Choose it here, or add it later."
+                : "Optional. \(s.exportStep) You can also add \((s.system?.files ?? 1) > 1 ? "them" : "it") later."
         case .offers:
             return page < s.programs.count
                 ? "Ignitris only ever chooses from the offers you allow here, and never goes past your limits."
@@ -1089,8 +1089,8 @@ struct MembersStep: View {
         Group {
             if page == 0 { system(s, v) } else { list(v) }
         }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: UTType.memberFiles) { result in
-            if case .success(let url) = result { model.chooseMemberFile(url) }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: UTType.memberFiles, allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { model.chooseMemberFiles(urls) }
         }
     }
 
@@ -1127,7 +1127,7 @@ struct MembersStep: View {
                                chooseAnother: { choosing = true },
                                remove: { model.removeMemberFile() }, width: width, folded: true)
             } else {
-                DropZone { choosing = true }
+                DropZone(many: (v.system?.files ?? 1) > 1) { choosing = true }
             }
             Note(text: "Only the columns matched to Ignitris fields are kept, never card details or notes. Everything stays on this Mac.", icon: "lock")
                 .padding(.top, 16)
@@ -1137,16 +1137,19 @@ struct MembersStep: View {
 }
 /// Where a member file goes in: a framed target with one button.
 struct DropZone: View {
+    /// The gym's system exports more than one file: they are chosen together.
+    var many = false
     let choose: () -> Void
     @Environment(\.textScale) private var scale
 
     var body: some View {
         let words = VStack(alignment: .leading, spacing: 4) {
-            Text("A CSV or tab-separated file").textStyle(.bodyStrong).foregroundStyle(Theme.text)
-            Text("From Excel, use File › Save As and pick CSV. You can also drop the file on the Ignitris icon in the Dock.")
+            Text(many ? "CSV or Excel files, chosen together" : "A CSV or Excel file").textStyle(.bodyStrong).foregroundStyle(Theme.text)
+            Text(many ? "Press Command as you click to choose more than one. You can also drop them on the Ignitris icon in the Dock."
+                      : "You can also drop the file on the Ignitris icon in the Dock.")
                 .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
-        let button = Button("Choose File…", action: choose).controlSize(.large).fixedSize()
+        let button = Button(many ? "Choose Files…" : "Choose File…", action: choose).controlSize(.large).fixedSize()
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 16) {
                 icon

@@ -563,10 +563,189 @@ for (bad, why) in [(cutBook, "a sheet cut short"), (lieBook, "a sheet bigger tha
         check(error.localizedDescription.contains("damaged"), "\(why) is refused as damaged: \(error.localizedDescription)")
     }
 }
+// Status words as other systems write them.
+for (word, want) in [("Pending Cancellation", MemberStatus.active), ("Cancellation Scheduled", .active), ("Canceling", .active),
+                     ("DROP PENDING", .active), ("Deactivated", .ended), ("Done", .ended), ("Completed", .ended), ("Finished", .ended),
+                     ("Alumni", .ended), ("Ex-Member", .ended), ("DROPPED", .ended), ("Canceled/Expired", .ended), ("Inactive Member", .ended),
+                     ("Payment Failure", .active), ("Past Due", .active), ("Overdue", .active), ("Unpaid", .active), ("Declined", .active),
+                     ("OK", .active), ("FROZEN", .frozen), ("Pending Hold", .frozen), ("On-Ramp", .active), ("Active Member", .active),
+                     ("Prospect", .unknown), ("Lead", .unknown), ("Non-member", .unknown), ("Pending_customer_activation", .unknown)] {
+    check(MemberTable.status(word) == want, "the status \"\(word)\" is read as \(want): \(MemberTable.status(word))")
+}
+
+// Member files from other systems, laid out as their help centres describe them.
+func readFile(_ text: String, today: String = "2026-12-03T09:00:00") throws -> MemberRead {
+    let t = try MemberTable(fileName: "export.csv", data: Data(text.utf8))
+    return t.read(mapping: t.guessMapping(), system: "", now: local(today), calendar: cal)
+}
+do {
+    // Zen Planner's People report: a status, but no leaving date. A former member left when they last came in.
+    let r = try readFile("""
+    First Name,Last Name,Email,Phone,Status,Signup Date,Last Att. Date
+    Ana,Ruiz,ana@example.com,4155550101,Member,1/5/2025,11/30/2026
+    Ben,Cole,ben@example.com,4155550102,Alumni,2/1/2024,8/14/2026
+    Cy,Hart,cy@example.com,4155550103,Prospect,,
+    """)
+    let by = Dictionary(uniqueKeysWithValues: r.members.map { ($0.name, $0) })
+    check(r.columns["lastVisit"] == "Last Att. Date" && r.columns["joined"] == "Signup Date", "Zen Planner's columns are found: \(r.columns)")
+    check(by["Ben Cole"]?.status == .ended && by["Ben Cole"]?.ended == "2026-08-14" && r.columns[MemberRead.endedFromVisit] == "Last Att. Date",
+          "with no leaving column, a former member left on their last visit: \(String(describing: by["Ben Cole"]))")
+    check(by["Ana Ruiz"]?.status == .active && by["Ana Ruiz"]?.ended == nil && by["Cy Hart"]?.status == .unknown,
+          "a member stays a member, and a prospect is nobody's former member")
+    let pool = Winback.pool(r, today: "2026-12-03")
+    check(pool.candidates.map(\.member.name) == ["Ben Cole"] && pool.noDate == 0, "the former member can be asked back: \(pool.candidates.map(\.member.name)), \(pool.noDate) without a date")
+} catch { check(false, "reading a Zen Planner file: \(error)") }
+do {
+    // Mariana Tek's Membership Details: one row a membership, and the day of the last change of status.
+    let r = try readFile("""
+    Membership Status,Membership Type,Customer Name,Customer Email,Customer Phone Number,Purchase Location,Last Status Change,Cancel Initiated On,Purchase Date,Customer ID
+    Active,Unlimited,Ana Ruiz,ana@example.com,4155550101,Hayes Valley,2026-01-05,,2025-01-05,101
+    Cancelled,Unlimited,Ben Cole,ben@example.com,4155550102,Hayes Valley,2026-09-30,2026-09-01,2024-02-01,102
+    Done,10 Class Pack Monthly,Dee Moss,dee@example.com,4155550104,Marina,2026-07-31,,2026-01-31,104
+    """)
+    let by = Dictionary(uniqueKeysWithValues: r.members.map { ($0.name, $0) })
+    check(r.columns["ended"] == "Last Status Change" && r.columns["club"] == "Purchase Location" && r.columns["memberID"] == "Customer ID",
+          "Mariana Tek's columns are found: \(r.columns)")
+    check(by["Ana Ruiz"].map { $0.status == .active && $0.ended == nil } == true, "a status change is no leaving for a current member: \(String(describing: by["Ana Ruiz"]))")
+    check(by["Ben Cole"]?.ended == "2026-09-30" && by["Dee Moss"].map { $0.status == .ended && $0.ended == "2026-07-31" } == true,
+          "for those who left, the last status change is the day they left")
+} catch { check(false, "reading a Mariana Tek file: \(error)") }
+do {
+    // Rock Gym Pro's customer data, with its database names for headings.
+    let r = try readFile("""
+    CUSTOMER_ID,FIRSTNAME,LASTNAME,EMAIL,CELL_PHONE,CURRENT_STATUS,LAST_VISIT_DATE
+    5001,Ana,Ruiz,ana@example.com,4155550101,OK,11/29/2026
+    5002,Ben,Cole,ben@example.com,4155550102,FROZEN,10/02/2026
+    5003,Cy,Hart,cy@example.com,4155550103,Terminated,07/19/2026
+    """)
+    check(r.columns["status"] == "CURRENT_STATUS" && r.columns["lastVisit"] == "LAST_VISIT_DATE" && r.columns["memberID"] == "CUSTOMER_ID"
+          && r.columns["phone"] == "CELL_PHONE", "Rock Gym Pro's columns are found: \(r.columns)")
+    check(r.members.map(\.status) == [.active, .frozen, .ended] && r.members[2].ended == "2026-07-19", "Rock Gym Pro's statuses are read: \(r.members.map(\.status))")
+} catch { check(false, "reading a Rock Gym Pro file: \(error)") }
+do {
+    // Glofox's Lost members: everyone in it has left, on the day it concluded.
+    let r = try readFile("""
+    Full Name,Email,Phone,Membership,Plan Name,Commenced Date,Concluded Date,Status at conclusion
+    Ana Ruiz,ana@example.com,4155550101,Unlimited,Monthly,03/01/2025,09/30/2026,Cancelled
+    Ben Cole,ben@example.com,4155550102,Unlimited,Annual,01/15/2025,01/15/2026,Expired
+    """)
+    check(r.columns["ended"] == "Concluded Date" && r.columns["joined"] == "Commenced Date" && r.columns["status"] == "Status at conclusion",
+          "Glofox's columns are found: \(r.columns)")
+    check(r.members.allSatisfy { $0.status == .ended } && r.members.map(\.ended) == ["2026-09-30", "2026-01-15"], "Glofox's lost members have left: \(r.members.map(\.ended))")
+} catch { check(false, "reading a Glofox file: \(error)") }
+do {
+    // Walla's Active Plans, with every status ticked.
+    let r = try readFile("""
+    Client Id,Client First Name,Client Last Name,Client Email,Client Phone,Package,Status,Created At,Finish At
+    w1,Ana,Ruiz,ana@example.com,4155550101,Unlimited Monthly,Active,2026-11-01,
+    w2,Ben,Cole,ben@example.com,4155550102,Unlimited Monthly,Canceled,2026-05-01,2026-08-31
+    w3,Dee,Moss,dee@example.com,4155550104,10 Pack,Completed,2026-02-01,2026-06-15
+    """)
+    check(r.columns["firstName"] == "Client First Name" && r.columns["ended"] == "Finish At" && r.columns["memberID"] == "Client Id",
+          "Walla's columns are found: \(r.columns)")
+    check(r.members.map(\.status) == [.active, .ended, .ended] && r.members.map(\.ended) == [nil, "2026-08-31", "2026-06-15"],
+          "Walla's plans are read: \(r.members.map(\.status)) \(r.members.map(\.ended))")
+} catch { check(false, "reading a Walla file: \(error)") }
+
+do {
+    // ABC's custom member report: names last name first, a key for each person in a family, and a status date that
+    // is the day they left only for those who left.
+    let r = try readFile("""
+    "Member Name (last, first)",Ordinal Identifier,Agreement #,Email,Cell Phone,Club Name,Member Status,Status Date,Membership Type,Member Since Date,Expiration Date,Last Visit Date/Time
+    "Ruiz, Ana",900312345,900312345,ana@example.com,4155550101,Riverside,Active,01/05/2025,Platinum,01/05/2025,01/05/2027,11/30/2026 6:15 PM
+    "Cole, Ben",900312346,900312346,ben@example.com,4155550102,Riverside,Cancelled,09/30/2026,Basic,02/01/2024,02/01/2026,08/20/2026 7:00 AM
+    "Cole, Ava",90031234601,900312346,ava@example.com,4155550102,Riverside,Active,02/01/2024,Basic,02/01/2024,02/01/2026,11/28/2026 7:00 AM
+    "Hart, Cy",900312347,900312347,cy@example.com,4155550103,Old Mill,Return for Collection,10/15/2026,Basic,03/01/2025,03/01/2026,06/02/2026 5:00 PM
+    "Moss, Dee",900312348,900312348,dee@example.com,4155550104,Old Mill,Freeze,11/01/2026,Basic,03/01/2025,03/01/2027,10/20/2026 5:00 PM
+    """)
+    let by = Dictionary(uniqueKeysWithValues: r.members.map { ($0.name, $0) })
+    check(r.columns["memberID"] == "Ordinal Identifier" && r.columns["club"] == "Club Name" && r.columns["status"] == "Member Status"
+          && r.columns["joined"] == "Member Since Date" && r.columns["plan"] == "Membership Type", "ABC's columns are found: \(r.columns)")
+    check(r.members.count == 5 && by["Ben Cole"] != nil && by["Ava Cole"] != nil, "names come the right way round, and a family is two people: \(r.members.map(\.name))")
+    check(by["Ben Cole"].map { $0.status == .ended && $0.ended == "2026-09-30" && $0.lastVisit == "2026-08-20" } == true,
+          "a cancelled member left on their status date, not their old contract's end: \(String(describing: by["Ben Cole"]))")
+    check(by["Ana Ruiz"].map { $0.status == .active && $0.ended == nil } == true && by["Dee Moss"].map { $0.status == .frozen && $0.ended == nil } == true,
+          "a status date is no leaving for a current or frozen member")
+    check(by["Hart, Cy"] == nil && by["Cy Hart"]?.status == .unknown, "someone sent to collections is neither a member nor someone to ask back")
+} catch { check(false, "reading an ABC file: \(error)") }
+do {
+    // ClubReady: the Member List run twice, once for active and once for inactive members, and Lost Sheep for the
+    // last check-ins of members still coming in.
+    let active = """
+    Store ID,Member First Name,Member Last Name,Member ID,Member Since,Membership Expires,Membership Ended,Membership Type,Email,Member Status
+    7,Ana,Ruiz,5001,01/05/2025,01/05/2027,,Unlimited,ana@example.com,Active Member
+    """
+    let inactive = """
+    Store ID,Member First Name,Member Last Name,Member ID,Member Since,Membership Expires,Membership Ended,Membership Type,Email,Member Status
+    7,Ben,Cole,5002,02/01/2024,09/30/2026,09/30/2026,Unlimited,ben@example.com,Inactive Member
+    """
+    let visits = """
+    Store ID,User ID,Member Name,Membership Type,Member Since,Membership Expiration,Customer Status,Frozen,Last Check In,Email
+    7,5001,Ana Ruiz,Unlimited,01/05/2025,01/05/2027,active,No,10/01/2026,ana@example.com
+    7,5002,Ben Cole,Unlimited,02/01/2024,09/30/2026,inactive,No,08/20/2026,ben@example.com
+    """
+    let all = try MemberTable.combining([("Active.csv", Data(active.utf8)), ("Inactive.csv", Data(inactive.utf8)), ("Lost Sheep.csv", Data(visits.utf8))],
+                                        now: local("2026-12-03T09:00:00"), calendar: cal).table
+    let r = all.read(mapping: all.guessMapping(), system: "ClubReady", now: local("2026-12-03T09:00:00"), calendar: cal)
+    let by = Dictionary(uniqueKeysWithValues: r.members.map { ($0.name, $0) })
+    check(by["Ana Ruiz"].map { $0.status == .active && $0.lastVisit == "2026-10-01" } == true
+          && by["Ben Cole"].map { $0.status == .ended && $0.ended == "2026-09-30" && $0.lastVisit == "2026-08-20" } == true,
+          "ClubReady's three files make one list: \(r.members.map { "\($0.name) \($0.status) \($0.ended ?? "-") \($0.lastVisit ?? "-")" })")
+    // A list of check-ins alone, beside lists that say who is a member, makes nobody a member.
+    let checkins = "Checkin Date,ClubReady Member ID,Member First Name,Member Last Name\n11/30/2026,5002,Ben,Cole\n11/02/2026,5002,Ben,Cole\n"
+    let withCheckins = try MemberTable.combining([("Inactive.csv", Data(inactive.utf8)), ("Check-ins.csv", Data(checkins.utf8))],
+                                                 now: local("2026-12-03T09:00:00"), calendar: cal).table
+    let r2 = withCheckins.read(mapping: withCheckins.guessMapping(), system: "ClubReady", now: local("2026-12-03T09:00:00"), calendar: cal)
+    check(r2.members.count == 1 && r2.members[0].status == .ended && r2.members[0].lastVisit == "2026-11-30",
+          "check-ins add a last visit but make nobody a member: \(r2.members.map { "\($0.name) \($0.status) \($0.lastVisit ?? "-")" })")
+} catch { check(false, "reading ClubReady files: \(error)") }
+
+// Two files read as one: Mariana Tek's people, with their last check-ins, and its memberships, with the day each
+// changed. Each person stands as the two files together say.
+do {
+    let people = """
+    Customer ID,Email,First Name,Last Name,Full Name,Join Date,Phone Number,Home Location,Last Check-In,Membership Status
+    101,ana@example.com,Ana,Ruiz,Ana Ruiz,2025-01-05,4155550101,Hayes Valley,2026-10-01,Active
+    102,ben@example.com,Ben,Cole,Ben Cole,2024-02-01,4155550102,Hayes Valley,2026-08-20,
+    103,cy@example.com,Cy,Hart,"Hart, Cy",2026-11-20,4155550103,Marina,2026-11-25,
+    """
+    let plans = """
+    Membership Status,Membership Type,Customer Name,Customer Email,Customer Phone Number,Purchase Location,Last Status Change,Purchase Date,Customer ID
+    Active,Unlimited,Ana Ruiz,ana@example.com,4155550101,Hayes Valley,2026-01-05,2025-01-05,101
+    Cancelled,Unlimited,Ben Cole,ben@example.com,4155550102,Hayes Valley,2026-09-30,2024-02-01,102
+    Done,10 Class Pack Monthly,Dee Moss,dee@example.com,4155550104,Marina,2026-07-31,2026-01-31,104
+    """
+    let both = try MemberTable.combining([("Customers.csv", Data(people.utf8)), ("Memberships.csv", Data(plans.utf8))], now: local("2026-12-03T09:00:00"), calendar: cal)
+    let t = both.table
+    let r = t.read(mapping: t.guessMapping(), system: "Mariana Tek", now: local("2026-12-03T09:00:00"), calendar: cal)
+    let by = Dictionary(uniqueKeysWithValues: r.members.map { ($0.name, $0) })
+    check(t.fileName == "Customers.csv + Memberships.csv" && r.members.count == 4 && r.merged == 2,
+          "two files make one list, each person once: \(r.members.map(\.name)), \(r.merged) merged")
+    check(by["Ana Ruiz"].map { $0.status == .active && $0.lastVisit == "2026-10-01" && $0.joined == "2025-01-05" && $0.plan == "Unlimited" } == true,
+          "a member has their membership from one file and last visit from the other: \(String(describing: by["Ana Ruiz"]))")
+    check(by["Ben Cole"].map { $0.status == .ended && $0.ended == "2026-09-30" && $0.lastVisit == "2026-08-20" } == true,
+          "a blank status beside a cancelled membership is a former member: \(String(describing: by["Ben Cole"]))")
+    check(by["Hart, Cy"]?.status == .unknown && by["Dee Moss"]?.status == .ended, "someone with no membership is nobody's member or former member")
+    let back = Winback.pool(r, today: "2026-12-03"), drift = Drifting.pool(r, today: "2026-12-03")
+    check(Set(back.candidates.map(\.member.name)) == ["Ben Cole", "Dee Moss"], "both former members can be asked back: \(back.candidates.map(\.member.name))")
+    check(drift.candidates.map(\.member.name) == ["Ana Ruiz"] && drift.former == 1, "only the member is counted for drifting, not the drop-in: \(drift.candidates.map(\.member.name)), \(drift.former)")
+    // The combined list is kept as a file of its own, and reads the same again.
+    let again = try MemberTable(fileName: "kept.csv", data: both.data)
+    check(again.headers == t.headers && again.rows == t.rows, "the combined list reads the same from what is kept")
+    // A file with no names in it is turned away, saying which.
+    do {
+        _ = try MemberTable.combining([("Customers.csv", Data(people.utf8)), ("Totals.csv", Data("Month,Visits\nNov,400\n".utf8))], now: local("2026-12-03T09:00:00"), calendar: cal)
+        check(false, "a file with no names is turned away")
+    } catch {
+        check(error.localizedDescription.contains("Totals.csv"), "a file with no names is turned away by name: \(error.localizedDescription)")
+    }
+} catch { check(false, "reading two files as one: \(error)") }
+
 // Any system will do: each one Ignitris knows says which file to export from it, and is found again by the name a
 // workspace keeps. A system it doesn't know is called what the gym calls it.
 for sys in MemberSystem.allCases where sys != .other {
-    check(!sys.who.isEmpty && sys.exportStep().hasPrefix("In \(sys.name),") && sys.exportStep().contains("CSV or Excel"),
+    check(!sys.who.isEmpty && (sys.exportStep().hasPrefix("In \(sys.name),") || sys == .abc && sys.exportStep().hasPrefix("In ABC,"))
+          && (sys.files == 1 || sys.exportStep().contains("together")),
           "\(sys.name) says which file to export: \(sys.exportStep())")
     check(MemberSystem.named(sys.name) == sys, "\(sys.name) is found again by its name")
 }

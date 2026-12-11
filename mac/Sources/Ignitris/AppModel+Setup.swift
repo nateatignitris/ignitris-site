@@ -158,41 +158,52 @@ extension AppModel {
 
     // MARK: The member file
 
-    /// Reads a member file the person chose. The file is parsed away from the main thread, then kept beside
-    /// the answers so setup can be closed and resumed.
-    func chooseMemberFile(_ url: URL, forSetup: Bool = true) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let name = url.lastPathComponent
-        // A Numbers document is a spreadsheet Ignitris can't read: say how to get one it can.
-        if url.pathExtension.lowercased() == "numbers" {
-            problem = Problem(title: "Ignitris can’t read Numbers files",
-                              message: "In Numbers, choose File > Export To > CSV or Excel, then choose the exported file here.")
-            return
-        }
-        let data: Data
-        do { data = try Data(contentsOf: url) } catch {
-            problem = Problem(title: "Ignitris couldn’t open that file", message: error.localizedDescription)
-            return
+    /// Reads the member files the person chose, away from the main thread, then keeps them beside the answers so
+    /// setup can be closed and resumed. Two or more files from one system (a list of people and a list of
+    /// memberships) are read as one list, and that list is what is kept.
+    func chooseMemberFiles(_ urls: [URL], forSetup: Bool = true) {
+        guard !urls.isEmpty else { return }
+        var files: [(name: String, data: Data)] = []
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            // A Numbers document is a spreadsheet Ignitris can't read: say how to get one it can.
+            if url.pathExtension.lowercased() == "numbers" {
+                problem = Problem(title: "Ignitris can’t read Numbers files",
+                                  message: "In Numbers, choose File > Export To > CSV or Excel, then choose the exported file here.")
+                return
+            }
+            do { files.append((url.lastPathComponent, try Data(contentsOf: url))) } catch {
+                problem = Problem(title: "Ignitris couldn’t open \(url.lastPathComponent)", message: error.localizedDescription)
+                return
+            }
         }
         readingFile = true
+        let chosen = files
         Task {
-            let result = await Task.detached(priority: .userInitiated) { Result { try MemberTable(fileName: name, data: data) } }.value
+            let result = await Task.detached(priority: .userInitiated) {
+                let files = chosen
+                return Result { () -> (MemberTable, Data) in
+                    if files.count == 1 { return (try MemberTable(fileName: files[0].name, data: files[0].data), files[0].data) }
+                    let both = try MemberTable.combining(files, now: Date())
+                    return (both.table, both.data)
+                }
+            }.value
             readingFile = false
             switch result {
             case .failure(let e):
-                problem = Problem(title: "Ignitris couldn’t read that file", message: e.localizedDescription)
-            case .success(let t) where forSetup:
+                problem = Problem(title: files.count == 1 ? "Ignitris couldn’t read that file" : "Ignitris couldn’t read those files", message: e.localizedDescription)
+            case .success(let (t, data)) where forSetup:
                 do { try SetupDrafts.saveFile(data) } catch {
                     problem = Problem(title: "That file wasn’t kept", message: String(describing: error))
                     return
                 }
                 setupTable = t
-                setup?.importFile = name
+                setup?.importFile = t.fileName
                 setup?.setMapping(t.guessMapping())
                 refreshSetupPreview()
                 orb(.reading, next: .found, at: .setup)
-            case .success(let t):
+            case .success(let (t, _)):
                 reimportTable = t
                 reimportMapping = mapping(like: members, for: t)
                 refreshReimportPreview()
@@ -203,23 +214,26 @@ extension AppModel {
 
     /// A member list opened from Finder (Open With, or dropped on the Dock icon). It goes into setup while setup
     /// is open or before any gym is set up; otherwise it is offered to the person's gym as a newer list.
-    func openFromFinder(_ url: URL) {
-        guard store != nil, !locked else { fileFromFinder = url; return }
+    func openFromFinder(_ urls: [URL]) {
+        guard store != nil, !locked else { fileFromFinder = urls; return }
         if setup != nil {
             setupGo(.members)
-            chooseMemberFile(url, forSetup: true)
+            chooseMemberFiles(urls, forSetup: true)
         } else if let rec = record, !rec.isSample {
             liveScreen = .start
-            chooseMemberFile(url, forSetup: false)
+            chooseMemberFiles(urls, forSetup: false)
         } else if let live = newestLive {
             switchTo(live)
-            chooseMemberFile(url, forSetup: false)
+            chooseMemberFiles(urls, forSetup: false)
         } else {
             startSetup()
             setupGo(.members)
-            chooseMemberFile(url, forSetup: true)
+            chooseMemberFiles(urls, forSetup: true)
         }
     }
+
+    /// One member file, as chosen or dropped.
+    func chooseMemberFile(_ url: URL, forSetup: Bool = true) { chooseMemberFiles([url], forSetup: forSetup) }
 
     func removeMemberFile() {
         previewTask?.cancel()

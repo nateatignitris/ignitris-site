@@ -21,9 +21,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func takeFiles() {
-        guard let model, let url = opened.last else { return }
+        guard let model, !opened.isEmpty else { return }
+        let urls = opened
         opened = []
-        model.openFromFinder(url)
+        model.openFromFinder(urls)
     }
 }
 

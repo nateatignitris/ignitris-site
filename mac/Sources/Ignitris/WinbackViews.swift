@@ -439,7 +439,10 @@ struct LiveWinbacksView: View {
                 title = "\(Format.plural(canAsk, "former member", "former members")) can be asked back"
                 sub = "\(canAsk == 1 ? "They" : "Each") left between 30 days and a year ago and \(canAsk == 1 ? "have" : "has") an email or phone."
                     + (kept > 0 ? " \(kept) of them, picked at random, will stay on your usual offer so the gain can be measured." : "")
-                note = Self.leftOut(pool, unknown: ws.snapshot.setup?.locationsWithoutState ?? [])
+                // A file with no leaving dates: say what stood in for them.
+                let fromVisit = model.members?.columns[MemberRead.endedFromVisit].map { "Your member list has no leaving dates, so each person’s \($0) counts as the day they left." }
+                let notes = [Self.leftOut(pool, unknown: ws.snapshot.setup?.locationsWithoutState ?? []), fromVisit].compactMap { $0 }
+                note = notes.isEmpty ? nil : notes.joined(separator: " ")
                 go = Act(title: "Make the List") { model.makeWinbackList() }
             } else {
                 title = "Nobody to ask back yet"
