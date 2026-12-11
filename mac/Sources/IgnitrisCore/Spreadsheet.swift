@@ -15,6 +15,11 @@ public enum Spreadsheet {
         if data.starts(with: [0xD0, 0xCF, 0x11, 0xE0]) { return .oldExcel }
         let head = String(decoding: data.prefix(2048), as: UTF8.self).lowercased()
         if head.contains("<table") || head.contains("<html") { return .webPage }
+        // Mindbody's "Excel" files are web pages with no <html>, and can carry a long style block before the first
+        // table. A file that opens with a tag and has a table further on is one too; a list of members never opens
+        // with a tag.
+        let opening = head.drop { $0.isWhitespace || $0 == "\u{FEFF}" }
+        if opening.hasPrefix("<"), String(decoding: data.prefix(262_144), as: UTF8.self).lowercased().contains("<table") { return .webPage }
         return .text
     }
 

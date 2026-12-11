@@ -111,19 +111,23 @@ public enum MemberField: String, CaseIterable, Codable, Sendable, Identifiable {
                       "clientphone", "customerphone", "clientphonenumber", "customerphonenumber", "primaryphone"]
         case .club: ["location", "homelocation", "club", "homeclub", "site", "studio", "homestudio", "gym", "branch", "clubname", "homefacility", "locationname"]
         case .status: ["status", "membershipstatus", "memberstatus", "clientstatus", "agreementstatus", "contractstatus",
-                       "currentstatus", "planstatus", "subscriptionstatus", "statusatconclusion"]
-        case .plan: ["membership", "membershiptype", "membershipname", "plan", "contract", "contractname", "pricingoption", "agreementtype", "agreementname", "package",
+                       "currentstatus", "planstatus", "subscriptionstatus", "statusatconclusion", "mbrstatus"]
+        case .plan: ["membership", "membershiptype", "membershipname", "membertype", "plan", "contract", "contractname", "pricingoption", "agreementtype", "agreementname", "package",
                      "planname", "currentpricingoption", "membershipplan", "membershipcontract", "subscription", "passtype"]
         case .joined: ["joined", "joinedon", "joineddate", "joindate", "datejoined", "membersince", "startedon", "startdate", "membershipstartdate", "contractstartdate", "signupdate",
-                       "membersincedate", "clientsince", "clientsincedate", "customersince", "commenceddate", "commencedat"]
+                       "membersincedate", "clientsince", "clientsincedate", "customersince", "commenceddate", "commencedat",
+                       "mbrbegindate", "membershipbegindate"]
         case .lastVisit: ["lastvisit", "lastvisitdate", "lastcheckin", "lastcheckindate", "lastattended", "lastclassdate", "lastattendance", "lastseen",
                           "lastattendancedate", "lastattdate", "mostrecentvisit", "lastvisited", "lastvisitdatetime"]
         case .ended: ["enddate", "ended", "endedon", "canceldate", "cancellationdate", "cancelled", "canceled", "cancelledon", "canceledon",
                       "terminationdate", "terminatedon", "expirationdate", "expirydate", "expires", "expiredon", "membershipenddate", "contractenddate",
                       "concludeddate", "concludedon", "finishat", "finishedat", "finishdate", "dropdate", "droppedon", "cancelatdate", "cancelat",
-                      "membershipended", "membershipeffectiveend", "laststatuschange", "laststatuschangedate", "statuschangedate", "statusdate"]
+                      "membershipended", "membershipeffectiveend", "laststatuschange", "laststatuschangedate", "statuschangedate", "statusdate",
+                      "mbrenddate"]
         case .memberID: ["id", "clientid", "memberid", "customerid", "membernumber", "memberno", "clientnumber", "customernumber", "accountnumber", "barcodeid", "barcode", "mindbodyid", "uniqueid",
-                         "wallaclientid", "clientuserid", "ordinalidentifier", "clubreadymemberid"]
+                         "wallaclientid", "clientuserid", "ordinalidentifier", "clubreadymemberid",
+                         // ABC's "Agreement #". A household can share one; a number only ever counts with the name.
+                         "agreement", "agreementnumber", "agreementno", "agreementid"]
         }
     }
 
@@ -132,7 +136,7 @@ public enum MemberField: String, CaseIterable, Codable, Sendable, Identifiable {
     var weak: [String] {
         switch self {
         case .fullName: ["client", "member", "customer"]
-        case .status: ["active", "customerstatus", "membershipstate"]
+        case .status: ["active", "customerstatus", "membershipstate", "personalstatus"]
         case .joined: ["creationdate", "datecreated", "created", "createddate", "clientcreationdate", "createdatdate", "dateadded",
                        "datesigned", "begindate", "purchasedate"]
         // A booking can be one still to come; a check-in date is one visit of many.
@@ -418,6 +422,27 @@ public struct MemberTable: Sendable {
     /// The column Ignitris thinks holds each field.
     public func guessMapping() -> [MemberField: Int] { Self.guess(headers) }
 
+    /// "Total", "Grand total", "Total for Eastgate", "Subtotal", "Totals": a report's sum, not a person.
+    static func isTotal(_ name: String) -> Bool {
+        let s = name.lowercased().trimmingCharacters(in: .whitespaces)
+        return ["total", "grand total", "subtotal", "sub-total", "sub total", "totals"].contains { s == $0 || s.hasPrefix($0 + " ") || s.hasPrefix($0 + ":") }
+    }
+
+    /// The location a label row names, for a row with one cell filled: "Club: 01234 Midtown" is Midtown.
+    static func placeLabel(_ r: [String]) -> String? {
+        let filled = r.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard filled.count == 1 else { return nil }
+        let text = filled[0]
+        guard let colon = text.firstIndex(of: ":") else { return nil }
+        let label = normalize(String(text[..<colon]))
+        guard ["club", "clubname", "homeclub", "location", "locationname", "site", "studio", "gym"].contains(label) else { return nil }
+        let place = text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        // ABC puts the club's number first.
+        let words = place.split(separator: " ")
+        let named = words.first.map { $0.allSatisfy(\.isNumber) } == true && words.count > 1 ? words.dropFirst().joined(separator: " ") : place
+        return named.isEmpty ? nil : named
+    }
+
     static func normalize(_ s: String) -> String {
         String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     }
@@ -437,6 +462,8 @@ public struct MemberTable: Sendable {
                     && !(f.isDate && MemberField.notAboutTheMember.contains { keys[k].contains($0) })
                     // "Last Visit Location", "Upcoming Visit Location": where a visit was, not where they belong.
                     && !(f == .club && ["visit", "upcoming", "next", "type"].contains { keys[k].contains($0) })
+                    // "Membership Duration (Days)", "Membership Price": about the membership, not which one it is.
+                    && !(f == .plan && ["duration", "days", "count", "price", "amount", "paid", "visit"].contains { keys[k].contains($0) })
             }) {
                 out[f] = i; used.insert(i)
             }
@@ -470,18 +497,26 @@ public struct MemberTable: Sendable {
             guard let c = col(f) else { return "" }
             return r[c].trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        // A date column is read day-first only if some value can't be month-first (like 25/12/2026).
+        // A date column is read day-first only if some value can't be month-first (like 25/12/2026). A file writes
+        // all its dates one way, so one column that shows it decides for a column that can't (01/02/2025 beside
+        // 30/09/2026), unless some column shows the other way.
         var dayFirst: [MemberField: Bool] = [:]
         for f in MemberField.allCases where f.isDate {
             guard let c = col(f) else { continue }
             dayFirst[f] = rows.contains { DateText.mustBeDayFirst($0[c]) }
         }
+        let dateColumns = headers.indices.filter { c in
+            mapping.contains { $0.key.isDate && $0.value == c } || MemberField.ended.exact.contains(Self.normalize(headers[c]))
+        }
+        let fileDayFirst = dateColumns.contains { c in rows.contains { DateText.mustBeDayFirst($0[c]) } }
+            && !dateColumns.contains { c in rows.contains { DateText.mustBeMonthFirst($0[c]) } }
+        if fileDayFirst { for f in dayFirst.keys { dayFirst[f] = true } }
         // Some systems keep a leaving date in more than one column, one for each way of leaving (Mindbody's
         // "Expired On" and "Terminated On"). Any other column named for leaving fills in where the chosen one is empty.
         let taken = Set(mapping.values)
         let moreEnds: [(column: Int, dayFirst: Bool)] = col(.ended) == nil ? [] : headers.indices.compactMap { c in
             guard !taken.contains(c), MemberField.ended.exact.contains(Self.normalize(headers[c])) else { return nil }
-            return (c, rows.contains { DateText.mustBeDayFirst($0[c]) })
+            return (c, fileDayFirst || rows.contains { DateText.mustBeDayFirst($0[c]) })
         }
         let today = DateText.iso(now, calendar: calendar)
         // A status-change day stands for leaving only where the file says the person has left; there it is the
@@ -489,17 +524,31 @@ public struct MemberTable: Sendable {
         let isWeak = { (c: Int) in MemberField.endedOnlyIfLeft.contains(Self.normalize(headers[c])) }
         let weakEnd = col(.ended).map(isWeak) ?? false
         let changeDay = ([col(.ended)].compactMap { $0 } + moreEnds.map(\.column)).first(where: isWeak)
-        let changeDayFirst = changeDay.map { c in rows.contains { DateText.mustBeDayFirst($0[c]) } } ?? false
+        let changeDayFirst = changeDay.map { c in fileDayFirst || rows.contains { DateText.mustBeDayFirst($0[c]) } } ?? false
         // With no leaving column at all, someone the file says has left left when they last came in: the nearest day
         // the file has, and one that doesn't move once they've gone.
         let endFromVisit = col(.ended) == nil && col(.status) != nil && col(.lastVisit) != nil
-        // ABC's "Member Name (last, first)": turned round to be written as people say it.
-        let lastFirst = col(.fullName).map { Self.normalize(headers[$0]).contains("lastfirst") } ?? false
+        // ABC's "Member Name (last, first)", or a plain "Member Name" written "Smith, John A" (ABC, Mindbody,
+        // Redpoint): turned round to be written as people say it.
+        let lastFirst = col(.fullName).map { c in
+            if Self.normalize(headers[c]).contains("lastfirst") { return true }
+            let names = rows.lazy.map { $0[c].trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(200)
+            let comma = names.filter { $0.filter { $0 == "," }.count == 1 }.count
+            return names.count >= 3 && comma * 5 >= names.count * 4
+        } ?? false
+        // Another phone column fills in where the chosen one is empty (ClubReady's "Phone" beside "Cell Phone").
+        let morePhones: [Int] = col(.phone) == nil ? [] : headers.indices.filter { c in
+            !taken.contains(c) && { let k = Self.normalize(headers[c]); return MemberField.phone.exact.contains(k) || k.contains("phone") || k.contains("mobile") }()
+        }
+        // Some reports have no location column and put a label row above each location's members instead
+        // (ABC's "Club: 01234 Midtown").
+        var labelled = ""
 
         var members: [ImportedMember] = []
         members.reserveCapacity(rows.count)
         var noName = 0, badDates = 0
         for (i, r) in rows.enumerated() {
+            if col(.club) == nil, let place = Self.placeLabel(r) { labelled = place; noName += 1; continue }
             var name = value(r, .fullName)
             if lastFirst, case let parts = name.split(separator: ",", omittingEmptySubsequences: true), parts.count == 2 {
                 name = parts[1].trimmingCharacters(in: .whitespaces) + " " + parts[0].trimmingCharacters(in: .whitespaces)
@@ -508,11 +557,13 @@ public struct MemberTable: Sendable {
                 name = [value(r, .firstName), value(r, .lastName)].filter { !$0.isEmpty }.joined(separator: " ")
             }
             name = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            guard !name.isEmpty else { noName += 1; continue }
+            // A totals row, or the headings again (reports printed a page at a time): not a person.
+            guard !name.isEmpty, !Self.isTotal(name), !(col(.fullName).map { Self.normalize(name) == Self.normalize(headers[$0]) } ?? false),
+                  !(col(.firstName).map { Self.normalize(value(r, .firstName)) == Self.normalize(headers[$0]) } ?? false) else { noName += 1; continue }
 
             func date(_ f: MemberField) -> String? {
                 let raw = value(r, f)
-                guard !raw.isEmpty else { return nil }
+                guard !raw.isEmpty, !DateText.isBlank(raw) else { return nil }
                 if let d = DateText.day(raw, dayFirst: dayFirst[f] ?? false) { return d }
                 badDates += 1
                 return nil
@@ -546,8 +597,10 @@ public struct MemberTable: Sendable {
                 }
                 ended = days.filter { $0 <= today }.min() ?? days.min()
             }
-            members.append(ImportedMember(id: i + headerLine + 1, name: name, email: value(r, .email), phone: value(r, .phone),
-                                          club: value(r, .club), status: status, plan: value(r, .plan),
+            let phone = value(r, .phone).isEmpty
+                ? morePhones.lazy.map { r[$0].trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? "" : value(r, .phone)
+            members.append(ImportedMember(id: i + headerLine + 1, name: name, email: value(r, .email), phone: phone,
+                                          club: col(.club) == nil ? labelled : value(r, .club), status: status, plan: value(r, .plan),
                                           joined: joined, lastVisit: lastVisit, ended: ended,
                                           number: value(r, .memberID).isEmpty ? nil : value(r, .memberID),
                                           leaving: status != .ended && Self.leaving(value(r, .status)) ? true : nil))
@@ -745,7 +798,8 @@ public struct MemberTable: Sendable {
                 "completed", "finished", "lost", "quit", "resigned", "churned"]) || s == "done" { return .ended }
         // Behind on payment is still a member.
         if has(["failure", "failed", "declined", "past due", "overdue", "billing issue", "unpaid", "delinquent"]) { return .active }
-        if has(["active", "activated", "current", "member", "paid", "good standing", "on-ramp", "onramp", "enrolled"])
+        // Zen Planner lets a gym rename its members: "Student", "Athlete".
+        if has(["active", "activated", "current", "member", "paid", "good standing", "on-ramp", "onramp", "enrolled", "student", "athlete"])
             || ["ok", "yes", "true", "1"].contains(s) { return .active }
         if ["no", "false", "0"].contains(s) { return .ended }
         return .unknown
@@ -761,6 +815,18 @@ public enum DateText {
         let nums = numbers(datePart(raw))
         guard nums.count == 3, nums[0].count <= 2, let a = Int(nums[0]), let b = Int(nums[1]) else { return false }
         return a > 12 && b <= 12
+    }
+
+    /// Like 12/25/2026: can't be day-first.
+    static func mustBeMonthFirst(_ raw: String) -> Bool {
+        let nums = numbers(datePart(raw))
+        guard nums.count == 3, nums[0].count <= 2, let a = Int(nums[0]), let b = Int(nums[1]) else { return false }
+        return a <= 12 && b > 12
+    }
+
+    /// What some exports write where there is no date: ABC's "-", "N/A", "None".
+    static func isBlank(_ raw: String) -> Bool {
+        ["-", "--", "—", "–", "n/a", "na", "none", "null", "never", "not set"].contains(raw.trimmingCharacters(in: .whitespaces).lowercased())
     }
 
     private static func datePart(_ raw: String) -> String {

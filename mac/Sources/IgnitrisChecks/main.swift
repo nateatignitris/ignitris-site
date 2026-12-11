@@ -1056,6 +1056,92 @@ do {
     check(fits("cafe", "Café Pilates", "1 Rue St") && fits("PILATES café", "Café Pilates", "1 Rue St"), "nor are accents and capitals")
 }
 
+// MARK: 5b. Real exports
+// Each system's headings as public evidence shows them (vendor help, screenshots, code written against real files;
+// see research_notes), with rows written the way those files write them.
+do {
+    func read(_ text: String) -> (MemberTable, MemberRead)? {
+        guard let t = try? MemberTable(fileName: "f.csv", data: Data(text.utf8)) else { return nil }
+        return (t, t.read(mapping: t.guessMapping(), system: "", now: local("2026-12-11T12:00:00"), calendar: cal))
+    }
+    func heading(_ t: MemberTable, _ f: MemberField) -> String? { t.guessMapping()[f].map { t.headers[$0] } }
+
+    // ABC Ignite: title lines, a club label row, "Last, First M" under a plain heading, "-" for no date, its own
+    // status words, and totals at the end.
+    let abc = """
+    Active Members + TYPE + CONTACT
+    Report run 12/09/2026
+    Agreement #,Member Name,Member  Status,Membership Type,Last Visit Date,Begin Date,Expiration  Date,Primary Phone,Email,Primary Member
+    Club: 01234 Midtown,,,,,,,,,
+    1001,"Smith, John A",Ok,Monthly,2026-11-18 00:00:00.0,2024-01-05 00:00:00.0,-,212-555-0101,john@x.com,Y
+    1002,"Lopez, Maria",Pending Cancel,Monthly,2026-10-02 00:00:00.0,2023-06-01,2026-12-31,212-555-0102,maria@x.com,Y
+    1003,"Chen, Wei",Freeze,PIF,2026-08-15 00:00:00.0,2022-03-10,-,212-555-0103,wei@x.com,Y
+    Club: 05678 Eastside,,,,,,,,,
+    2001,"Okafor, Ade",Ok,Monthly,2026-12-01 00:00:00.0,2025-09-09,-,,ade@x.com,Y
+    Management Group Total,,,,,,,,,
+    Total Members: 4,,,,,,,,,
+    """
+    if let (t, r) = read(abc) {
+        check(heading(t, .memberID) == "Agreement #" && heading(t, .status) == "Member  Status" && t.headerLine == 3, "ABC: its headings are found under the title lines")
+        check(r.members.map(\.name) == ["John A Smith", "Maria Lopez", "Wei Chen", "Ade Okafor"], "ABC: names written last-first are turned round: \(r.members.map(\.name))")
+        check(r.members.map(\.club) == ["Midtown", "Midtown", "Midtown", "Eastside"], "ABC: each club's label row gives its members' location")
+        check(r.members.map(\.status) == [.active, .active, .frozen, .active] && r.members[1].leaving == true, "ABC: Ok, Pending Cancel and Freeze read as they mean")
+        check(r.unreadableDates == 0 && r.members[0].ended == nil && r.members.count == 4, "ABC: a \"-\" is no date, and label and total rows are not people")
+    } else { check(false, "the ABC file reads") }
+
+    // Mindbody's Members report, with its totals rows.
+    if let (_, r) = read("""
+    Name,Status,Phone,Membership name,Location,Joined on,Expired on,Last visit,Terminated on
+    Rae Quinn,Active,555-0101,Unlimited,Eastgate,1/4/2025,,12/1/2026,
+    Sy Stone,Terminated,555-0102,Unlimited,Harbor Point,3/1/2024,,8/1/2026,8/15/2026
+    Total for Eastgate,,,,,,,,
+    Grand total,,,,,,,,
+    """) {
+        check(r.members.map(\.name) == ["Rae Quinn", "Sy Stone"] && r.members[1].ended == "2026-08-15" && r.members[1].club == "Harbor Point",
+              "Mindbody: totals rows are not people, and Terminated On fills in for Expired On")
+    } else { check(false, "the Mindbody file reads") }
+
+    // Zen Planner's Memberships report, and its People report with a gym that calls its members students.
+    if let (t, r) = read("""
+    FullName,Email,Bar Code,Mbr. Status,Mbr. Begin Date,Mbr. End Date,Drop Date,Personal Status,Last Att. Date
+    Amy Fox,amy@x.com,7001,Active,1/5/2025,,,Student,11/30/2026
+    Ben Wu,ben@x.com,7002,Inactive,3/1/2024,9/30/2026,9/30/2026,Alumni,9/28/2026
+    """) {
+        check(heading(t, .status) == "Mbr. Status" && heading(t, .joined) == "Mbr. Begin Date" && heading(t, .memberID) == "Bar Code"
+              && r.members.map(\.status) == [.active, .ended] && r.members[1].ended == "2026-09-30", "Zen Planner: the Memberships report reads on its own")
+    } else { check(false, "the Zen Planner file reads") }
+    check(MemberTable.status("Student") == .active && MemberTable.status("Former Student") == .ended && MemberTable.status("Prospective Student") == .unknown,
+          "a gym's students are its members")
+
+    // Glofox: day-first dates, which only some rows show.
+    if let (_, r) = read("""
+    Email,Membership Name,Commenced at,End Date,Status,Full Name
+    gia@x.com,Unlimited,01/02/2025,,ACTIVE,Gia Moss
+    hal@x.com,Unlimited,01/03/2024,30/09/2026,CANCELLED,Hal Byrd
+    """) {
+        check(r.members.map(\.joined) == ["2025-02-01", "2024-03-01"] && r.members[1].ended == "2026-09-30",
+              "Glofox: one column written day-first shows how the whole file is written")
+    } else { check(false, "the Glofox file reads") }
+
+    // ClubReady: a blank Phone beside a filled Cell Phone; the Lost Members report's "Membership Duration (Days)".
+    if let (_, r) = read("""
+    Store ID,Location Name,Member First Name,Member Last Name,Member ID,Member Since,Membership Expires,Membership Ended,Phone,Cell Phone,Email,Member Status
+    2829,Riverside,Ann,Lee,55001,1/7/2019,1/7/2027,,,512-555-0101,ann@x.com,Active on 6/20/2024
+    2829,Riverside,Bob,Kerr,55002,2/1/2019,,3/15/2026,,512-555-0102,bob@x.com,Inactive on 3/15/2026
+    """) {
+        check(r.members.map(\.phone) == ["512-555-0101", "512-555-0102"] && r.members.map(\.club) == ["Riverside", "Riverside"]
+              && r.members.map(\.status) == [.active, .ended] && r.members[0].ended == nil, "ClubReady: the Member List reads, with each cell phone")
+    } else { check(false, "the ClubReady file reads") }
+    if let (t, _) = read("User ID,Last Name,First Name,Email,Member Since,Membership Ended,Membership Duration (Days),Member Type\n1,Ng,Tia,tia@x.com,1/7/2019,9/1/2026,1333,Monthly\n") {
+        check(heading(t, .plan) == "Member Type", "ClubReady: how long a membership lasted is not which one it was")
+    } else { check(false, "the ClubReady Lost Members file reads") }
+
+    // A Mindbody "Excel" file is a web page, sometimes with a long style block before its first table.
+    let page = "<style>" + String(repeating: "td { font: 9pt Arial; } ", count: 200) + "</style><table><tr><td>Name</td></tr><tr><td>Ann Lee</td></tr></table>"
+    check(Spreadsheet.kind(Data(page.utf8)) == .webPage && Spreadsheet.kind(Data("Name,Notes\nAnn,<b>bold</b> in a note\n".utf8)) == .text,
+          "a web page is known by its opening tag, however long its head")
+}
+
 // MARK: 6. Win-backs from a gym's own member lists
 
 do {
