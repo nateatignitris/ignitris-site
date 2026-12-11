@@ -54,7 +54,13 @@ public enum Drifting {
             guard let d = DayNumber.of(r.madeDay) else { continue }
             for e in r.entries { for k in e.keys { listedOn[k] = max(listedOn[k] ?? d, d) } }
         }
-        for m in read.members where m.status != .ended {
+        // A file can have a row for each membership: each person once, by their latest visit.
+        var seen = Set<String>()
+        let members = read.members.filter { $0.status != .ended }.sorted { ($0.lastVisit ?? "") > ($1.lastVisit ?? "") }
+        for m in members {
+            let ids = Identity.keys(m)
+            if ids.contains(where: seen.contains) { continue }
+            seen.formUnion(ids)
             pool.former += 1
             if m.status == .frozen { pool.onHold += 1; continue }
             guard let seen = m.lastVisit, let last = DayNumber.of(seen), last <= now else { pool.noDate += 1; continue }

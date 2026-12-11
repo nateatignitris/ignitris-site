@@ -334,6 +334,21 @@ do {
     check(r.columns["ended"] == "Expired On or Terminated On", "both leaving columns are named: \(r.columns["ended"] ?? "-")")
     let pool = Winback.pool(r, today: "2026-12-03")
     check(pool.former == 3 && pool.noDate == 0, "every former member in the report has a leaving date: \(pool.former) former, \(pool.noDate) without")
+    // A row for each membership: someone who switched plans is still a member, and nobody is listed twice.
+    let switched = r.members + [
+        ImportedMember(id: 90, name: "Ben Cole", phone: "555-0102", club: "Riverside", status: .active, lastVisit: "2026-12-01"),
+        ImportedMember(id: 91, name: "Cara Diaz", phone: "555-0103", club: "Eastgate", status: .ended, ended: "2026-03-01"),
+        ImportedMember(id: 92, name: "Ana Ruiz", phone: "555-0101", club: "Riverside", status: .active, lastVisit: "2026-10-01"),
+    ]
+    let sr = MemberRead(file: "m.csv", readAt: r.readAt, system: "Mindbody", columns: [:], rows: switched.count, skippedNoName: 0, unreadableDates: 0, members: switched)
+    let sp = Winback.pool(sr, today: "2026-12-03")
+    check(sp.former == 3 && sp.stillMember == 1 && !sp.candidates.contains { $0.member.name == "Ben Cole" }
+          && sp.candidates.filter { $0.member.name == "Cara Diaz" }.map(\.left) == ["2026-08-31"],
+          "a member on another plan isn't asked back, and someone who left twice is asked once, for the latest: \(sp.candidates.map { ($0.member.name, $0.left) })")
+    check(sp.leftOut().contains { $0.why == "still a member on another membership" }, "and the reason is given")
+    let dp = Drifting.pool(sr, today: "2026-12-03")
+    check(dp.candidates.filter { $0.member.name == "Ana Ruiz" }.count <= 1 && dp.former == 3,
+          "a member with two memberships is one drifting member: \(dp.former)")
 } catch {
     check(false, "reading the Members report: \(error)")
 }
@@ -815,7 +830,9 @@ winbacks: do {
 
     // The next list: nobody twice for the same leaving; someone who came back and left again can be asked again.
     let pool2 = Winback.pool(final, today: "2027-01-08", book: book)
-    check(pool2.listed == n1 - 4 && pool2.candidates.allSatisfy { c in !r1.entries.contains { $0.name == c.member.name } }, "nobody is asked twice for the same leaving: \(pool2.listed) already listed")
+    // Four are members again; the one who rejoined under a new account is still a member, not merely listed.
+    check(pool2.listed == n1 - 5 && pool2.stillMember == 1 && pool2.candidates.allSatisfy { c in !r1.entries.contains { $0.name == c.member.name } },
+          "nobody is asked twice for the same leaving: \(pool2.listed) already listed of \(n1), \(pool2.stillMember) still a member")
     var again2 = final
     if let i = again2.members.firstIndex(where: { $0.name == byNumber }) { again2.members[i].status = .ended; again2.members[i].ended = "2027-01-20" }
     again2.readAt = "2027-03-01T08:00:00"

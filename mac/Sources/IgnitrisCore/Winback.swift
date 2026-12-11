@@ -290,6 +290,8 @@ public struct WinbackPool: Sendable {
     public var noContact = 0
     /// Already on an earlier list for this leaving.
     public var listed = 0
+    /// Left one membership but still hold another (a file with a row for each membership).
+    public var stillMember = 0
     /// At a location in a state whose law may bar a discount chosen for one person, by state.
     public var byLaw: [String: Int] = [:]
     /// What the pool is for. On a drifting pool `former` counts the members, `tooSoon` those still coming in, and
@@ -307,6 +309,7 @@ public struct WinbackPool: Sendable {
         switch job {
         case .winback:
             return [(byLaw.values.reduce(0, +), "at locations in \(StateRules.list(byLaw.keys.sorted())), where a gym’s discounts must be open to everyone"),
+                    (stillMember, "still a member on another membership"),
                     (listed, "already on an earlier list"),
                     (tooSoon, "left less than \(rules.minDays) days ago"),
                     (tooLong, "left over a year ago"),
@@ -439,8 +442,18 @@ public enum Winback {
             guard let d = DayNumber.of(r.madeDay) else { continue }
             for e in r.entries { for k in e.keys { listedOn[k] = max(listedOn[k] ?? d, d) } }
         }
-        for m in read.members where m.status == .ended {
+        // A file can have a row for each membership. Someone who still holds one has not left, and someone who
+        // left more than one is counted once, for the latest leaving.
+        var current = Set<String>()
+        for m in read.members where m.status != .ended { current.formUnion(Identity.keys(m)) }
+        var seen = Set<String>()
+        let leavers = read.members.filter { $0.status == .ended }.sorted { ($0.ended ?? "") > ($1.ended ?? "") }
+        for m in leavers {
+            let ids = Identity.keys(m)
+            if ids.contains(where: seen.contains) { continue }
+            seen.formUnion(ids)
             pool.former += 1
+            if ids.contains(where: current.contains) { pool.stillMember += 1; continue }
             guard let leftText = m.ended, let left = DayNumber.of(leftText), left <= now else { pool.noDate += 1; continue }
             if let state = offLimits[m.club.trimmed.lowercased()] { pool.byLaw[state, default: 0] += 1; continue }
             let keys = Identity.keys(m)
