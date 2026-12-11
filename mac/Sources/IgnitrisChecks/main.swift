@@ -352,6 +352,76 @@ do {
 } catch {
     check(false, "reading the Members report: \(error)")
 }
+// An Excel workbook, as Mindbody's reports export: compressed, with shared and rich text, a title above the
+// headings, gaps between rows and cells, and days stored as numbers under date styles. The first sheet is the one
+// the workbook lists first, wherever its file is.
+let workbook = Data(base64Encoded:
+    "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") ?? Data()
+do {
+    check(Spreadsheet.kind(workbook) == .xlsx, "an Excel workbook is recognised")
+    let t = try MemberTable(fileName: "Members.xlsx", data: workbook)
+    check(t.headerLine == 2 && t.headers.first == "Membership Name" && t.rows.count == 2, "the headings under the title, and two members: line \(t.headerLine), \(t.rows.count)")
+    let m = t.guessMapping()
+    let r = t.read(mapping: m, system: "Mindbody", now: local("2026-12-03T09:00:00"), calendar: cal)
+    let ana = r.members.first, ben = r.members.last
+    check(ana?.name == "Ruiz, Ana" && ana?.joined == "2025-01-15" && ana?.lastVisit == "2026-11-30" && ana?.phone == "5550101" && ana?.status == .active,
+          "rich text without its reading aid, and days stored as numbers: \(String(describing: ana))")
+    check(ben?.name == "Cole & Sons, Ben" && ben?.joined == "2025-03-02" && ben?.lastVisit == "2026-09-01" && ben?.ended == "2026-09-20" && ben?.status == .ended,
+          "text typed in a cell, a date with a time, and a day written out: \(String(describing: ben))")
+    check(t.rows.first?.count == t.headers.count && t.rows.first?.last == "1234.5", "a number in a money style stays a number")
+} catch {
+    check(false, "reading the workbook: \(error)")
+}
+check(Spreadsheet.isDateFormat(id: 164, code: "mm\\-dd\\-yy") && !Spreadsheet.isDateFormat(id: 165, code: "\"$\"#,##0.00") && !Spreadsheet.isDateFormat(id: 0, code: nil),
+      "date styles are told from money and plain numbers")
+check(Spreadsheet.day(serial: 45672, base1904: false) == "2025-01-15" && Spreadsheet.day(serial: 44210, base1904: true) == "2025-01-15", "both of Excel's calendars")
+// Some systems save a web page with an Excel name.
+let page = """
+<html><body><table border=1><tr><th>Client Name</th><th>Status</th><th>Last Visit</th></tr>
+<tr><td>Ruiz, Ana</td><td><b>Active</b></td><td>11/30/2026</td></tr>
+<TR><TD>O&#39;Neil &amp; Co</TD><TD>Terminated<TD>9/1/2026</TR>
+</table></body></html>
+"""
+do {
+    check(Spreadsheet.kind(Data(page.utf8)) == .webPage, "a web page saved as .xls is recognised")
+    let t = try MemberTable(fileName: "Members.xls", data: Data(page.utf8))
+    check(t.headers == ["Client Name", "Status", "Last Visit"] && t.rows == [["Ruiz, Ana", "Active", "11/30/2026"], ["O'Neil & Co", "Terminated", "9/1/2026"]],
+          "its table is read as rows, tags and entities taken out, unclosed cells too: \(t.rows)")
+} catch {
+    check(false, "reading the web page: \(error)")
+}
+do {
+    _ = try MemberTable(fileName: "old.xls", data: Data([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0]))
+    check(false, "an older Excel file is refused")
+} catch {
+    check(error.localizedDescription.contains("older Excel file"), "an older Excel file is refused with what to do: \(error.localizedDescription)")
+}
 for (bad, why) in [(Data(), "empty"), (Data("just one column\nAna\n".utf8), "one column"), (Data("Name,Email\n".utf8), "headings only")] {
     check((try? MemberTable(fileName: "x.csv", data: bad)) == nil, "a file that is \(why) is refused")
 }

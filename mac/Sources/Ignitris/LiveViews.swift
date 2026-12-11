@@ -4,6 +4,12 @@ import UniformTypeIdentifiers
 import IgnitrisCore
 import IgnitrisStore
 
+extension UTType {
+    /// What a member list can come as: CSV or other text, or a spreadsheet such as an Excel workbook.
+    static let memberFiles: [UTType] = [.commaSeparatedText, .tabSeparatedText, .plainText, .text, .spreadsheet]
+        + ["xlsx", "xls"].compactMap { UTType(filenameExtension: $0) }
+}
+
 // A gym's own screens: what's done and what's next, its win-backs (see WinbackViews.swift), its members, and its
 // setup. Until its data reaches Ignitris every morning it works from member lists the gym imports.
 //
@@ -33,7 +39,7 @@ struct LiveMainView: View {
             case .setup: LiveSetupView(ws: ws)
             }
         }
-        .fileImporter(isPresented: $model.choosingNewerFile, allowedContentTypes: [.commaSeparatedText, .tabSeparatedText, .plainText, .text]) { result in
+        .fileImporter(isPresented: $model.choosingNewerFile, allowedContentTypes: UTType.memberFiles) { result in
             if case .success(let url) = result { model.chooseMemberFile(url, forSetup: false) }
         }
         .sheet(isPresented: Binding(get: { model.reimportTable != nil }, set: { if !$0 { model.cancelReimport() } })) {
@@ -130,7 +136,7 @@ private struct LaunchStep: Identifiable {
                                   action: .init(title: "Import a Newer List…") { model.choosingNewerFile = true }))
         } else {
             out.append(LaunchStep(id: 2, state: .next, glyph: "person.2.fill", title: "Bring in your member list",
-                                  detail: "Export it from \(system) as a CSV file, then choose it here or drop it on the Ignitris icon in the Dock. You’ll see your members by \(model.vertical.site), and who has gone quiet.",
+                                  detail: "Export it from \(system) as a CSV or Excel file, then choose it here or drop it on the Ignitris icon in the Dock. You’ll see your members by \(model.vertical.site), and who has gone quiet.",
                                   action: .init(title: "Choose File…", primary: true) { model.choosingNewerFile = true }))
         }
         // Once the list is in, the first list is what comes next: it needs nothing but the list. Come-back lists,
@@ -1103,7 +1109,7 @@ private struct NoMembersYet: View {
     }
 
     private var picture: some View {
-        LiveDataPath(system: .init(name: system, caption: "Member records"), file: .init(name: "CSV file", caption: "Not chosen yet"),
+        LiveDataPath(system: .init(name: system, caption: "Member records"), file: .init(name: "Member file", caption: "Not chosen yet"),
                      hasFile: false, ignitris: .init(name: "Ignitris", caption: "Reads it here"), sloped: true)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
@@ -1120,7 +1126,8 @@ private struct NoMembersYet: View {
                 EyebrowTick()
                 Text("Three steps").eyebrow(Theme.muted)
             }
-            LiveStepRail(steps: ["In \(system), export your client list as a CSV file.",
+            LiveStepRail(steps: [system == MemberSystem.mindbody.name ? "In Mindbody, export the Members report with every status, as a CSV or Excel file."
+                                                                    : "In \(system), export your client list as a CSV or Excel file.",
                                  // The last three words stay together, so "the Dock." is never left on a line alone.
                                  "Choose it below, or drop it on the Ignitris icon in\u{00A0}the\u{00A0}Dock.",
                                  "Check the columns Ignitris matched, then import."])

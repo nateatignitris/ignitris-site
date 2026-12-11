@@ -424,7 +424,7 @@ struct LiveWinbacksView: View {
             }
             if model.members == nil {
                 title = "Bring in your member list first"
-                sub = "Ignitris finds the people who left in your member list. Export it from \(system) as a CSV file, with former members and the day each one left."
+                sub = "Ignitris finds the people who left in your member list. Export it from \(system) as a CSV or Excel file, with former members and the day each one left."
                 go = Act(title: "Choose File…") { model.choosingNewerFile = true }
             } else if model.winbackProgram == nil {
                 let share = Int(((model.winbackPlan?.controlShare ?? 0.2) * 100).rounded())
@@ -539,7 +539,7 @@ struct LiveWinbacksView: View {
         let noVisits = (pool?.former ?? 0) > 0 && pool?.noDate == pool?.former
         if model.members == nil {
             title = "Bring in your member list first"
-            sub = "Ignitris finds the members who have stopped coming in from your member list. Export it from \(system) as a CSV file, with the day each member last came in."
+            sub = "Ignitris finds the members who have stopped coming in from your member list. Export it from \(system) as a CSV or Excel file, with the day each member last came in."
             go = Act(title: "Choose File…") { model.choosingNewerFile = true }
         } else if model.program(.drifting) == nil {
             let share = Int(((model.plan(.drifting)?.controlShare ?? 0.2) * 100).rounded())

@@ -1,6 +1,7 @@
 import Foundation
 
-// Reading a member list exported from a gym's system (Mindbody, ABC Fitness, Glofox or a spreadsheet).
+// Reading a member list exported from a gym's system (Mindbody, ABC Fitness, Glofox or a spreadsheet), as CSV
+// or as an Excel workbook (see Spreadsheet.swift).
 // Ignitris keeps only the columns it matched to one of its fields. Everything else in the file, such as
 // card details or staff notes, is ignored and never stored.
 
@@ -255,10 +256,18 @@ public struct MemberTable: Sendable {
 
     public init(fileName: String, data: Data) throws {
         guard !data.isEmpty else { throw ImportError("This file is empty.") }
-        guard let text = CSV.text(from: data) else {
-            throw ImportError("Ignitris couldn’t read this file as text. Save it as CSV from your system or from Excel, then try again.")
+        let all: [[String]]
+        switch Spreadsheet.kind(data) {
+        case .xlsx:
+            all = try Spreadsheet.xlsxRows(data)
+        case .oldExcel:
+            throw ImportError("This is an older Excel file (.xls). Open it in Excel or Numbers, save it as .xlsx or CSV, then try again.")
+        case .webPage, .text:
+            guard let text = CSV.text(from: data) else {
+                throw ImportError("Ignitris couldn’t read this file as text. Save it as CSV from your system or from Excel, then try again.")
+            }
+            all = Spreadsheet.kind(data) == .webPage ? Spreadsheet.webRows(text) : CSV.parse(text)
         }
-        let all = CSV.parse(text)
         guard !all.isEmpty else { throw ImportError("This file has no rows.") }
         // Some exports put a report title or date range above the headings: use the first of the top ten
         // rows that looks like headings.

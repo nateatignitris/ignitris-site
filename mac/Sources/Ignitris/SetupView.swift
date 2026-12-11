@@ -368,7 +368,7 @@ enum SetupPages {
                     "Rough numbers are fine. They set what a new member is worth to you."][safe: page] ?? ""
         case .members:
             return page == 0 ? "Ignitris reads your members from it. You can change this later."
-                : "Optional. Export your member list from \(s.systemName) as a CSV file and choose it here, or add it later."
+                : "Optional. Export your member list from \(s.systemName) as a CSV or Excel file and choose it here, or add it later."
         case .offers:
             return page < s.programs.count
                 ? "Ignitris only ever chooses from the offers you allow here, and never goes past your limits."
@@ -1089,7 +1089,7 @@ struct MembersStep: View {
         Group {
             if page == 0 { system(s, v) } else { list(v) }
         }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.commaSeparatedText, .tabSeparatedText, .plainText, .text]) { result in
+        .fileImporter(isPresented: $choosing, allowedContentTypes: UTType.memberFiles) { result in
             if case .success(let url) = result { model.chooseMemberFile(url) }
         }
     }
