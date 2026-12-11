@@ -29,8 +29,9 @@ public enum Event: Codable, Sendable, Hashable {
     case settingsSaved(program: String, settings: PolicySettings)
     /// A gym finished setup. The answers themselves are in the workspace's snapshot.
     case setupCompleted(business: String, summary: String)
-    /// A member file was read and stored. `sha256` is the stored read's fingerprint.
-    case membersImported(file: String, members: Int, rows: Int, sha256: String)
+    /// A member file was read and stored. `sha256` is the stored read's fingerprint. `merged` counts rows that were
+    /// further memberships of people already counted (nil in entries made before rows were merged).
+    case membersImported(file: String, members: Int, rows: Int, sha256: String, merged: Int? = nil)
     /// A program the gym left off at setup was switched on.
     case programTurnedOn(program: String)
     /// A come-back or drifting list was made and stored: who is on it, who stays on today's offer, and each person's offer.
@@ -210,9 +211,10 @@ public struct Workspace: Sendable {
             }
         case let .setupCompleted(_, summary):
             log(r, program: nil, what: summary)
-        case let .membersImported(file, members, rows, _):
-            let skipped = rows - members
+        case let .membersImported(file, members, rows, _, merged):
+            let more = merged ?? 0, skipped = rows - members - more
             log(r, program: nil, what: "Imported \(Format.plural(members, "member", "members")) from \(file)."
+                + (more > 0 ? " \(Format.plural(more, "row was another membership", "rows were other memberships")) of someone already counted." : "")
                 + (skipped > 0 ? " \(Format.plural(skipped, "row was", "rows were")) skipped for having no name." : ""))
         case let .programTurnedOn(programID):
             log(r, program: programID, what: "Switched on \((programs[programID]?.name ?? GymSetup.info(programID).name).lowercased()).")

@@ -275,7 +275,7 @@ extension AppModel {
                 let mr = t.read(mapping: s.fieldMapping, system: s.systemName, now: now)
                 let data = try enc.encode(mr)
                 read = ("members", data)
-                events.append(.membersImported(file: t.fileName, members: mr.members.count, rows: mr.rows, sha256: Store.sha256(data)))
+                events.append(.membersImported(file: t.fileName, members: mr.members.count, rows: mr.rows, sha256: Store.sha256(data), merged: mr.merged))
             }
             let name = s.business.trimmingCharacters(in: .whitespacesAndNewlines)
             let rec = try store.createWorkspace(name: name, vertical: "fitness", kind: "live", snapshot: snap, dayShift: 0, now: now,
@@ -341,7 +341,7 @@ extension AppModel {
             // Every come-back list that has been handed over is looked up in the new member list. The list and
             // what it shows about them are stored together: both, or neither.
             var reads: [(source: String, data: Data)] = [("members", data)]
-            var events: [Event] = [.membersImported(file: t.fileName, members: mr.members.count, rows: mr.rows, sha256: sha)]
+            var events: [Event] = [.membersImported(file: t.fileName, members: mr.members.count, rows: mr.rows, sha256: sha, merged: mr.merged)]
             var counts: [(ListJob, WinbackCount)] = []
             for job in ListJob.allCases {
                 let book = book(job)

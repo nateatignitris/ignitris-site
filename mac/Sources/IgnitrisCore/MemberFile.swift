@@ -198,6 +198,9 @@ public struct MemberRead: Codable, Sendable {
 
     /// "184 members", or "184 members and 96 former members" when the list has people who left in it: a list
     /// made for asking people back is partly people who are not members.
+    /// Rows that were further memberships of someone already counted.
+    public var merged: Int { max(0, rows - skippedNoName - members.count) }
+
     public var countWords: String {
         let left = count(.ended)
         let now = Format.plural(staying, "member", "members")

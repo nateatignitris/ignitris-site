@@ -371,6 +371,19 @@ do {
     check(by["Ben Cole"].map { $0.status == .ended && $0.ended == "2026-08-20" && $0.number == "8" } == true,
           "someone who left two memberships left on the later day, matched by name and phone: \(String(describing: by["Ben Cole"]))")
     check(by["Cara Cole"]?.status == .active, "someone else on the same phone is someone else")
+    check(r.merged == 2 && r.skippedNoName == 0, "two rows were further memberships: \(r.merged)")
+    // The import says so, and an import entry from before merging is stored exactly as it was.
+    let encI = JSONEncoder(); encI.outputFormatting = [.sortedKeys]
+    let oldEntry = String(decoding: try encI.encode(Event.membersImported(file: "m.csv", members: 3, rows: 4, sha256: "x")), as: UTF8.self)
+    let newEntry = Event.membersImported(file: "Members.csv", members: 3, rows: 5, sha256: "x", merged: r.merged)
+    check(!oldEntry.contains("merged") && (try? JSONDecoder().decode(Event.self, from: Data(encI.encode(newEntry)))) == newEntry,
+          "an import entry without merged rows is stored as before: \(oldEntry)")
+    var logWS = Workspace(snapshot: GymSetup.blank(owner: "Jordan Pike").snapshot(now: local("2026-12-03T09:00:00"), calendar: cal), clock: WallClock(dayShift: 0, calendar: cal))
+    logWS.apply(Recorded(seq: 1, at: local("2026-12-03T09:00:00"), actor: "Jordan Pike", event: newEntry))
+    logWS.apply(Recorded(seq: 2, at: local("2026-12-03T09:00:00"), actor: "Jordan Pike", event: .membersImported(file: "old.csv", members: 3, rows: 4, sha256: "x")))
+    check(logWS.state.log.map(\.what) == ["Imported 3 members from Members.csv. 2 rows were other memberships of someone already counted.",
+                                          "Imported 3 members from old.csv. 1 row was skipped for having no name."],
+          "the log says which rows were merged and which were skipped: \(logWS.state.log.map(\.what))")
 } catch {
     check(false, "reading a file with a row for each membership: \(error)")
 }
