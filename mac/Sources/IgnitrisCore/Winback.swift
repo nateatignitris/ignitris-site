@@ -88,10 +88,12 @@ public enum Identity {
 
     /// Every way this person can be recognised, surest first. Empty when the list gives no way at all.
     /// The keys that ignore the name's word order come last: lists made before they existed still match on the others.
+    /// A member number counts only with the name: some systems give a whole household one account number, and
+    /// a partner joining on it is not the person who left.
     public static func keys(_ m: ImportedMember) -> [String] {
         let name = fold(m.name), loose = "~" + anyOrder(m.name)
         var out: [String] = [], more: [String] = []
-        if let n = m.number.map(fold), !n.isEmpty { out.append("#\(n)") }
+        if let n = m.number.map(fold), !n.isEmpty { out.append("#\(n)|\(loose)") }
         let email = m.email.trimmed.lowercased()
         if !email.isEmpty { out.append("e:\(email)|\(name)"); more.append("e:\(email)|\(loose)") }
         let p = phone(m.phone)
@@ -437,6 +439,16 @@ public enum Winback {
 
     static func isMember(_ s: MemberStatus) -> Bool { s == .active || s == .frozen }
 
+    /// The text the shuffle draws on for one person: the gym's own seed, what is drawn, who, and since when.
+    static func mark(seed: String, _ c: WinbackPool.Candidate, _ what: String) -> String {
+        "\(seed)|\(what)|\(c.keys.first ?? c.member.name)|\(c.left)"
+    }
+
+    /// How many of a list's people the shuffle will keep on the gym's usual offer, as `make` draws them.
+    public static func heldBack(_ pool: WinbackPool, share: Double, seed: String) -> Int {
+        pool.candidates.filter { Shuffle.unit(mark(seed: seed, $0, "group")) < share }.count
+    }
+
     /// Former members the newest list lets Ignitris ask back.
     ///
     /// - Parameter offLimits: locations where Ignitris chooses no come-back offers, by lower-case name, with the
@@ -555,19 +567,19 @@ public enum Winback {
         let pool = job == .winback ? Self.pool(read, today: today, book: book, rules: rules, offLimits: offLimits)
                                    : Drifting.pool(read, today: today, book: book, rules: rules)
 
-        // The comparison group: the list in the shuffle's order, and its first share.
-        func mark(_ c: WinbackPool.Candidate, _ what: String) -> String { "\(seed)|\(what)|\(c.keys.first ?? c.member.name)|\(c.left)" }
+        // The comparison group: each person drawn on their own by the shuffle, at the program's share. A count fixed for
+        // each list held back a different share of a small one (one of three, or nobody from a list of one), and
+        // lists added together are only fair to compare when each holds back the same share.
+        func mark(_ c: WinbackPool.Candidate, _ what: String) -> String { Self.mark(seed: seed, c, what) }
         let order = pool.candidates.sorted {
             let a = Shuffle.hash(mark($0, "group")), b = Shuffle.hash(mark($1, "group"))
             return a != b ? a < b : $0.member.id < $1.member.id
         }
-        let n = order.count
-        let controls = n >= 2 ? min(n - 1, max(1, Int((program.controlShare * Double(n)).rounded()))) : 0
         let trying = learnt.tries.contains { $0 < enoughTries } ? tryingShare : tryingShareLater
 
         struct Draft { let c: WinbackPool.Candidate; let control: Bool; let reading: WinbackModel.Reading; var trying = false; var given = 0 }
         var drafts: [Draft] = order.enumerated().map { i, c in
-            Draft(c: c, control: i < controls, reading: reading(job, costs: costs, dues: dues, learned: learnt.learned, since: c.left,
+            Draft(c: c, control: Shuffle.unit(mark(c, "group")) < program.controlShare, reading: reading(job, costs: costs, dues: dues, learned: learnt.learned, since: c.left,
                                                                 daysSince: c.daysGone, joined: c.member.joined, lastVisit: c.member.lastVisit))
         }
         func choose(_ lambda: Double, tryOffers: Bool) -> Double {
@@ -622,20 +634,23 @@ public enum Winback {
                             lambda: lambda, entries: entries, job: job == .winback ? nil : job)
     }
 
-    /// Looks a handed-over list up in a newer member list. Nil when the member list says nothing new about it: it
-    /// was read before the hand-over or on the same day, or the list's result is already settled.
+    /// Looks a handed-over list up in a newer member list. Nil when the member list says nothing new about it: its
+    /// file was saved, or it was read, before the hand-over or on the same day, or the list's result is already settled.
     public static func count(_ r: WinbackRound, book: WinbackBook, in read: MemberRead, sha256: String) -> WinbackCount? {
+        // The list is as of the day its file was saved, if that came before the day it was read: a file exported
+        // before the hand-over says nothing about who came back after it, whenever it is brought in.
         guard let sent = book.sent[r.round], book.stage(r) == .sent,
-              let from = DayNumber.of(sent.sentDay), let at = DayNumber.of(read.readAt), at > from else { return nil }
+              let from = DayNumber.of(sent.sentDay), let at = DayNumber.of(read.day), at > from else { return nil }
         // Every way a current member of the new list can be recognised.
         var members = Set<String>()
         for m in read.members where isMember(m.status) { members.formUnion(Identity.keys(m)) }
         // Someone who came back counts as back from then on. A drifting member stayed only if they are a member
-        // still: each newer list says afresh who is (anyone it shows, unless it shows them as having left).
+        // still: each newer list says afresh who is (anyone it shows, unless it shows them as having left, or on
+        // their way out: cancelling, sent to collections, off their membership).
         var back = r.kind == .winback ? book.back(r) : []
         if r.kind == .drifting {
             members = []
-            for m in read.members where m.status != .ended { members.formUnion(Identity.keys(m)) }
+            for m in read.members where m.status != .ended && m.leaving != true { members.formUnion(Identity.keys(m)) }
         }
         for e in r.entries where e.keys.contains(where: members.contains) { back.insert(e.id) }
         // In list order, so the stored copy is the same however the set happened to be walked.
@@ -846,6 +861,13 @@ public extension Estimate {
     /// member list, so a range made for a single look would, over a year of lists, call a gain that isn't there
     /// about one time in ten. This one reaches `Stats.anytimeReach` standard errors in place of 1.96, so the chance
     /// of that stays about 1 in 40 at most, however many lists there are.
+    ///
+    /// Last, each end of the range takes the spread the two groups would have if the gain were that end: both groups'
+    /// results moved apart by it around the result of everyone together, each group at its own value a person back
+    /// (the member's value less that group's offer). So whether the range clears zero is judged by the spread the
+    /// groups would have if Ignitris added nothing. Taking each group's spread from its own people instead called an
+    /// offer that costs real money, and brings back just enough people to pay for itself, a gain for as many as one
+    /// gym in eight: the usual group, with fewer people back, looked steadier than it was.
     static func cautious(n: [Double], s: [Double], c: [Double], c2: [Double], value V: Double) -> Estimate? {
         guard let e = compare(n: n, s: s, c: c, c2: c2, value: V) else { return nil }
         let N = n[0] + n[1], S = s[0] + s[1], C = c[0] + c[1], C2 = c2[0] + c2[1]
@@ -857,12 +879,39 @@ public extension Estimate {
             let likely = g.n * rate
             return max(g.variance, shared * (likely > 0 ? min(1, WinbackProof.fewest / likely) : 1))
         }
-        let se = (spread(e.ignitris) / n[0] + spread(e.control) / n[1]).squareRoot()
+        let own = spread(e.ignitris) / n[0] + spread(e.control) / n[1]
+        // The spread if the gain were `gain`. A group with nobody back is taken at the full value, which gives it the
+        // most spread.
+        let together = (e.ignitris.mean * n[0] + e.control.mean * n[1]) / N
+        let each = (0..<2).map { s[$0] > 0 ? V - c[$0] / s[$0] : V }
+        func se(at gain: Double) -> Double {
+            var moved = 0.0
+            for g in 0..<2 where each[g] != 0 {
+                let mean = together + (g == 0 ? n[1] : -n[0]) / N * gain
+                let p = min(1, max(0, mean / each[g]))
+                moved += p * (1 - p) * each[g] * each[g] / n[g]
+            }
+            return max(own, moved).squareRoot()
+        }
         let df = max(1, N - 2)
         let t = 1.96 + 2.372 / df + 2.82 / (df * df)
         let reach = Stats.anytimeReach(people: N) * t / 1.96
-        let z = se > 0 ? e.diff / se : 0
-        return Estimate(ignitris: e.ignitris, control: e.control, diff: e.diff, se: se, lo: e.diff - reach * se, hi: e.diff + reach * se,
+        // Each end is where the estimate sits exactly `reach` of that end's own spread away, found by halving.
+        let widest = own.squareRoot() + (0..<2).map { abs(each[$0]) / 2 / n[$0].squareRoot() }.reduce(0, +)
+        func end(_ side: Double) -> Double {
+            var near = e.diff, far = e.diff + side * reach * widest
+            for _ in 0..<60 {
+                let mid = (near + far) / 2
+                if abs(mid - e.diff) < reach * se(at: mid) { near = mid } else { far = mid }
+            }
+            return (near + far) / 2
+        }
+        var lo = end(-1)
+        let hi = end(1)
+        let atZero = se(at: 0)
+        if lo > 0, e.diff <= reach * atZero { lo = 0 }
+        let z = atZero > 0 ? e.diff / atZero : 0
+        return Estimate(ignitris: e.ignitris, control: e.control, diff: e.diff, se: (e.diff - lo) / reach, lo: lo, hi: hi,
                         z: z, p: 2 * (1 - Stats.normCdf(abs(z))))
     }
 }

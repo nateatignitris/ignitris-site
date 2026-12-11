@@ -198,11 +198,16 @@ public struct ImportedMember: Codable, Sendable, Hashable, Identifiable {
     public var ended: String?
     /// Their number in the gym's system, when the list has one. Lists read before this was kept have none.
     public var number: String?
+    /// The file's status says they are on their way out though not gone: cancelling, sent to collections, or no
+    /// longer on a membership. Nil when it doesn't, and in lists read before this was kept.
+    public var leaving: Bool?
 
     public init(id: Int, name: String, email: String = "", phone: String = "", club: String = "", status: MemberStatus = .unknown,
-                plan: String = "", joined: String? = nil, lastVisit: String? = nil, ended: String? = nil, number: String? = nil) {
+                plan: String = "", joined: String? = nil, lastVisit: String? = nil, ended: String? = nil, number: String? = nil,
+                leaving: Bool? = nil) {
         self.id = id; self.name = name; self.email = email; self.phone = phone; self.club = club; self.status = status
         self.plan = plan; self.joined = joined; self.lastVisit = lastVisit; self.ended = ended; self.number = number
+        self.leaving = leaving
     }
 }
 
@@ -212,6 +217,9 @@ public struct MemberRead: Codable, Sendable {
     public var file: String
     /// Local time of the read, "YYYY-MM-DDTHH:MM:SS".
     public var readAt: String
+    /// The day the file was last saved on this Mac, "YYYY-MM-DD": the latest it can have been exported. The oldest
+    /// of them for a list made from several files. Nil for lists read before this was kept.
+    public var savedOn: String?
     public var system: String
     /// Ignitris field → the file's column heading.
     public var columns: [String: String]
@@ -243,6 +251,33 @@ public struct MemberRead: Codable, Sendable {
 
     /// Rows that were further memberships of someone already counted.
     public var merged: Int { max(0, rows - skippedNoName - members.count) }
+    /// The day this list's file stands for: the day it was saved, or the day it was read if that came first.
+    public var day: String { min(String(readAt.prefix(10)), savedOn ?? "9999-12-31") }
+
+    /// Why this list can't follow `earlier`, if it can't. Each newer list decides who came back, and a list once
+    /// settled can't be counted again, so a file that can't be newer, or can't tell who left, is turned away.
+    public enum NotNewer: Equatable, Sendable {
+        /// The file was saved before the day the earlier list stands for.
+        case older(saved: String, earlier: String)
+        /// The same people, with the same statuses and visits, as the earlier list.
+        case same(earlier: String)
+        /// The earlier list said who had left and this file doesn't: everyone in it would read as a member.
+        case noStatus(heading: String)
+    }
+
+    public func notNewer(than earlier: MemberRead?) -> NotNewer? {
+        guard let earlier else { return nil }
+        if let saved = savedOn, saved < earlier.day { return .older(saved: saved, earlier: earlier.day) }
+        let said = [MemberField.status, .ended].compactMap { earlier.columns[$0.rawValue] }
+        if let heading = said.first, columns[MemberField.status.rawValue] == nil, columns[MemberField.ended.rawValue] == nil {
+            return .noStatus(heading: heading)
+        }
+        func who(_ r: MemberRead) -> [String] {
+            r.members.map { [$0.name, $0.email, $0.phone, $0.club, $0.status.rawValue, $0.lastVisit ?? "", $0.number ?? ""].joined(separator: "|") }.sorted()
+        }
+        if !members.isEmpty, who(self) == who(earlier) { return .same(earlier: earlier.day) }
+        return nil
+    }
 
     public var countWords: String {
         let parts = [Format.plural(staying, "member", "members")]
@@ -330,6 +365,8 @@ public struct MemberTable: Sendable {
     /// For a list made from several files (see `combining`): what reading those files found, which reading the
     /// list made from them can't see again.
     public var carried: Carried?
+    /// The day the file was last saved on this Mac (see `MemberRead.savedOn`), when the app knows it.
+    public var savedOn: String?
 
     /// Rows read across the files a combined list was made from, with the rows skipped there for having no name and
     /// the dates there that couldn't be read.
@@ -512,16 +549,19 @@ public struct MemberTable: Sendable {
             members.append(ImportedMember(id: i + headerLine + 1, name: name, email: value(r, .email), phone: value(r, .phone),
                                           club: value(r, .club), status: status, plan: value(r, .plan),
                                           joined: joined, lastVisit: lastVisit, ended: ended,
-                                          number: value(r, .memberID).isEmpty ? nil : value(r, .memberID)))
+                                          number: value(r, .memberID).isEmpty ? nil : value(r, .memberID),
+                                          leaving: status != .ended && Self.leaving(value(r, .status)) ? true : nil))
         }
         var columns: [String: String] = [:]
         for (f, c) in mapping where c < headers.count { columns[f.rawValue] = headers[c] }
         if endFromVisit, let c = col(.lastVisit) { columns[MemberRead.endedFromVisit] = headers[c] }
         // Kept apart from the leaving column's own heading, which the next import looks up as it is.
         if !moreEnds.isEmpty { columns[MemberRead.endedAlso] = moreEnds.map { headers[$0.column] }.joined(separator: " or ") }
-        return MemberRead(file: fileName, readAt: DateText.isoTime(now, calendar: calendar), system: system, columns: columns,
-                          rows: carried?.rows ?? rows.count, skippedNoName: noName + (carried?.skippedNoName ?? 0),
-                          unreadableDates: badDates + (carried?.unreadableDates ?? 0), members: Self.onePerPerson(members))
+        var out = MemberRead(file: fileName, readAt: DateText.isoTime(now, calendar: calendar), system: system, columns: columns,
+                             rows: carried?.rows ?? rows.count, skippedNoName: noName + (carried?.skippedNoName ?? 0),
+                             unreadableDates: badDates + (carried?.unreadableDates ?? 0), members: Self.onePerPerson(members))
+        out.savedOn = savedOn
+        return out
     }
 
     /// Some systems give a row for each membership, so one person can be on several rows: an old membership that
@@ -672,6 +712,18 @@ public struct MemberTable: Sendable {
         guard let best = scored.max(by: { $0.score < $1.score }), best.score > 0,
               scored.filter({ $0.score == best.score }).count == 1 else { return nil }
         return locations[best.i]
+    }
+
+    /// A status that is not "left" yet says the person is on their way out: "Pending Cancel", "Set to cancel",
+    /// "Expiring", "Terminated - Collections", "Non-Member". Such a person has not stayed.
+    public static func leaving(_ raw: String) -> Bool {
+        let s = raw.lowercased()
+        // Word by word, so "Pending" (bought, not started) is not "ending".
+        let words = s.split(whereSeparator: { !$0.isLetter && $0 != "-" }).map(String.init)
+        let starts = ["cancel", "terminat", "expir", "dropp", "ending", "leaving", "collection", "non-member", "nonmember",
+                      "prospect", "guest", "trial", "intro"]
+        return words.contains { w in starts.contains(where: w.hasPrefix) } || s.contains("non member") || s.contains("no member")
+            || s.trimmed == "rfc"
     }
 
     public static func status(_ raw: String) -> MemberStatus {

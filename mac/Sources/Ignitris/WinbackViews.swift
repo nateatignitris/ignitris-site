@@ -435,10 +435,11 @@ struct LiveWinbacksView: View {
                 }
                 if model.winbackPlan != nil { go = Act(title: "Turn On Win-backs") { model.turnOnWinbacks() } }
             } else if canAsk > 0, let prog = model.winbackProgram {
-                let kept = canAsk >= 2 ? min(canAsk - 1, max(1, Int((prog.controlShare * Double(canAsk)).rounded()))) : 0
+                let kept = prog.controlShare > 0 ? model.heldBack(.winback) : 0
                 title = "\(Format.plural(canAsk, "former member", "former members")) can be asked back"
                 sub = "\(canAsk == 1 ? "They" : "Each") left between 30 days and a year ago and \(canAsk == 1 ? "have" : "has") an email or phone."
-                    + (kept > 0 ? " \(kept) of them, picked at random, will stay on your usual offer so the gain can be measured." : "")
+                    + (kept == 1 && canAsk == 1 ? " Picked at random, they will stay on your usual offer so the gain can be measured."
+                       : kept > 0 ? " \(kept) of them, picked at random, will stay on your usual offer so the gain can be measured." : "")
                 // A file with no leaving dates: say what stood in for them.
                 let fromVisit = model.members?.columns[MemberRead.endedFromVisit].map { "Your member list has no leaving dates, so each person’s \($0) counts as the day they left. Where an earlier list still showed someone as a member, the newer list’s day counts instead, so nobody is asked back too soon." }
                 let notes = [Self.leftOut(pool, unknown: ws.snapshot.setup?.locationsWithoutState ?? []), fromVisit].compactMap { $0 }
@@ -552,10 +553,11 @@ struct LiveWinbacksView: View {
             if noVisits { note = "Your member list doesn’t say when each member last came in. Export it from \(system) with the last visit date." }
             if model.plan(.drifting) != nil { go = Act(title: "Turn On Drifting Members") { model.turnOn(.drifting) } }
         } else if canAsk > 0, let prog = model.program(.drifting) {
-            let kept = canAsk >= 2 ? min(canAsk - 1, max(1, Int((prog.controlShare * Double(canAsk)).rounded()))) : 0
+            let kept = prog.controlShare > 0 ? model.heldBack(.drifting) : 0
             title = "\(Format.plural(canAsk, "member has", "members have")) stopped coming in"
             sub = "\(canAsk == 1 ? "They haven’t" : "Each hasn’t") been in for a month or more, or two weeks for a new member, and \(canAsk == 1 ? "has" : "has") an email or phone."
-                + (kept > 0 ? " \(kept) of them, picked at random, will stay on your usual offer so the gain can be measured." : "")
+                + (kept == 1 && canAsk == 1 ? " Picked at random, they will stay on your usual offer so the gain can be measured."
+                       : kept > 0 ? " \(kept) of them, picked at random, will stay on your usual offer so the gain can be measured." : "")
             note = Self.leftOut(pool)
             go = Act(title: "Make the List") { model.makeList(.drifting) }
         } else {

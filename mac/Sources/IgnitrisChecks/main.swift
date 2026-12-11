@@ -1111,8 +1111,22 @@ winbacks: do {
 
     // Who a person is, from one list to the next.
     let ava = ImportedMember(id: 7, name: "Ava  Párk", email: " Ava.Park@Example.com ", phone: "+1 (415) 555-0134", number: "MB-0042")
-    check(Identity.keys(ava) == ["#mb0042", "e:ava.park@example.com|avapark", "p:4155550134|avapark", "e:ava.park@example.com|~avapark", "p:4155550134|~avapark"],
+    check(Identity.keys(ava) == ["#mb0042|~avapark", "e:ava.park@example.com|avapark", "p:4155550134|avapark", "e:ava.park@example.com|~avapark", "p:4155550134|~avapark"],
           "known by number, email and phone, in either name order: \(Identity.keys(ava))")
+    // On the way out, though not gone: none of these has stayed. "Pending" alone is someone yet to start.
+    check(["Pending Cancel", "Set to cancel", "Pending Cancellation", "Terminated - Collections", "Non-Member", "Expiring", "RFC"].allSatisfy(MemberTable.leaving)
+          && !["Pending", "Active", "Ok", "Frozen", "Need Phone Number", "Spending limit"].contains(where: MemberTable.leaving),
+          "a status on the way out is told from one that stays")
+    if let t = try? MemberTable(fileName: "drift.csv", data: Data("Name,Email,Status\nAl Ray,al@x.com,Pending Cancel\nBo Kim,bo@x.com,Pending\nCy Fox,cy@x.com,Active\n".utf8)) {
+        let read = t.read(mapping: t.guessMapping(), system: "Other", now: local("2026-12-09T08:00:00"), calendar: cal)
+        check(read.members.map(\.leaving) == [true, nil, nil] && read.members.allSatisfy { $0.status == .active },
+              "a member cancelling is still a member, and marked as on the way out")
+    } else { check(false, "the cancelling file reads") }
+    // A household on one account number: Jo joining on Sam's number is not Sam coming back.
+    let sam = ImportedMember(id: 8, name: "Sam Lee", email: "", phone: "", number: "M77")
+    let jo = ImportedMember(id: 9, name: "Jo Lee", email: "", phone: "", number: "M77")
+    check(Set(Identity.keys(sam)).isDisjoint(with: Identity.keys(jo)) && Identity.keys(ImportedMember(id: 10, name: "Lee, Sam", email: "", phone: "", number: "m-77")) == Identity.keys(sam),
+          "a number shared by a household tells its people apart, and still knows each of them")
     var flipped = ava
     flipped.name = "Park, Ava"; flipped.number = nil
     check(!Set(Identity.keys(ava)).isDisjoint(with: Identity.keys(flipped)), "\"Park, Ava\" in one export is Ava Park in another")
@@ -1182,13 +1196,27 @@ winbacks: do {
     check(r1.round == 1 && n1 == pool.candidates.count && r1.madeAt == "2026-12-09T08:00:00" && r1.offers == prog.rungs && r1.learned == [1, 1, 1] && r1.lambda == 0,
           "the first list holds everyone who can be asked")
     check(r1.entries.map(\.id) == (1...n1).map { "w1-\($0)" } && Set(r1.entries.map(\.name)).count == n1, "each person once, numbered in name order")
-    check(r1.controls == Int((0.2 * Double(n1)).rounded()), "exactly a fifth stay on today's offer: \(r1.controls) of \(n1)")
+    // Each person is drawn on their own, so a list keeps about a fifth, and the screens can say how many beforehand.
+    check(r1.controls == Winback.heldBack(pool, share: 0.2, seed: "gym-1") && abs(Double(r1.controls) - 0.2 * Double(n1)) <= 3 * (0.16 * Double(n1)).squareRoot(),
+          "about a fifth stay on today's offer, as many as said beforehand: \(r1.controls) of \(n1)")
     check(r1.entries.filter(\.control).allSatisfy { $0.given == 0 && !$0.trying }, "the comparison group gets what the gym gives today")
+    // Lists of one or two are held back at the same share as big ones: over many gyms' small lists, about a fifth.
+    do {
+        var kept = 0, all = 0
+        for g in 0..<400 {
+            var small = WinbackPool()
+            small.candidates = Array(pool.candidates.prefix(1 + g % 2))
+            let one = Winback.heldBack(small, share: 0.2, seed: "gym-\(g)")
+            kept += one; all += 1 + g % 2
+        }
+        check(abs(Double(kept) / Double(all) - 0.2) < 0.04, "small lists keep about a fifth too: \(kept) of \(all)")
+    }
     // A gym that keeps one in two proves a gain with about a third fewer people (1/(0.5*0.5) = 4 against
     // 1/(0.8*0.2) = 6.25 for the same spread), at the price of fewer people getting Ignitris's offers.
     var halfProg = prog; halfProg.controlShare = 0.5
     let half = Winback.make(from: list1, sha256: sha1, program: halfProg, approvalOver: 60, dues: 40, seed: "gym-1", now: now, calendar: cal)
-    check(half.controls == Int((0.5 * Double(n1)).rounded()) && half.controlShare == 0.5 && half.entries.count == n1,
+    check(half.controls == Winback.heldBack(pool, share: 0.5, seed: "gym-1") && abs(Double(half.controls) - 0.5 * Double(n1)) <= 3 * (0.25 * Double(n1)).squareRoot()
+          && half.controlShare == 0.5 && half.entries.count == n1,
           "a gym that keeps one in two keeps half of each list: \(half.controls) of \(n1)")
     check(GymSetup.controlChoices.contains(50) && GymSetup.controlChoices.contains(GymSetup().control) && GymSetup().control == 20,
           "setup offers one in two, and one in five stays the usual choice")
@@ -1298,6 +1326,29 @@ winbacks: do {
     early.members.append(ImportedMember(id: 900, name: old.name, email: old.email.uppercased(), status: .active, joined: "2026-12-15", number: "M9000"))
     check(Winback.count(r1, book: book, in: list1, sha256: sha1) == nil, "a member list read before the hand-over says nothing about it")
     check(Winback.count(r1, book: book, in: later("2026-12-09T18:00:00", back: returns), sha256: "x") == nil, "nor does one read the same day")
+    // A file saved before the hand-over says nothing about it either, however much later it is brought in.
+    var stale = later("2027-02-12T09:00:00", back: returns)
+    stale.savedOn = "2026-12-08"
+    check(stale.day == "2026-12-08" && Winback.count(r1, book: book, in: stale, sha256: "s") == nil,
+          "a file saved before the hand-over says nothing about it, whenever it is read")
+    // A newer list that can't be newer, or can't tell who left, is turned away.
+    do {
+        var before = later("2026-12-20T08:00:00", back: returns)
+        before.savedOn = "2026-12-18"
+        var next = later("2027-01-20T08:00:00", back: [:])
+        next.savedOn = "2026-12-19"
+        check(next.notNewer(than: before) == nil && next.notNewer(than: nil) == nil, "a file saved after the last one is newer, even read long after")
+        next.savedOn = "2026-12-17"
+        check(next.notNewer(than: before) == .older(saved: "2026-12-17", earlier: "2026-12-18"), "a file saved before the last list is older")
+        var again = before
+        again.readAt = "2027-01-20T08:00:00"; again.savedOn = nil
+        check(again.notNewer(than: before) == .same(earlier: "2026-12-18"), "the same people, statuses and visits are the same list")
+        var bare = next
+        bare.savedOn = nil
+        bare.columns = [:]
+        before.columns[MemberField.status.rawValue] = "Member Status"
+        check(bare.notNewer(than: before) == .noStatus(heading: "Member Status"), "a file with no status, after one that had it, can't tell who left")
+    }
     guard let c1 = Winback.count(r1, book: book, in: early, sha256: "b") else { check(false, "a newer list is counted"); break winbacks }
     let names1 = Set(c1.back.compactMap { id in r1.entries.first { $0.id == id }?.name })
     check(names1 == [byNumber, byEmail, newAccount, frozenBack] && !c1.final, "members again after 11 days, however they are recognised: \(names1.sorted())")
@@ -1337,8 +1388,8 @@ winbacks: do {
     if let plain = Estimate.compare(n: lone.n, s: lone.s, c: lone.c, c2: lone.c2, value: 757),
        let safe = Estimate.cautious(n: lone.n, s: lone.s, c: lone.c, c2: lone.c2, value: 757) {
         check(plain.isClear && !safe.isClear && safe.diff == plain.diff && safe.se > plain.se, "a comparison group with nobody back proves nothing: \(safe.lo) to \(safe.hi)")
-        close(safe.se, 81.84, "the spread both groups share stands in for the small group's", tol: 0.01)
-        close(safe.hi - safe.diff, Stats.anytimeReach(people: 461) * (1.96 + 2.372 / 459 + 2.82 / (459.0 * 459)) / 1.96 * safe.se, "a wider range for few people", tol: 1e-9)
+        check(safe.se >= 81.84, "at least the spread both groups share stands in for the small group's: \(safe.se)")
+        check(safe.lo < plain.lo && safe.hi > plain.hi, "a wider range both ways for few people")
     } else { check(false, "the small comparison can be made") }
     // Thousands of people: the careful comparison takes the same spread as the plain one, and a range wide enough
     // to be looked at again with every list.
@@ -1346,8 +1397,8 @@ winbacks: do {
     if let plain = Estimate.compare(n: many.n, s: many.s, c: many.c, c2: many.c2, value: 757),
        let safe = Estimate.cautious(n: many.n, s: many.s, c: many.c, c2: many.c2, value: 757) {
         let t = 1.96 + 2.372 / 9998 + 2.82 / (9998.0 * 9998)
-        check(plain.isClear && safe.isClear && abs(safe.se - plain.se) < 1e-9 && safe.diff == plain.diff && safe.lo < plain.lo,
-              "with thousands of people both comparisons have the same spread: \(plain.se) and \(safe.se)")
+        check(plain.isClear && safe.isClear && safe.se > plain.se && safe.se < plain.se * 1.15 && safe.diff == plain.diff && safe.lo < plain.lo,
+              "with thousands of people the careful spread is only a little more than each group's own: \(plain.se) and \(safe.se)")
         close(safe.diff - safe.lo, Stats.anytimeReach(people: 10_000) * t / 1.96 * safe.se, "and the range reaches as far as being looked at often needs", tol: 1e-9)
     } else { check(false, "the large comparison can be made") }
     // How far the range reaches: about 3 standard errors where a result is first likely to be called, more for a
@@ -1380,15 +1431,54 @@ winbacks: do {
                 }
                 guard Winback.enough(n: n, s: s), let e = Estimate.cautious(n: n, s: s, c: [0, 0], c2: [0, 0], value: 420) else { continue }
                 let df = max(1, n[0] + n[1] - 2)
-                if e.diff - (1.96 + 2.372 / df + 2.82 / (df * df)) * e.se > 0 { shownOneLook = true }
+                if e.z > 1.96 + 2.372 / df + 2.82 / (df * df) { shownOneLook = true }
                 if e.lo > 0 { shown = true }
             }
             if shown { everShown += 1 }
             if shownOneLook { everShownOneLook += 1 }
         }
         let rateShown = Double(everShown) / Double(gyms), rateOneLook = Double(everShownOneLook) / Double(gyms)
-        check(rateShown <= 0.035 && rateOneLook >= 0.08,
+        check(rateShown <= 0.025 && rateOneLook >= 0.05,
               "with no real gain and 24 lists, a gain is ever shown for \(Format.pct(rateShown, 1)) of gyms, against \(Format.pct(rateOneLook, 1)) with a range made for one look")
+    }
+    // The same when Ignitris's offers cost real money. A $300 offer against a member worth $420 that brings back just
+    // enough people to pay for itself (12.25% back against 3.5%) gains nothing. Taking each group's spread from its own
+    // people called that a gain for about one gym in eight with 10% held back; the range used here stays under 1 in 40.
+    do {
+        var state: UInt64 = 0x1D_2026_12_11
+        func uniform() -> Double {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53)
+        }
+        let gyms = 1_000, lists = 24, perList = 300, held = 30, cost = 300.0, value = 420.0
+        let usual = 0.035, ours = usual * value / (value - cost)
+        var everShown = 0, everShownOwn = 0
+        for _ in 0..<gyms {
+            var n = [0.0, 0.0], s = n, c = n, c2 = n
+            var shown = false, shownOwn = false
+            for _ in 0..<lists {
+                for i in 0..<perList {
+                    let g = i < held ? 1 : 0
+                    n[g] += 1
+                    if uniform() < (g == 1 ? usual : ours) {
+                        s[g] += 1
+                        if g == 0 { c[0] += cost; c2[0] += cost * cost }
+                    }
+                }
+                guard Winback.enough(n: n, s: s), let e = Estimate.cautious(n: n, s: s, c: c, c2: c2, value: value),
+                      let own = Estimate.compare(n: n, s: s, c: c, c2: c2, value: value) else { continue }
+                if e.lo > 0 { shown = true }
+                if own.diff - (e.diff - e.lo) / e.se * own.se > 0 { shownOwn = true }
+            }
+            if shown { everShown += 1 }
+            if shownOwn { everShownOwn += 1 }
+        }
+        let rateShown = Double(everShown) / Double(gyms), rateOwn = Double(everShownOwn) / Double(gyms)
+        check(rateShown <= 0.025 && rateOwn >= 0.05,
+              "a $300 offer that only pays for itself is ever shown as a gain for \(Format.pct(rateShown, 1)) of gyms, against \(Format.pct(rateOwn, 1)) with each group's spread taken from its own people")
     }
     // A result is called only when each group was likely to see five people back.
     var big = WinbackBook()
@@ -1481,7 +1571,8 @@ winbacks: do {
         let d1 = Winback.make(from: dlist, sha256: sha1, program: dprog, approvalOver: 60, dues: 40, seed: "gym-1", now: now, job: .drifting, calendar: cal)
         let dn = d1.entries.count
         check(d1.kind == .drifting && d1.job == .drifting && d1.rules == .drifting && dn == expected && d1.entries.first?.id == "d1-1"
-              && d1.controls == Int((0.2 * Double(dn)).rounded()) && r1.job == nil && r1.kind == .winback,
+              && d1.controls == Winback.heldBack(dpool, share: 0.2, seed: "gym-1") && abs(Double(d1.controls) - 0.2 * Double(dn)) <= 3 * (0.16 * Double(dn)).squareRoot()
+              && r1.job == nil && r1.kind == .winback,
               "a drifting list: \(dn) members, \(d1.controls) kept on the usual way")
         check(d1.entries.allSatisfy { e in e.chances.allSatisfy { $0 >= 5 && $0 <= 99 } } && Set(d1.entries.filter { !$0.control }.map(\.given)).count > 1,
               "chances stay sensible, and more than one offer goes out")

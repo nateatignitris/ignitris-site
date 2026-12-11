@@ -166,6 +166,8 @@ extension AppModel {
     func chooseMemberFiles(_ urls: [URL], forSetup: Bool = true) {
         guard !urls.isEmpty else { return }
         var files: [(name: String, data: Data)] = []
+        // When each file was last saved: the latest it can have been exported.
+        var saved: [Date] = []
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -175,6 +177,10 @@ extension AppModel {
                                   message: "In Numbers, choose File > Export To > CSV or Excel, then choose the exported file here.")
                 return
             }
+            // On the app's own clock, which the pictures move forward.
+            if let d = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
+                saved.append(d.addingTimeInterval(Self.clockShift))
+            }
             do { files.append((url.lastPathComponent, try Data(contentsOf: url))) } catch {
                 problem = Problem(title: "Ignitris couldn’t open \(url.lastPathComponent)", message: error.localizedDescription)
                 return
@@ -182,6 +188,7 @@ extension AppModel {
         }
         readingFile = true
         let chosen = files
+        let savedOn = saved.count == urls.count ? saved.min().map { DateText.iso($0, calendar: WallClock.localCalendar) } : nil
         // A file with no location column can be named for one of the gym's locations.
         let places = forSetup ? setup?.locations ?? [] : workspace?.meta.clubs ?? []
         Task {
@@ -197,7 +204,8 @@ extension AppModel {
             switch result {
             case .failure(let e):
                 problem = Problem(title: files.count == 1 ? "Ignitris couldn’t read that file" : "Ignitris couldn’t read those files", message: e.localizedDescription)
-            case .success(let (t, data)) where forSetup:
+            case .success(var (t, data)) where forSetup:
+                t.savedOn = savedOn
                 do { try SetupDrafts.saveFile(data) } catch {
                     problem = Problem(title: "That file wasn’t kept", message: String(describing: error))
                     return
@@ -208,7 +216,8 @@ extension AppModel {
                 setup?.setMapping(t.guessMapping())
                 refreshSetupPreview()
                 orb(.reading, next: .found, at: .setup)
-            case .success(let (t, _)):
+            case .success(var (t, _)):
+                t.savedOn = savedOn
                 reimportTable = t
                 reimportMapping = mapping(like: members, for: t)
                 refreshReimportPreview()
@@ -354,6 +363,17 @@ extension AppModel {
         reimportMapping = [:]
     }
 
+    /// "Jan 8" for "2027-01-08".
+    static func shown(_ day: String) -> String {
+        let f = DateFormatter()
+        f.calendar = WallClock.localCalendar
+        f.timeZone = WallClock.localCalendar.timeZone
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: day) else { return day }
+        return Format.dayYear(d)
+    }
+
     /// Stores the newer list and its ledger entry together. The previous lists are kept.
     func confirmReimport() {
         guard let t = reimportTable, let store, let rec = record, let ws = workspace else { return }
@@ -363,6 +383,23 @@ extension AppModel {
             enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             // A file with no leaving dates is dated from the list before it (see `leavingDated`).
             let mr = t.read(mapping: reimportMapping, system: ws.meta.system ?? "", now: now).leavingDated(after: members)
+            // A file that can't be newer than the list already in, or can't tell who left, would settle lists wrongly
+            // for good: it is turned away before anything is stored.
+            if let why = mr.notNewer(than: members) {
+                let system = ws.meta.system.flatMap { $0.isEmpty ? nil : $0 } ?? "your system"
+                switch why {
+                case .older(let saved, let earlier):
+                    problem = Problem(title: "That file is older than your last member list",
+                                      message: "\(t.fileName) was saved on \(Self.shown(saved)), before the list you brought in last (\(Self.shown(earlier))). Export a fresh member list from \(system) and choose that one. Nothing was changed.")
+                case .same(let earlier):
+                    problem = Problem(title: "That’s the same member list as last time",
+                                      message: "Everyone in \(t.fileName) has the same status and last visit as in the list from \(Self.shown(earlier)). Export a fresh member list from \(system) and choose that one. Nothing was changed.")
+                case .noStatus(let heading):
+                    problem = Problem(title: "That file doesn’t say who has left",
+                                      message: "Your last member list had a \(heading) column, and \(t.fileName) has none, so everyone in it would count as a member. Export it again from \(system) with each person’s status. Nothing was changed.")
+                }
+                return
+            }
             let data = try enc.encode(mr)
             let sha = Store.sha256(data)
             // Every come-back list that has been handed over is looked up in the new member list. The list and

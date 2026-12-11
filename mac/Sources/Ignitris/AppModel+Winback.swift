@@ -65,6 +65,12 @@ extension AppModel {
         }
     }
 
+    /// How many on a job's next list the shuffle will keep on the gym's usual offer.
+    func heldBack(_ job: ListJob) -> Int {
+        guard let pool = pool(job), let prog = program(job), let rec = record else { return 0 }
+        return Winback.heldBack(pool, share: prog.controlShare, seed: rec.id)
+    }
+
     /// Makes a job's next list from the newest member list and stores it. From here on who is on it, who stays
     /// on today's offer and each person's offer are fixed.
     func makeList(_ job: ListJob) {

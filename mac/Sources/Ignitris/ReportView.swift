@@ -1650,7 +1650,7 @@ private struct ReportPageTwo: View {
                 } else if listed, let intro, let clubs = intro.byClub, clubs.count > 1 {
                     VStack(alignment: .leading, spacing: 0) {
                         heading("\(site.upperFirst) by \(site)")
-                        para("Each \(site)’s own comparison. Fewer people make a wider range, so one \(site) is seldom proven on its own.")
+                        para("Each \(site)’s own comparison, to set them side by side. With several \(site)s, one will now and then look strong by chance, so only the whole result counts as proven.")
                         locations(intro, clubs)
                     }
                     .frame(width: 226, alignment: .topLeading)
@@ -1744,7 +1744,8 @@ private struct ReportPageTwo: View {
                         Text(c.club).fontWeight(.medium).lineLimit(1)
                         Spacer(minLength: 6)
                         if let e, told {
-                            Text("\(Format.usdSigned(e.lo)) to \(Format.usdSigned(e.hi))").foregroundStyle(e.lo > 0 ? Ink.green : Ink.text).fixedSize()
+                            // One ink for every location: each is one of several looks, and green would call one proven.
+                            Text("\(Format.usdSigned(e.lo)) to \(Format.usdSigned(e.hi))").foregroundStyle(Ink.text).fixedSize()
                         } else {
                             Text("Too few to tell").foregroundStyle(Ink.muted).fixedSize()
                         }
