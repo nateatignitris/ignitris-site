@@ -310,6 +310,33 @@ do {
 } catch {
     check(false, "reading the export: \(error)")
 }
+// Mindbody's Members report: a leaving date in one of two columns, and dates about freezes and reasons beside them.
+let membersReport = """
+Membership Name,Client Name,Status,Joined On,Location,Phone,Next Autopay Date,Declined On,Expired On,Suspension Start Date,Suspension End Date,Last Visit,Terminated On,Reason for Termination
+Unlimited,Ana Ruiz,Active,1/15/2025,Riverside,555-0101,12/15/2026,,,,,11/30/2026,,
+Unlimited,Ben Cole,Terminated,3/2/2025,Riverside,555-0102,,,,,,9/1/2026,9/20/2026,Moved away
+Off-peak,Cara Diaz,Expired,6/9/2024,Eastgate,555-0103,,,8/31/2026,,,8/20/2026,,
+Unlimited,Dev Shah,Suspended,2/1/2026,Eastgate,555-0104,,,,11/1/2026,1/31/2027,10/28/2026,,
+Unlimited,Eve Park,Terminated,5/5/2025,Riverside,555-0105,,,12/31/2026,,,10/2/2026,10/15/2026,Price
+"""
+do {
+    let t = try MemberTable(fileName: "Members.csv", data: Data(membersReport.utf8))
+    let m = t.guessMapping()
+    check(m[.joined] == 3 && m[.ended] == 8 && m[.lastVisit] == 11 && m[.plan] == 0 && m[.fullName] == 1,
+          "Mindbody's Members report: Joined On, Expired On and Last Visit matched, not the suspension dates: \(m)")
+    let r = t.read(mapping: m, system: "Mindbody", now: local("2026-12-03T09:00:00"), calendar: cal)
+    let by = Dictionary(uniqueKeysWithValues: r.members.map { ($0.name, $0) })
+    check(by["Ben Cole"]?.ended == "2026-09-20" && by["Cara Diaz"]?.ended == "2026-08-31",
+          "a leaving date is read from Terminated On where Expired On is empty: \(r.members.map { $0.ended ?? "-" })")
+    check(by["Eve Park"]?.ended == "2026-10-15", "of two leaving dates, the one that has already happened: \(by["Eve Park"]?.ended ?? "-")")
+    check(by["Dev Shah"]?.joined == "2026-02-01" && by["Dev Shah"]?.ended == nil && by["Dev Shah"]?.status == .frozen,
+          "a freeze's dates are not taken for joining or leaving")
+    check(r.columns["ended"] == "Expired On or Terminated On", "both leaving columns are named: \(r.columns["ended"] ?? "-")")
+    let pool = Winback.pool(r, today: "2026-12-03")
+    check(pool.former == 3 && pool.noDate == 0, "every former member in the report has a leaving date: \(pool.former) former, \(pool.noDate) without")
+} catch {
+    check(false, "reading the Members report: \(error)")
+}
 for (bad, why) in [(Data(), "empty"), (Data("just one column\nAna\n".utf8), "one column"), (Data("Name,Email\n".utf8), "headings only")] {
     check((try? MemberTable(fileName: "x.csv", data: bad)) == nil, "a file that is \(why) is refused")
 }
@@ -918,6 +945,19 @@ winbacks: do {
         dw.apply(Recorded(seq: 1, at: now, actor: "Jordan Pike", event: .listMade(program: "drifting", round: 1, people: dn, control: d1.controls, sha256: "x")))
         check(dw.state.log.last?.what == "Made drifting list 1: \(dn) members. \(d1.controls) stay on your usual offer so the gain can be measured.",
               "the log names a drifting list: \(dw.state.log.last?.what ?? "")")
+        // Both jobs on, only a drifting list out: the headline is about drifting members, and a yes on one job's
+        // offers leaves the other's waiting.
+        var both = dg
+        if let k = both.programs.firstIndex(where: { $0.id == "winback" }) { both.programs[k].on = true }
+        var outOnly = WinbackBook().with(d1)
+        outOnly.sent = dbook.sent
+        let bsnap = both.snapshot(now: local("2026-12-03T09:30:00"), calendar: cal)
+            .withWinbacks(WinbackBook(), pool: nil, now: local("2026-12-20T09:00:00"), calendar: cal)
+            .withWinbacks(outOnly, pool: nil, now: local("2026-12-20T09:00:00"), job: .drifting, calendar: cal)
+        let bw = Workspace(snapshot: bsnap, clock: WallClock(dayShift: 0, calendar: cal))
+        check(bw.lead?.id == "drifting" && bw.standing(bw.lead!) == .waiting, "with only a drifting list out, the headline is about it: \(bw.lead?.id ?? "-")")
+        check(bw.pendingApprovals(in: "winback") == 0 && bw.pendingApprovals(in: "drifting") == bw.pendingApprovals,
+              "offers waiting for a yes are counted job by job")
     }
 
     // As the screens read it: people, actions and the program's totals, built afresh on the stored snapshot.

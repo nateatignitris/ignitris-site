@@ -692,7 +692,7 @@ private struct ListsBlock: View {
     private func rows(_ l: ListsSummary) -> [FlowRow] {
         var out: [FlowRow] = []
         if let c = l.toCheck {
-            let yes = min(ws.pendingApprovals, c.people - c.kept)
+            let yes = min(ws.pendingApprovals(in: job.programID), c.people - c.kept)
             if yes > 0 { out.append(FlowRow(id: "approval", title: "Waiting for your OK", count: yes)) }
             let rest = c.people - c.kept - yes
             if rest > 0 { out.append(FlowRow(id: "scheduled", title: "Ready to hand over", count: rest)) }
@@ -784,7 +784,7 @@ private struct ListsBlock: View {
     /// The one thing that happens next, and the button that leads to it.
     private func next(_ l: ListsSummary) -> Next {
         if let c = l.toCheck {
-            let yes = min(ws.pendingApprovals, c.people - c.kept)
+            let yes = min(ws.pendingApprovals(in: job.programID), c.people - c.kept)
             return Next(label: "Next step", value: "Check list \(c.round)",
                         button: yes > 0 ? "Review \(Format.plural(yes, "Offer", "Offers"))" : open, primary: true)
         }

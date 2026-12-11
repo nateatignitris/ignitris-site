@@ -469,7 +469,7 @@ struct LiveWinbacksView: View {
                     : "\(Format.plural(facts.ignitris, "person gets", "people get")) the offer Ignitris chose for them. \(facts.control) \(facts.control == 1 ? "stays" : "stay") on your usual offer (\(today)), picked at random."
                 if facts.pending > 0 {
                     note = "\(Format.plural(facts.pending, "offer costs", "offers cost")) more than \(limit) and \(facts.pending == 1 ? "waits" : "wait") for a yes. Without one, the best offer under \(limit) goes out instead."
-                    other = Act(title: "Approve All \(facts.pending)") { model.approveAll() }
+                    other = Act(title: "Approve All \(facts.pending)") { model.approveAll(in: job.programID) }
                 }
                 if stale { note = "A newer member list has come in since this list was made. Start over to make it from the newer one." }
                 quiet = Act(title: "Start Over") { model.dropList(job) }

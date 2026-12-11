@@ -300,11 +300,15 @@ public struct Workspace: Sendable {
     public func fee(_ prog: Program) -> Double { proven(prog) ? (estimate(prog)?.fee(share: meta.feeShare) ?? 0) : 0 }
 
     /// The program the headline numbers are about: intro offers where they have a result, else the first program
-    /// that has one, else a program that is read from the gym's own lists and has no result yet. A gym that has set
+    /// that has one, else a program that is read from the gym's own lists and has no result yet, the one with a
+    /// list out first. A gym that has set
     /// itself up has none until one of its programs is running: the others can't run from files.
     public var lead: Program? {
         if let intro = programs["intro"], estimate(intro) != nil { return intro }
-        return snapshot.programs.first { estimate($0) != nil } ?? snapshot.programs.first { $0.proofs != nil }
+        // Of the programs read from the gym's own lists, the one furthest along: a list out, then a list made.
+        let listed = snapshot.programs.filter { $0.proofs != nil }
+        return snapshot.programs.first { estimate($0) != nil }
+            ?? listed.first { ($0.lists?.out ?? 0) > 0 } ?? listed.first { ($0.lists?.made ?? 0) > 0 } ?? listed.first
             ?? (snapshot.setup == nil ? programs["intro"] : nil)
     }
 
@@ -420,6 +424,11 @@ public struct Workspace: Sendable {
     }
 
     public var pendingApprovals: Int { actionRows.filter { $0.status == .approval }.count }
+
+    /// Offers waiting for a yes in one program only.
+    public func pendingApprovals(in program: String) -> Int {
+        actionRows.filter { $0.status == .approval && $0.program.id == program }.count
+    }
 
     /// Program change history: the snapshot's own entries, then what people did in this app.
     public func changes(_ prog: Program) -> [LogEntry] {

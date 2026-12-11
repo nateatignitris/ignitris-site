@@ -487,9 +487,10 @@ final class AppModel {
         say("Declined. \(firstName(p)) will get \(offer) instead.", undo: { [weak self] in self?.reopen([p]) })
     }
 
-    func approveAll() {
+    /// Says yes to every offer waiting for one: all of them, or one program's only.
+    func approveAll(in program: String? = nil) {
         guard let ws = workspace else { return }
-        let rows = ws.actionRows.filter { $0.status == .approval }
+        let rows = ws.actionRows.filter { $0.status == .approval && (program == nil || $0.program.id == program) }
         guard !rows.isEmpty else { return }
         if commit(rows.map { .approvalDecided(person: $0.person.id, approved: true) }) {
             orb(.proud, at: .topBar)

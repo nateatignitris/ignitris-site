@@ -102,9 +102,10 @@ public enum MemberField: String, CaseIterable, Codable, Sendable, Identifiable {
         case .club: ["location", "homelocation", "club", "homeclub", "site", "studio", "homestudio", "gym", "branch"]
         case .status: ["status", "membershipstatus", "memberstatus", "clientstatus", "agreementstatus", "contractstatus", "active"]
         case .plan: ["membership", "membershiptype", "membershipname", "plan", "contract", "contractname", "pricingoption", "agreement", "package"]
-        case .joined: ["joined", "joindate", "datejoined", "membersince", "startdate", "membershipstartdate", "contractstartdate", "creationdate", "datecreated", "created", "signupdate"]
+        case .joined: ["joined", "joinedon", "joineddate", "joindate", "datejoined", "membersince", "startedon", "startdate", "membershipstartdate", "contractstartdate", "creationdate", "datecreated", "created", "signupdate"]
         case .lastVisit: ["lastvisit", "lastvisitdate", "lastcheckin", "lastcheckindate", "lastattended", "lastclassdate", "lastattendance", "lastseen"]
-        case .ended: ["enddate", "ended", "canceldate", "cancellationdate", "cancelled", "canceled", "terminationdate", "expirationdate", "expirydate", "expires", "membershipenddate", "contractenddate"]
+        case .ended: ["enddate", "ended", "endedon", "canceldate", "cancellationdate", "cancelled", "canceled", "cancelledon", "canceledon",
+                      "terminationdate", "terminatedon", "expirationdate", "expirydate", "expires", "expiredon", "membershipenddate", "contractenddate"]
         case .memberID: ["id", "clientid", "memberid", "customerid", "membernumber", "memberno", "clientnumber", "customernumber", "accountnumber", "barcodeid", "barcode", "mindbodyid", "uniqueid", "userid"]
         }
     }
@@ -122,6 +123,11 @@ public enum MemberField: String, CaseIterable, Codable, Sendable, Identifiable {
         default: []
         }
     }
+
+    /// Words in a heading that mean its dates are about something else: a freeze, a failed payment, the next charge,
+    /// or the reason for a change ("Suspension Start Date", "Reason for Termination"). Such a heading is never taken
+    /// for a member's join, last visit or leaving on a partial match.
+    static let notAboutTheMember = ["suspen", "freeze", "frozen", "hold", "pause", "declin", "reason", "next", "renew"]
 
     /// The order fields are matched in: specific names first, so "Last Visit" isn't taken for "Last Name".
     static let matchOrder: [MemberField] = [.memberID, .firstName, .lastName, .fullName, .email, .phone, .lastVisit, .joined, .ended, .club, .plan, .status]
@@ -290,7 +296,10 @@ public struct MemberTable: Sendable {
             if let i = keys.indices.first(where: { !used.contains($0) && f.exact.contains(keys[$0]) }) { out[f] = i; used.insert(i) }
         }
         for f in MemberField.matchOrder where out[f] == nil {
-            if let i = keys.indices.first(where: { k in !used.contains(k) && f.partial.contains { keys[k].contains($0) } }) {
+            if let i = keys.indices.first(where: { k in
+                !used.contains(k) && f.partial.contains { keys[k].contains($0) }
+                    && !(f.isDate && MemberField.notAboutTheMember.contains { keys[k].contains($0) })
+            }) {
                 out[f] = i; used.insert(i)
             }
         }
@@ -329,6 +338,13 @@ public struct MemberTable: Sendable {
             guard let c = col(f) else { continue }
             dayFirst[f] = rows.contains { DateText.mustBeDayFirst($0[c]) }
         }
+        // Some systems keep a leaving date in more than one column, one for each way of leaving (Mindbody's
+        // "Expired On" and "Terminated On"). Any other column named for leaving fills in where the chosen one is empty.
+        let taken = Set(mapping.values)
+        let moreEnds: [(column: Int, dayFirst: Bool)] = col(.ended) == nil ? [] : headers.indices.compactMap { c in
+            guard !taken.contains(c), MemberField.ended.exact.contains(Self.normalize(headers[c])) else { return nil }
+            return (c, rows.contains { DateText.mustBeDayFirst($0[c]) })
+        }
         let today = DateText.iso(now, calendar: calendar)
 
         var members: [ImportedMember] = []
@@ -349,7 +365,18 @@ public struct MemberTable: Sendable {
                 badDates += 1
                 return nil
             }
-            let joined = date(.joined), lastVisit = date(.lastVisit), ended = date(.ended)
+            let joined = date(.joined), lastVisit = date(.lastVisit)
+            var ended = date(.ended)
+            if !moreEnds.isEmpty {
+                var days = ended.map { [$0] } ?? []
+                for m in moreEnds {
+                    let raw = r[m.column].trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !raw.isEmpty else { continue }
+                    if let d = DateText.day(raw, dayFirst: m.dayFirst) { days.append(d) } else { badDates += 1 }
+                }
+                // The latest leaving that has already happened; failing that, the soonest one still to come.
+                ended = days.filter { $0 <= today }.max() ?? days.min()
+            }
             var status = Self.status(value(r, .status))
             if status == .unknown, col(.status) == nil || value(r, .status).isEmpty {
                 if let e = ended { status = e <= today ? .ended : .active }
@@ -363,6 +390,9 @@ public struct MemberTable: Sendable {
         }
         var columns: [String: String] = [:]
         for (f, c) in mapping where c < headers.count { columns[f.rawValue] = headers[c] }
+        if let first = columns[MemberField.ended.rawValue], !moreEnds.isEmpty {
+            columns[MemberField.ended.rawValue] = ([first] + moreEnds.map { headers[$0.column] }).joined(separator: " or ")
+        }
         return MemberRead(file: fileName, readAt: DateText.isoTime(now, calendar: calendar), system: system, columns: columns,
                           rows: rows.count, skippedNoName: noName, unreadableDates: badDates, members: members)
     }
