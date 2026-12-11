@@ -6,7 +6,8 @@ who gets which offer. There are three programs:
 
   Intro offers   New leads on a free 7-day pass. The chain's current rule offers every lead
                  "joining fee waived + first month free". Ignitris picks one of four offers for
-                 each lead. Running for 12 weeks, so the result is clear.
+                 each lead. Running for 24 weeks: a gain this size usually takes about 20 to
+                 prove with a range that stays right however often it is checked (see reach).
   Cancel saves   Members who ask to cancel. The current rule offers everyone two months at half
                  price. Running for 32 days, so the result is not clear yet.
   Win-backs      Former members. A draft: projected from history, not running.
@@ -77,7 +78,7 @@ PHONE_HOURS = [0] * 8 + [3] * 11 + [0] * 5
 # Each rung: (label, cost, note). B: log-odds shift of each rung for an average person.
 INTRO = {
     "id": "intro", "name": "Intro offers", "status": "proven",
-    "start": TODAY - timedelta(days=84), "mature": 14, "per_day": 172,
+    "start": TODAY - timedelta(days=168), "mature": 14, "per_day": 172,
     "value": 420, "current": 2, "B": [0, 0.30, 0.44, 0.58],
     "rungs": [("No offer", 0, "Pays the $49 joining fee and the first month"),
               ("Joining fee waived", 49, "Pays the first month"),
@@ -532,8 +533,16 @@ def daily_aggregates(people, program, success):
     return rows
 
 
+def reach(people, narrowest_at=2000.0, alpha=0.05):
+    """Standard errors a range must reach either side of the estimate to stay right however often it is
+    checked: the always-valid range of Waudby-Smith et al. (2021), the same as anytimeReach in dashboard.js."""
+    tuned = -2 * math.log(alpha) + math.log(1 - 2 * math.log(alpha))
+    r = tuned * max(people, 1) / narrowest_at
+    return math.sqrt(2 * (1 + 1 / r) * math.log(math.sqrt(1 + r) / alpha))
+
+
 def estimate(rows, V):
-    """Gain per person (Ignitris minus control) with a 95% range, from daily sums."""
+    """Gain per person (Ignitris minus control) with its always-valid 95% range, from daily sums."""
     sel = [r for r in rows if r["mature"]]
     out = []
     for g in (0, 1):
@@ -547,7 +556,8 @@ def estimate(rows, V):
     (nt, mt, vt, st), (nc, mc, vc, sc) = out
     diff = mt - mc
     se = math.sqrt(vt / nt + vc / nc)
-    return dict(nt=nt, nc=nc, mt=mt, mc=mc, diff=diff, lo=diff - 1.96 * se, hi=diff + 1.96 * se, z=diff / se,
+    r = reach(nt + nc)
+    return dict(nt=nt, nc=nc, mt=mt, mc=mc, diff=diff, lo=diff - r * se, hi=diff + r * se, z=diff / se,
                 rt=st / nt, rc=sc / nc)
 
 

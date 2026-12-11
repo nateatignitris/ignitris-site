@@ -42,7 +42,7 @@ do {
 
 // MARK: 1. Numbers match the web demo
 
-check(snapshot.programs.count == 3 && snapshot.people.count == 261 && snapshot.actions.count == 143 && snapshot.sources.count == 5,
+check(snapshot.programs.count == 3 && snapshot.people.count == 260 && snapshot.actions.count == 139 && snapshot.sources.count == 5,
       "sample counts: \(snapshot.programs.count) programs, \(snapshot.people.count) people, \(snapshot.actions.count) actions, \(snapshot.sources.count) sources")
 
 struct Ref: Decodable {
@@ -142,11 +142,11 @@ for prog in snapshot.programs {
 
 // The headline the product makes, in words.
 if let intro = ws.programs["intro"], let e = ws.estimate(intro) {
-    check(Format.usdSigned(e.diff, 2) == "+$9.67", "intro gain per lead reads \(Format.usdSigned(e.diff, 2))")
-    check("\(Format.usdSigned(e.lo, 2)) to \(Format.usdSigned(e.hi, 2))" == "+$3.20 to +$16.14", "intro range")
-    check(Format.usd(e.total) == "$92,282", "intro total \(Format.usd(e.total))")
-    check(Format.usd(e.fee(share: snapshot.meta.feeShare)) == "$6,103", "intro fee")
-    check(ws.clearSince(intro).map(iso) == "2026-10-30", "intro clear since")
+    check(Format.usdSigned(e.diff, 2) == "+$9.22", "intro gain per lead reads \(Format.usdSigned(e.diff, 2))")
+    check("\(Format.usdSigned(e.lo, 2)) to \(Format.usdSigned(e.hi, 2))" == "+$1.82 to +$16.62", "intro range")
+    check(Format.usd(e.total) == "$194,342", "intro total \(Format.usd(e.total))")
+    check(Format.usd(e.fee(share: snapshot.meta.feeShare)) == "$7,668", "intro fee")
+    check(ws.clearSince(intro).map(iso) == "2026-10-28", "intro clear since")
 }
 
 // MARK: 2. Wording
@@ -170,7 +170,7 @@ check(WallClock.shift(asOf: "2026-12-01T09:12:00", now: local("2027-03-15T23:59:
 // MARK: 3. Workspace rules
 
 let pendingBefore = ws.pendingApprovals
-check(pendingBefore == 29, "29 offers need approval, got \(pendingBefore)")
+check(pendingBefore == 17, "17 offers need approval, got \(pendingBefore)")
 let waiting = ws.actionRows.filter { $0.status == .approval }
 if waiting.count >= 2 {
     let a = waiting[0].person, b = waiting[1].person
@@ -218,7 +218,7 @@ storageChecks: do {
         let url = dir.appendingPathComponent("Ignitris.sqlite")
         var store: Store? = try Store(url: url)
         let w = try store!.createWorkspace(name: "Larkhill Fitness", vertical: "fitness", kind: "sample", snapshot: sampleData, dayShift: 1)
-        check(try store!.snapshot(for: w).people.count == 261 && w.isSample, "snapshot round trip")
+        check(try store!.snapshot(for: w).people.count == 260 && w.isSample, "snapshot round trip")
         let t0 = Date(timeIntervalSince1970: 1_800_000_000)
         try store!.append([.approvalDecided(person: "p1", approved: true), .stageChanged(program: "intro", to: .always)], actor: "Jordan Pike", at: t0, workspace: w)
         try store!.append([.settingsSaved(program: "saves", settings: PolicySettings(value: 250, maxRung: 2, approval: 100, budget: 12000, control: 20))], actor: "Jordan Pike", at: t0.addingTimeInterval(60), workspace: w)
@@ -657,14 +657,15 @@ winbacks: do {
     guard let proof1 = Winback.proof(book, value: 530) else { check(false, "a settled list gives a proof"); break winbacks }
     check(!proof1.enough && !proof1.proven && proof1.gain == 0 && proof1.fee(share: 0.2) == 0, "five people back is too few to prove anything, so nothing is owed")
 
-    // Small groups. 8 of 45 back on a $49 offer against 0 of 11: the plain comparison calls that proven, because a
-    // group with nobody back has no spread of its own. It is not: 0 of 11 happens about one time in six by chance.
-    let lone = (n: [45.0, 11.0], s: [8.0, 0.0], c: [392.0, 0.0], c2: [19_208.0, 0.0])
+    // Small groups. 80 of 450 back on a $49 offer against 0 of 11: the plain comparison calls that proven, even with
+    // a range wide enough to be looked at often, because a group with nobody back has no spread of its own. It is
+    // not: 0 of 11 happens about one time in eight by chance.
+    let lone = (n: [450.0, 11.0], s: [80.0, 0.0], c: [3_920.0, 0.0], c2: [192_080.0, 0.0])
     if let plain = Estimate.compare(n: lone.n, s: lone.s, c: lone.c, c2: lone.c2, value: 757),
        let safe = Estimate.cautious(n: lone.n, s: lone.s, c: lone.c, c2: lone.c2, value: 757) {
         check(plain.isClear && !safe.isClear && safe.diff == plain.diff && safe.se > plain.se, "a comparison group with nobody back proves nothing: \(safe.lo) to \(safe.hi)")
-        close(safe.se, 84.90, "the spread both groups share stands in for the small group's", tol: 0.01)
-        close(safe.hi - safe.diff, Stats.anytimeReach(people: 56) * (1.96 + 2.372 / 54 + 2.82 / 2916) / 1.96 * safe.se, "a wider range for few people", tol: 1e-9)
+        close(safe.se, 81.84, "the spread both groups share stands in for the small group's", tol: 0.01)
+        close(safe.hi - safe.diff, Stats.anytimeReach(people: 461) * (1.96 + 2.372 / 459 + 2.82 / (459.0 * 459)) / 1.96 * safe.se, "a wider range for few people", tol: 1e-9)
     } else { check(false, "the small comparison can be made") }
     // Thousands of people: the careful comparison takes the same spread as the plain one, and a range wide enough
     // to be looked at again with every list.

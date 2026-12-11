@@ -119,6 +119,20 @@ function erf(x) {
 }
 const normCdf = z => 0.5 * (1 + erf(z / Math.SQRT2));
 
+/* How many standard errors a range has to reach either side of the estimate so that it stays right however
+   often it is looked at. A range of 1.96 is right for a result looked at once; this one is worked out again
+   every morning, and checked that often a 1.96 range calls a gain that isn't there far more than 1 time in 40.
+   This is the always-valid range of Waudby-Smith, Arbour, Sinha, Kennedy and Ramdas (2021, normal mixture,
+   5% in all): if Ignitris added nothing, the chance that the range is ever wholly above zero, however many
+   mornings it is checked, is about 1 in 40 at most. The price is width: about 3.0 standard errors at 2,000
+   people, 3.2 at 10,000 and 4.7 at 100. The Mac app's Stats.anytimeReach is the same. */
+function anytimeReach(people, narrowestAt = 2000) {
+    const alpha = 0.05;
+    const tuned = -2 * Math.log(alpha) + Math.log(1 - 2 * Math.log(alpha));
+    const r = tuned * Math.max(people, 1) / narrowestAt;
+    return Math.sqrt(2 * (1 + 1 / r) * Math.log(Math.sqrt(1 + r) / alpha));
+}
+
 /* Net value per person, X = success × (value − offer cost), compared between the two groups.
    Only days whose deadline has passed are counted (r.mature), or those mature by `cutoff`. */
 function groupStats(n, S, C, C2, V) {
@@ -140,7 +154,8 @@ function estimate(prog, cutoff = null) {
     if (!t.n || !c.n) return null;
     const diff = t.mean - c.mean;
     const se = Math.sqrt(t.var / t.n + c.var / c.n);
-    return { t, c, nt: t.n, nc: c.n, diff, se, lo: diff - 1.96 * se, hi: diff + 1.96 * se, z: diff / se, p: 2 * (1 - normCdf(Math.abs(diff / se))) };
+    const reach = anytimeReach(t.n + c.n);
+    return { t, c, nt: t.n, nc: c.n, diff, se, lo: diff - reach * se, hi: diff + reach * se, z: diff / se, p: 2 * (1 - normCdf(Math.abs(diff / se))) };
 }
 /* The estimate as it stood each morning, once at least 100 control people had finished. */
 function runningSeries(prog) {
@@ -211,8 +226,14 @@ function simulate(prog, s) {
     bs /= n; bx /= n; bx2 /= n;
     const varT = r.x2 - r.x ** 2, varC = bx2 - bx ** 2;
     const gain = r.x - bx;
-    // People needed for an 80% chance that the 95% range clears zero.
-    const need = gain > 0 ? 2.8 ** 2 * (varT / (1 - share) + varC / share) / gain ** 2 : Infinity;
+    // People needed for an 80% chance that the range clears zero by then: the gain has to sit 0.84 standard errors
+    // beyond the range's reach, and the reach itself depends on how many people there are.
+    let need = Infinity;
+    if (gain > 0) {
+        const per = (varT / (1 - share) + varC / share) / gain ** 2;
+        need = 2.8 ** 2 * per;
+        for (let i = 0; i < 40; i++) need = (anytimeReach(need) + 0.84) ** 2 * per;
+    }
     return {
         ...r, binding, share, decided, gain, need, perSend,
         baseSucc: bs, baseGiven: costs[cur],
@@ -764,8 +785,8 @@ function renderClubs(prog) {
     const V = prog.value;
     const rows = prog.by_club.map(c => {
         const t = groupStats(c.n[0], c.s[0], c.c[0], c.c2[0], V), k = groupStats(c.n[1], c.s[1], c.c[1], c.c2[1], V);
-        const diff = t.mean - k.mean, se = Math.sqrt(t.var / t.n + k.var / k.n);
-        return { club: c.club, t, k, diff, lo: diff - 1.96 * se, hi: diff + 1.96 * se };
+        const diff = t.mean - k.mean, se = Math.sqrt(t.var / t.n + k.var / k.n), reach = anytimeReach(t.n + k.n);
+        return { club: c.club, t, k, diff, lo: diff - reach * se, hi: diff + reach * se };
     });
     const lo = Math.min(...rows.map(r => r.lo), 0), hi = Math.max(...rows.map(r => r.hi), 0);
     const x = v => ((v - lo) / (hi - lo) * 100).toFixed(2);
@@ -1347,7 +1368,7 @@ function renderReport() {
             <tbody>${changes.map(c => `<tr><td class="nowrap">${esc(dayLabel(c.t))}</td><td>${esc(c.prog)}</td><td>${esc(c.what)} <span class="by">${esc(c.who)}</span></td></tr>`).join('')}</tbody>
         </table>
         <h2>How this is measured</h2>
-        <p class="paper-note">Each lead is put in the Ignitris group or the control group at random before anything is decided. Both groups are scored the same way: a new member is worth $${intro.value} in the first year, minus whatever offer they were given. The range is a 95% confidence interval on the difference per lead. The fee is ${Math.round(meta.fee_share * 100)}% of the low end of that range, so if the range had included zero there would be no fee.</p>
+        <p class="paper-note">Each lead is put in the Ignitris group or the control group at random before anything is decided. Both groups are scored the same way: a new member is worth $${intro.value} in the first year, minus whatever offer they were given. The range is the difference per lead plus or minus about three standard errors. A test looked at once would use two, but this result is worked out again every morning, and a range checked that often has to be wider to stay honest: if Ignitris added nothing, the chance of the range ever sitting wholly above zero is about 1 in 40. The fee is ${Math.round(meta.fee_share * 100)}% of the low end of that range, so if the range had included zero there would be no fee.</p>
         <footer class="paper-foot mono"><span>Ignitris</span><span>Sample report. ${esc(meta.workspace)} is fictional.</span></footer>`;
 }
 

@@ -39,7 +39,7 @@ public struct Simulation: Sendable {
     public let decided: Double
     /// Expected gain per person over today's rule.
     public let gain: Double
-    /// People needed for an 80% chance that the 95% range clears zero; infinite when there is no gain.
+    /// People needed for an 80% chance that the range clears zero by then; infinite when there is no gain.
     public let need: Double
     public let isPerSend: Bool
     public let baseSuccessRate: Double
@@ -118,7 +118,17 @@ public enum Policy {
         bs /= n; bx /= n; bx2 /= n
         let varT = r.x2 - r.x * r.x, varC = bx2 - bx * bx
         let gain = r.x - bx
-        let need = gain > 0 ? 2.8 * 2.8 * (varT / (1 - share) + varC / share) / (gain * gain) : .infinity
+        // People needed for an 80% chance that the range clears zero by then: the gain has to sit 0.84 standard
+        // errors beyond the range's reach, and the reach itself depends on how many people there are.
+        var need = Double.infinity
+        if gain > 0 {
+            let per = (varT / (1 - share) + varC / share) / (gain * gain)
+            need = 2.8 * 2.8 * per
+            for _ in 0..<40 {
+                let z = Stats.anytimeReach(people: need) + 0.84
+                need = z * z * per
+            }
+        }
 
         return Simulation(successRate: r.succ, spendPerPerson: r.spend, netPerPerson: r.x, netSquaredPerPerson: r.x2,
                           approvalShare: r.appr, mix: r.mix, lambda: r.lam, budgetBinding: binding,

@@ -209,7 +209,9 @@ public extension Program {
 
 public extension Estimate {
     /// Compares the Ignitris group (index 0) with the control group (index 1) from their totals:
-    /// people, successes, offer cost of successes and its square.
+    /// people, successes, offer cost of successes and its square. The range reaches `Stats.anytimeReach` standard
+    /// errors either side, not 1.96: a program's result is worked out again every morning, and the range has to stay
+    /// right however often it is looked at. The web demo's `estimate` is the same.
     static func compare(n: [Double], s: [Double], c: [Double], c2: [Double], value V: Double) -> Estimate? {
         guard n.count == 2, s.count == 2, c.count == 2, c2.count == 2, n[0] > 0, n[1] > 0 else { return nil }
         let t = GroupStats(n: n[0], S: s[0], C: c[0], C2: c2[0], V: V)
@@ -217,7 +219,8 @@ public extension Estimate {
         let diff = t.mean - k.mean
         let se = (t.variance / t.n + k.variance / k.n).squareRoot()
         let z = diff / se
-        return Estimate(ignitris: t, control: k, diff: diff, se: se, lo: diff - 1.96 * se, hi: diff + 1.96 * se,
+        let reach = Stats.anytimeReach(people: n[0] + n[1])
+        return Estimate(ignitris: t, control: k, diff: diff, se: se, lo: diff - reach * se, hi: diff + reach * se,
                         z: z, p: 2 * (1 - Stats.normCdf(abs(z))))
     }
 

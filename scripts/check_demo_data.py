@@ -51,7 +51,8 @@ for p in d["people"]:
     if p["outcome"] in ("joined", "kept") and not p["outcome_t"]: bad("won without outcome time", p["id"])
     ap = p["approval"]
     if ap:
-        if costs[p["given"]] <= meta["approval_over"]: bad("approval on a small offer", p["id"])
+        # The offer that needed a yes is the one Ignitris chose; a declined one falls back to a smaller offer.
+        if costs[p["best"]] <= meta["approval_over"]: bad("approval on a small offer", p["id"])
         if dec < APPROVALS_FROM: bad("approval before approvals began", p["id"])
         if ap["status"] == "pending" and dec.date() != AS_OF.date(): bad("pending approval not from today", p["id"])
     elif p["group"] == "ignitris" and costs[p["given"]] > meta["approval_over"] and APPROVALS_FROM <= dec <= AS_OF:
@@ -78,6 +79,12 @@ for p in d["people"]:
 if len(acted) != len(acts): bad("duplicate actions per person", "")
 
 # Program statistics
+def reach(people, narrowest_at=2000.0, alpha=0.05):
+    """Standard errors the always-valid range reaches either side (anytimeReach in demo/dashboard.js)."""
+    tuned = -2 * math.log(alpha) + math.log(1 - 2 * math.log(alpha))
+    r = tuned * max(people, 1) / narrowest_at
+    return math.sqrt(2 * (1 + 1 / r) * math.log(math.sqrt(1 + r) / alpha))
+
 def est(prog, cutoff=None):
     V = prog["value"]
     rows = [r for r in prog["daily"] if (r["mature"] if cutoff is None else T(r["d"]) + timedelta(days=1 + prog["mature"]) <= cutoff)]
@@ -88,8 +95,8 @@ def est(prog, cutoff=None):
         m = (S * V - C) / n; ex2 = (V * V * S - 2 * V * C + C2) / n
         out.append((n, S, C, m, max(0, ex2 - m * m)))
     (nt, St, Ct, mt, vt), (nc, Sc, Cc, mc, vc) = out
-    diff = mt - mc; se = math.sqrt(vt / nt + vc / nc)
-    return dict(nt=nt, nc=nc, St=St, Sc=Sc, Ct=Ct, Cc=Cc, diff=diff, lo=diff - 1.96 * se, hi=diff + 1.96 * se)
+    diff = mt - mc; se = math.sqrt(vt / nt + vc / nc); r = reach(nt + nc)
+    return dict(nt=nt, nc=nc, St=St, Sc=Sc, Ct=Ct, Cc=Cc, diff=diff, lo=diff - r * se, hi=diff + r * se)
 
 for prog in d["programs"]:
     if "daily" not in prog: continue
