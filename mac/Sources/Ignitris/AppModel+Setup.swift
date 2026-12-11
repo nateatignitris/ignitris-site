@@ -164,6 +164,12 @@ extension AppModel {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let name = url.lastPathComponent
+        // A Numbers document is a spreadsheet Ignitris can't read: say how to get one it can.
+        if url.pathExtension.lowercased() == "numbers" {
+            problem = Problem(title: "Ignitris can’t read Numbers files",
+                              message: "In Numbers, choose File > Export To > CSV or Excel, then choose the exported file here.")
+            return
+        }
         let data: Data
         do { data = try Data(contentsOf: url) } catch {
             problem = Problem(title: "Ignitris couldn’t open that file", message: error.localizedDescription)

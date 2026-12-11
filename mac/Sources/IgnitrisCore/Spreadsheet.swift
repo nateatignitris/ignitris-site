@@ -23,6 +23,9 @@ public enum Spreadsheet {
     /// The rows of the first sheet. Rows with nothing in them are left out, as blank lines are in CSV.
     public static func xlsxRows(_ data: Data) throws -> [[String]] {
         let zip = try Zip(data)
+        if zip.names.contains(where: { $0.hasSuffix(".iwa") }) {
+            throw ImportError("This is a Numbers file. In Numbers, choose File > Export To > CSV or Excel, then try again.")
+        }
         guard let sheetPath = firstSheet(zip), let sheet = zip.file(sheetPath) else {
             throw ImportError("Ignitris couldn’t find a sheet in this workbook. Save it as CSV and try again.")
         }

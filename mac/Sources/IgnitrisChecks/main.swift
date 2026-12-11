@@ -436,6 +436,12 @@ do {
 check(Spreadsheet.isDateFormat(id: 164, code: "mm\\-dd\\-yy") && !Spreadsheet.isDateFormat(id: 165, code: "\"$\"#,##0.00") && !Spreadsheet.isDateFormat(id: 0, code: nil),
       "date styles are told from money and plain numbers")
 check(Spreadsheet.day(serial: 45672, base1904: false) == "2025-01-15" && Spreadsheet.day(serial: 44210, base1904: true) == "2025-01-15", "both of Excel's calendars")
+do {
+    _ = try MemberTable(fileName: "Members.numbers", data: Data(base64Encoded: "UEsDBBQAAAAAAKoii11pIt42AgAAAAIAAAASAAAASW5kZXgvRG9jdW1lbnQuaXdhAAFQSwECFAMUAAAAAACqIotdaSLeNgIAAAACAAAAEgAAAAAAAAAAAAAAgAEAAAAASW5kZXgvRG9jdW1lbnQuaXdhUEsFBgAAAAABAAEAQAAAADIAAAAAAA==") ?? Data())
+    check(false, "a Numbers file is refused")
+} catch {
+    check(error.localizedDescription.contains("Export To > CSV or Excel"), "a Numbers file is refused with how to export it: \(error.localizedDescription)")
+}
 // Some systems save a web page with an Excel name.
 let page = """
 <html><body><table border=1><tr><th>Client Name</th><th>Status</th><th>Last Visit</th></tr>
