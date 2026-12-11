@@ -133,20 +133,34 @@ private struct LaunchStep: Identifiable {
                                   detail: "Export it from \(system) as a CSV file, then choose it here or drop it on the Ignitris icon in the Dock. You’ll see your members by \(model.vertical.site), and who has gone quiet.",
                                   action: .init(title: "Choose File…", primary: true) { model.choosingNewerFile = true }))
         }
-        // Once the list is in, the first come-back list is what comes next: it needs nothing but the list.
-        let open = Action(title: "Open Win-backs") { model.liveScreen = .winbacks }
-        let book = model.book
-        let out1 = book.rounds.first { book.sent[$0.round] != nil }
-        if let r = out1, let sent = book.sent[r.round] {
+        // Once the list is in, the first list is what comes next: it needs nothing but the list. Come-back lists,
+        // unless the gym has switched on drifting members alone.
+        let drifting = model.program(.drifting) != nil && model.program(.winback) == nil
+        let job: ListJob = drifting ? .drifting : .winback
+        let open = Action(title: drifting ? "Open Drifting members" : "Open Win-backs") { model.liveScreen = drifting ? .drifting : .winbacks }
+        // The first list handed over, of either job.
+        let firstOut = ListJob.allCases.compactMap { j -> (ListJob, WinbackRound, WinbackSent)? in
+            let b = model.book(j)
+            guard let r = b.rounds.first(where: { b.sent[$0.round] != nil }), let sent = b.sent[r.round] else { return nil }
+            return (j, r, sent)
+        }.min { $0.2.sentAt < $1.2.sentAt }
+        let out1 = firstOut?.1
+        if let (j, r, sent) = firstOut {
+            let book = model.book(j)
             let n = r.entries.count
-            let result: String
-            if book.stage(r) == .settled {
-                result = "\(book.back(r).count) of them came back."
-            } else {
-                result = "Import a newer member list on or after \(WinbackWords.day(book.settlesOn(r) ?? "")) to see who came back."
-            }
+            let verb = j == .drifting ? "stayed" : "came back"
+            let result = book.stage(r) == .settled
+                ? "\(book.back(r).count) of them \(verb)."
+                : "Import a newer member list on or after \(WinbackWords.day(book.settlesOn(r) ?? "")) to see who \(verb)."
             out.append(LaunchStep(id: 3, state: .done, glyph: "gift.fill", title: "Your first list is out",
-                                  detail: "List \(r.round) went to your front desk on \(WinbackWords.day(sent.sentDay)), with an offer for each of \(Format.plural(n, "former member", "former members")). \(result)",
+                                  detail: "List \(r.round) went to your front desk on \(WinbackWords.day(sent.sentDay)), with an offer for each of \(j == .drifting ? Format.plural(n, "member", "members") : Format.plural(n, "former member", "former members")). \(result)",
+                                  action: Action(title: j == .drifting ? "Open Drifting members" : "Open Win-backs") { model.liveScreen = j == .drifting ? .drifting : .winbacks }))
+        } else if job == .drifting, model.members != nil {
+            let can = model.pool(.drifting)?.candidates.count ?? 0
+            out.append(LaunchStep(id: 3, state: .next, glyph: "gift.fill", title: "Reach members who have stopped coming in",
+                                  detail: (can > 0 ? "\(Format.plural(can, "member has", "members have")) stopped coming in."
+                                                   : "Nobody in your list has stopped coming in yet.")
+                                    + " Ignitris chooses what to offer each one, within your limits, and keeps \(control)% on your usual offer so every gain is proven. You hand the list to your front desk.",
                                   action: open))
         } else if model.members == nil {
             out.append(LaunchStep(id: 3, state: .later, glyph: "gift.fill", title: "Ask former members back",

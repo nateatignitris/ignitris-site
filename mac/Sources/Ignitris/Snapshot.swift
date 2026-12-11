@@ -40,9 +40,10 @@ enum ScreenShots {
 
     /// A gym's drifting members, in the order they happen, as for win-backs. The last moves the clock on two months.
     static let driftingScenes = ["drifting-off", "drifting", "drifting-offers", "drifting-desk", "drifting-waiting", "own-overview-drifting",
-                                 "drifting-results", "own-overview-drifted"]
+                                 "start-drifting", "drifting-results", "own-overview-drifted"]
     private static let driftingStage = ["drifting-off": 1, "drifting": 2, "drifting-offers": 3, "drifting-desk": 4,
-                                        "drifting-waiting": 5, "own-overview-drifting": 5, "drifting-results": 6, "own-overview-drifted": 6]
+                                        "drifting-waiting": 5, "own-overview-drifting": 5, "start-drifting": 5, "drifting-results": 6,
+                                        "own-overview-drifted": 6]
 
     static func argument(_ name: String) -> String? {
         let a = CommandLine.arguments
@@ -235,7 +236,7 @@ enum ScreenShots {
                     model.confirmReimport()
                 }
                 model.toast = nil
-                model.liveScreen = scene.hasPrefix("own-overview") ? .overview : .drifting
+                model.liveScreen = scene.hasPrefix("own-overview") ? .overview : scene.hasPrefix("start") ? .start : .drifting
                 view = AnyView(MainHost())
                 wait = 1.2
             case "overview-popups":
