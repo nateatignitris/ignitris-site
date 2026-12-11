@@ -114,15 +114,37 @@ members.
 
 ## Shipping updates ("push live")
 
-Today the app is signed ad hoc, so it only runs on the Mac that built it. Putting updates on customers' Macs
-needs three things:
+Everything is ready except the Apple account. Until then, the app is signed ad hoc, so it only runs on the Mac that
+built it, and it never looks for updates.
 
-1. **Apple Developer Program** ($99 a year). This gives you a "Developer ID Application" certificate. Build
-   with it like this: `IGNITRIS_SIGN_ID="Developer ID Application: …" ./build.sh`.
-2. **Notarization.** Send each build to Apple with `xcrun notarytool submit … --wait`, then run
-   `xcrun stapler staple`, so macOS opens it without warnings.
-3. **An update feed.** Sparkle checks a signed feed (`appcast.xml`), then downloads, verifies and installs
-   new versions. From then on, pushing live means: bump `VERSION`, build, notarize, and publish to the feed.
+Once, by hand:
+
+1. **Join the Apple Developer Program** ($99 a year). Then make a **Developer ID Application** certificate (Xcode >
+   Settings > Accounts > Manage Certificates, or developer.apple.com) so it is in this Mac's Keychain. Its full name
+   is shown by `security find-identity -v -p codesigning`.
+2. **Let notarytool send builds to Apple.** Make an app-specific password at appleid.apple.com, then run
+   `xcrun notarytool store-credentials ignitris --apple-id <your Apple ID> --team-id <team ID>` and paste it in.
+   It is kept in the Keychain under the name `ignitris`.
+3. **Make the update key.** Run `.build/artifacts/sparkle/Sparkle/bin/generate_keys`. The private key stays in the
+   Keychain; the public key it prints goes in the settings below. Keep a copy of the private key somewhere safe
+   (`generate_keys -x <file>`): without it, copies already out there can never be updated again.
+4. **Choose where updates are served**: any https folder that can hold a few files, such as a folder on the
+   website or a GitHub release.
+5. **Write `mac/release.env`** (kept out of git):
+
+   ```
+   IGNITRIS_SIGN_ID="Developer ID Application: Your Name (TEAMID)"
+   IGNITRIS_NOTARY_PROFILE="ignitris"
+   IGNITRIS_UPDATES_URL="https://…/mac/updates"
+   IGNITRIS_UPDATE_KEY="<public key from step 3>"
+   ```
+
+Each release: bump `VERSION`, commit, run `Tools/release.sh`, and upload everything in `build/updates` to the
+updates folder. It builds with the Developer ID, sends the build to Apple and staples Apple's ticket to it, then
+writes `appcast.xml`, the signed feed. Each copy built with the feed checks it once a day; Ignitris > Check for
+Updates checks straight away. Sparkle verifies every download against the public key before installing it.
+
+Give gyms the zip that `Tools/release.sh` makes: a copy built without the feed never looks for updates.
 
 ## macOS 26 notes
 

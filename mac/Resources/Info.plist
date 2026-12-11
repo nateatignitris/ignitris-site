@@ -51,6 +51,16 @@
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
+	<!-- Updates (Sparkle). build.sh writes in the feed and the key updates are signed with, or takes both out. -->
+	<key>SUFeedURL</key>
+	<string>__FEED_URL__</string>
+	<key>SUPublicEDKey</key>
+	<string>__UPDATE_KEY__</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<!-- In Apple's sandbox the update is put in place by Sparkle's own installer service. -->
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Ignitris</string>
 </dict>

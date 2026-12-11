@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // Starts looking for new versions, when this build has an update feed.
+        _ = Updates.shared
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
@@ -69,6 +71,11 @@ struct IgnitrisCommands: Commands {
     let model: AppModel
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            if Updates.shared.isOn {
+                Button("Check for Updates…") { Updates.shared.check() }
+            }
+        }
         CommandGroup(replacing: .newItem) {
             Button(model.draftExists ? "Continue Setting Up Your Gym…" : "Set Up a Gym…") { model.startSetup() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
