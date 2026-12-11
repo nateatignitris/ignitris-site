@@ -444,6 +444,8 @@ private struct MemberFacts {
 
     var total = 0
     var active = 0, frozen = 0, left = 0, unsure = 0
+    /// Members still with the gym: active or frozen. Someone the file doesn't mark as a member isn't one.
+    var members: Int { active + frozen }
     var quiet = 0
     var fresh = 0
     var hasVisits = false
@@ -470,10 +472,11 @@ private struct MemberFacts {
             case .unknown: unsure += 1
             }
             let gone = MemberRead.isQuiet(m, cutoff: quietCut)
-            let new = m.status != .ended && (m.joined.map { $0 >= freshCut } ?? false)
+            let member = m.status == .active || m.status == .frozen
+            let new = member && (m.joined.map { $0 >= freshCut } ?? false)
             if gone { quiet += 1 }
             if new { fresh += 1 }
-            if m.status != .ended {
+            if member {
                 let name = m.club.isEmpty ? "No location" : m.club
                 var p = by[name] ?? Place(name: name, known: m.club.isEmpty || clubs.contains { $0.caseInsensitiveCompare(name) == .orderedSame })
                 p.members += 1
@@ -481,7 +484,7 @@ private struct MemberFacts {
                 if new { p.fresh += 1 }
                 by[name] = p
             }
-            if m.status == .active || m.status == .unknown, let d = m.lastVisit.flatMap({ clock.parse($0) }) {
+            if m.status == .active, let d = m.lastVisit.flatMap({ clock.parse($0) }) {
                 bands[Self.band(max(0, clock.daysBetween(d, now)))] += 1
             }
         }
@@ -640,7 +643,7 @@ private struct LiveMemberBand: View {
     }
 
     private var totalTile: some View {
-        LiveTile(label: "In your member list", value: Format.int(Double(facts.total - facts.left)), detail: facts.placesLine, tone: nil, compact: compact)
+        LiveTile(label: "In your member list", value: Format.int(Double(facts.members)), detail: facts.placesLine, tone: nil, compact: compact)
             .accessibilityElement(children: .combine)
     }
 }
@@ -725,7 +728,7 @@ struct MemberSummary: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("In your member list").textStyle(.eyebrow).foregroundStyle(Theme.muted)
                     .frame(minHeight: 30 * scale, alignment: .top)
-                Numeral(Format.int(Double(facts.total - facts.left)), style: .tile, tone: Theme.text, rigid: true).padding(.top, 8)
+                Numeral(Format.int(Double(facts.members)), style: .tile, tone: Theme.text, rigid: true).padding(.top, 8)
                 Text(facts.placesLine.keepAmountsTogether).textStyle(.small).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 3)
@@ -756,7 +759,7 @@ struct MemberSummary: View {
         if facts.hasJoined {
             LiveTile(label: "New", value: Format.int(Double(facts.fresh)), detail: "Joined in the last \(MemberFacts.freshDays) days.",
                      tone: Theme.lime, icon: "sparkles", radius: StepLook.radius) {
-                InkBar(share: facts.total > facts.left ? Double(facts.fresh) / Double(facts.total - facts.left) : 0).padding(.top, 10)
+                InkBar(share: facts.members > 0 ? Double(facts.fresh) / Double(facts.members) : 0).padding(.top, 10)
             }
             .accessibilityElement(children: .combine)
         } else {
@@ -1735,7 +1738,7 @@ private struct LiveMemberRead: View {
                 if facts.hasJoined {
                     LiveTile(label: "New", value: Format.int(Double(facts.fresh)), detail: "Joined in the last \(MemberFacts.freshDays) days.",
                              tone: Theme.lime, icon: "sparkles") {
-                        InkBar(share: facts.total > facts.left ? Double(facts.fresh) / Double(facts.total - facts.left) : 0).padding(.top, 10)
+                        InkBar(share: facts.members > 0 ? Double(facts.fresh) / Double(facts.members) : 0).padding(.top, 10)
                     }
                     .accessibilityElement(children: .combine)
                 } else {
@@ -1785,9 +1788,9 @@ private struct LiveMemberPicture: View {
             }
             HStack(alignment: .lastTextBaseline, spacing: 10) {
                 // People still with the gym. Those who left are in the list too, and counted apart.
-                Numeral(Format.int(Double(facts.total - facts.left)), style: .hero, rigid: true)
+                Numeral(Format.int(Double(facts.members)), style: .hero, rigid: true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(facts.total - facts.left == 1 ? "member in your list" : "members in your list").textStyle(.label).foregroundStyle(Theme.text)
+                    Text(facts.members == 1 ? "member in your list" : "members in your list").textStyle(.label).foregroundStyle(Theme.text)
                     Text("across \(Format.plural(facts.places.count, site, sites))" + (facts.left > 0 ? ", and \(Format.int(Double(facts.left))) who left" : ""))
                         .textStyle(.small).foregroundStyle(Theme.muted)
                 }

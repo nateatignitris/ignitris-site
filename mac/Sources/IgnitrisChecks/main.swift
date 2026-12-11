@@ -569,9 +569,15 @@ for (word, want) in [("Pending Cancellation", MemberStatus.active), ("Cancellati
                      ("Alumni", .ended), ("Ex-Member", .ended), ("DROPPED", .ended), ("Canceled/Expired", .ended), ("Inactive Member", .ended),
                      ("Payment Failure", .active), ("Past Due", .active), ("Overdue", .active), ("Unpaid", .active), ("Declined", .active),
                      ("OK", .active), ("FROZEN", .frozen), ("Pending Hold", .frozen), ("On-Ramp", .active), ("Active Member", .active),
-                     ("Prospect", .unknown), ("Lead", .unknown), ("Non-member", .unknown), ("Pending_customer_activation", .unknown)] {
+                     ("Prospect", .unknown), ("Lead", .unknown), ("Non-member", .unknown), ("Pending_customer_activation", .active),
+                     ("Pending", .active), ("NOT STARTED", .active), ("Upcoming", .active), ("New", .active), ("Cancel Pending", .active),
+                     ("Cancellation Pending", .active), ("Termination Pending", .active), ("Cancel Requested", .active), ("Expires Soon", .active),
+                     ("EX_MEMBER", .ended), ("Ex Member", .ended), ("Past Member", .ended), ("Former Member", .ended), ("Lost", .ended),
+                     ("No membership", .unknown), ("Trial Completed", .unknown), ("Intro Completed", .unknown), ("Trialing", .unknown),
+                     ("Guest", .unknown), ("Activated", .active), ("Holding", .frozen), ("Unknown", .unknown)] {
     check(MemberTable.status(word) == want, "the status \"\(word)\" is read as \(want): \(MemberTable.status(word))")
 }
+check(MemberTable.status("Household") != .frozen, "\"hold\" inside \"Household\" is no freeze")
 
 // Member files from other systems, laid out as their help centres describe them.
 func readFile(_ text: String, today: String = "2026-12-03T09:00:00") throws -> MemberRead {
@@ -699,6 +705,89 @@ do {
     check(r2.members.count == 1 && r2.members[0].status == .ended && r2.members[0].lastVisit == "2026-11-30",
           "check-ins add a last visit but make nobody a member: \(r2.members.map { "\($0.name) \($0.status) \($0.lastVisit ?? "-")" })")
 } catch { check(false, "reading ClubReady files: \(error)") }
+
+do {
+    // Rock Gym Pro keeps each location in its own system: the same report from two of them, chosen together.
+    // Customer 5001 at one is someone else at the other.
+    let downtown = """
+    CUSTOMER_ID,FIRSTNAME,LASTNAME,EMAIL,CELL_PHONE,CURRENT_STATUS,LAST_VISIT_DATE
+    5001,Ana,Ruiz,ana@example.com,4155550101,TERMINATED,08/20/2026
+    5002,Dev,Shah,dev@example.com,4155550104,OK,10/01/2026
+    """
+    let uptown = """
+    CUSTOMER_ID,FIRSTNAME,LASTNAME,EMAIL,CELL_PHONE,CURRENT_STATUS,LAST_VISIT_DATE
+    5001,Ben,Cole,ben@example.com,4155550102,OK,11/30/2026
+    5002,Eve,Park,eve@example.com,4155550105,OK,10/02/2026
+    """
+    let both = try MemberTable.combining([("Downtown.csv", Data(downtown.utf8)), ("Uptown.csv", Data(uptown.utf8))],
+                                         now: local("2026-12-03T09:00:00"), calendar: cal).table
+    let r = both.read(mapping: both.guessMapping(), system: "Rock Gym Pro", now: local("2026-12-03T09:00:00"), calendar: cal)
+    check(r.members.count == 4 && r.members.allSatisfy { $0.number == nil }, "numbers from separate locations are no one's: \(r.members.map { "\($0.name) \($0.number ?? "-")" })")
+    check(r.columns[MemberRead.endedFromVisit] == "Last Visit" && r.members.first { $0.name == "Ana Ruiz" }?.ended == "2026-08-20",
+          "with no leaving dates in either file, the files read together still say so: \(r.columns)")
+    let pool = Winback.pool(r, today: "2026-12-03")
+    check(pool.candidates.map(\.member.name) == ["Ana Ruiz"] && pool.stillMember == 0, "Ana is asked back, though Ben holds her number at the other location")
+    check(pool.candidates.first?.member.lastVisit == nil, "a last visit that stands for the leaving day says nothing of whether they were still coming in")
+    check(Drifting.pool(r, today: "2026-12-03").former == 3, "and nobody's membership is lost to a shared number")
+
+    // The same report exported twice, a month apart, chosen together.
+    let november = "Name,Email,Status\nAna Ruiz,ana@example.com,Active\nBen Cole,ben@example.com,Active\nCy Hart,cy@example.com,Active\n"
+    let december = "Name,Email,Status\nAna Ruiz,ana@example.com,Terminated\nBen Cole,ben@example.com,Active\nCy Hart,cy@example.com,Active\n"
+    do {
+        _ = try MemberTable.combining([("November.csv", Data(november.utf8)), ("December.csv", Data(december.utf8))], now: local("2026-12-03T09:00:00"), calendar: cal)
+        check(false, "two copies of one list are not read as one")
+    } catch { check(error.localizedDescription.contains("same list exported twice"), "two copies of one list are turned away: \(error.localizedDescription)") }
+} catch { check(false, "reading Rock Gym Pro files: \(error)") }
+do {
+    // Walla's Active Plans: a plan that ended and one bought since, not yet started.
+    let r = try readFile("""
+    Client Id,Client First Name,Client Last Name,Client Email,Package,Status,Created At,Finish At
+    w2,Ben,Cole,ben@example.com,Unlimited Monthly,Canceled,2026-05-01,2026-09-30
+    w2,Ben,Cole,ben@example.com,Unlimited Monthly,Pending,2026-11-28,
+    w3,Cy,Hart,cy@example.com,Intro Offer,Completed,2026-10-01,2026-10-31
+    """)
+    check(r.members.first { $0.name == "Ben Cole" }?.status == .active, "someone who has bought again is a member, not someone to ask back")
+    check(r.members.first { $0.name == "Cy Hart" }?.status == .unknown, "an intro offer that ran out was never a membership")
+
+    // A list with no status column: no leaving date means still a member.
+    let plain = try readFile("Name,Email,Last Visit,Cancel Date\nAna Ruiz,ana@example.com,11/01/2026,\nBen Cole,ben@example.com,08/01/2026,09/15/2026\n")
+    check(plain.members.map(\.status) == [.active, .ended], "with no status, a blank leaving date is a member: \(plain.members.map(\.status))")
+
+    // ClubReady's "Date Added" and ABC's "Membership State" come before the columns they stand behind.
+    let weak = try readFile("Date Added,Member Since,Name,Membership State,Member Status\n03/02/2019,11/10/2026,Ana Ruiz,Active,Frozen\n")
+    check(weak.columns["joined"] == "Member Since" && weak.columns["status"] == "Member Status" && weak.members.first?.joined == "2026-11-10",
+          "a weaker heading gives way to a stronger one: \(weak.columns)")
+
+    // A booking still to come isn't a visit; where a visit was isn't where someone belongs.
+    let ahead = try readFile("Client,Last Booking,Last Visit Location Type,Home Location\nAna Ruiz,12/20/2026,In person,Riverside\n")
+    check(ahead.members.first?.lastVisit == nil && ahead.columns["club"] == "Home Location", "a future booking and a visit's place are left out: \(ahead.columns)")
+
+    // Counts: members are the active and frozen, not every client in the file.
+    let mixed = try readFile("Name,Status\nAna,Active\nBen,Frozen\nCy,Cancelled\nDee,Prospect\nEd,\n")
+    check(mixed.staying == 2 && mixed.byClub.map(\.count) == [2] && mixed.countWords == "2 members, 1 former member and 2 other people",
+          "who counts as a member: \(mixed.countWords)")
+
+    // Read together with a list of check-ins, someone in collections or a prospect stays as their own file says,
+    // whatever dates are beside them.
+    let abc = """
+    Expiration Date,Status Date,Member Name,Email,Member Status
+    09/01/2026,10/15/2026,Cy Hart,cy@example.com,Return for Collection
+    10/01/2026,,Dee Moss,dee@example.com,Prospect
+    """
+    let visits = "Member Name,Email,Check In Date\nCy Hart,cy@example.com,06/02/2026\n"
+    let both = try MemberTable.combining([("Members.csv", Data(abc.utf8)), ("Check-ins.csv", Data(visits.utf8))], now: local("2026-12-03T09:00:00"), calendar: cal).table
+    let r2 = both.read(mapping: both.guessMapping(), system: "ABC", now: local("2026-12-03T09:00:00"), calendar: cal)
+    check(r2.members.count == 2 && r2.members.allSatisfy { $0.status == .unknown }, "nobody becomes a former member by being read with another file: \(r2.members.map(\.status))")
+
+    // A leaving day still to come, from a file with no status: counted as left once the day has passed, however long
+    // after the files were chosen.
+    let later = "Name,Email,Cancel Date\nAna Ruiz,ana@example.com,01/15/2027\n"
+    let kept = try MemberTable.combining([("Members.csv", Data(later.utf8)), ("Check-ins.csv", Data("Name,Email,Last Visit\nAna Ruiz,ana@example.com,11/30/2026\n".utf8))],
+                                         now: local("2026-12-03T09:00:00"), calendar: cal).table
+    let now = kept.read(mapping: kept.guessMapping(), system: "", now: local("2026-12-03T09:00:00"), calendar: cal)
+    let after = kept.read(mapping: kept.guessMapping(), system: "", now: local("2027-02-01T09:00:00"), calendar: cal)
+    check(now.members.first?.status == .active && after.members.first?.status == .ended, "a leaving still to come counts once it has come")
+} catch { check(false, "reading the reviewer's files: \(error)") }
 
 // Two files read as one: Mariana Tek's people, with their last check-ins, and its memberships, with the day each
 // changed. Each person stands as the two files together say.
@@ -947,6 +1036,41 @@ do {
 }
 
 // MARK: 6. Win-backs from a gym's own member lists
+
+do {
+    // A file with no leaving dates (Zen Planner): someone asked back is not asked again because they dropped in once
+    // since, and the list before a newer one dates who left in between.
+    var g2 = gym
+    g2.programs[2].on = true
+    let prog2 = g2.program("winback")!
+    let first = try readFile("""
+    First Name,Last Name,Email,Phone,Status,Signup Date,Last Att. Date
+    Ana,Ruiz,ana@example.com,4155550101,Member,1/5/2025,11/25/2026
+    Ben,Cole,ben@example.com,4155550102,Alumni,2/1/2024,8/14/2026
+    """)
+    let r1 = Winback.make(from: first, sha256: String(repeating: "a", count: 64), program: prog2, approvalOver: 60, dues: 40, seed: "gym-1",
+                          now: local("2026-12-03T09:00:00"), calendar: cal)
+    check(r1.entries.map(\.name) == ["Ben Cole"] && r1.entries.first?.lastVisit == nil, "Ben is asked back, with no visit-before-leaving reason")
+    let book = WinbackBook().with(r1)
+    let second = try readFile("""
+    First Name,Last Name,Email,Phone,Status,Signup Date,Last Att. Date
+    Ana,Ruiz,ana@example.com,4155550101,Alumni,1/5/2025,11/25/2026
+    Ben,Cole,ben@example.com,4155550102,Alumni,2/1/2024,1/10/2027
+    """, today: "2027-03-01T09:00:00")
+    let undated = Winback.pool(second, today: "2027-03-01", book: book)
+    check(undated.listed == 1 && !undated.candidates.contains { $0.member.name == "Ben Cole" },
+          "a drop-in since moves Ben's leaving day, but he is not asked twice: \(undated.candidates.map(\.member.name))")
+    let dated = second.leavingDated(after: first)
+    let by = Dictionary(uniqueKeysWithValues: dated.members.map { ($0.name, $0) })
+    check(by["Ana Ruiz"]?.ended == "2026-12-03" && by["Ben Cole"]?.ended == "2026-08-14",
+          "Ana left after the list that showed her as a member; Ben keeps the day he was first seen gone: \(dated.members.map { "\($0.name) \($0.ended ?? "-")" })")
+    // Seen back after the list, and gone again: a new leaving, which can be asked about.
+    var counted = book
+    counted.counts[r1.round] = WinbackCount(round: r1.round, countedAt: "2027-01-05T08:00:00", membersFile: "m.csv", membersSHA256: "x",
+                                            back: r1.entries.map(\.id), final: false)
+    check(Winback.pool(second, today: "2027-03-01", book: counted).candidates.contains { $0.member.name == "Ben Cole" },
+          "someone who came back and left again can be asked again")
+} catch { check(false, "dating leavings from visits: \(error)") }
 
 winbacks: do {
     // Whole days, with no clock.

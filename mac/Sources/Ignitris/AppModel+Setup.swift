@@ -355,7 +355,8 @@ extension AppModel {
         do {
             let enc = JSONEncoder()
             enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            let mr = t.read(mapping: reimportMapping, system: ws.meta.system ?? "", now: now)
+            // A file with no leaving dates is dated from the list before it (see `leavingDated`).
+            let mr = t.read(mapping: reimportMapping, system: ws.meta.system ?? "", now: now).leavingDated(after: members)
             let data = try enc.encode(mr)
             let sha = Store.sha256(data)
             // Every come-back list that has been handed over is looked up in the new member list. The list and

@@ -442,12 +442,21 @@ public enum Winback {
                             offLimits: [String: String] = [:]) -> WinbackPool {
         var pool = WinbackPool()
         guard let now = DayNumber.of(today) else { return pool }
-        // The latest day each known person went on a list.
-        var listedOn: [String: Int] = [:]
+        // The latest day each known person went on a list, and the latest list they were seen back from.
+        var listedOn: [String: Int] = [:], backFrom: [String: Int] = [:]
         for r in book.rounds {
             guard let d = DayNumber.of(r.madeDay) else { continue }
-            for e in r.entries { for k in e.keys { listedOn[k] = max(listedOn[k] ?? d, d) } }
+            let back = book.back(r)
+            for e in r.entries {
+                for k in e.keys {
+                    listedOn[k] = max(listedOn[k] ?? d, d)
+                    if back.contains(e.id) { backFrom[k] = max(backFrom[k] ?? d, d) }
+                }
+            }
         }
+        // A file with no leaving dates gives each former member's last visit as the day they left, so the gap
+        // between the two says nothing.
+        let visitIsLeaving = read.columns[MemberRead.endedFromVisit] != nil
         // A file can have a row for each membership. Someone who still holds one has not left, and someone who
         // left more than one is counted once, for the latest leaving.
         var current = Set<String>()
@@ -463,14 +472,21 @@ public enum Winback {
             guard let leftText = m.ended, let left = DayNumber.of(leftText), left <= now else { pool.noDate += 1; continue }
             if let state = offLimits[m.club.trimmed.lowercased()] { pool.byLaw[state, default: 0] += 1; continue }
             let keys = Identity.keys(m)
-            // A list made on or after the day they left was about this leaving.
-            if keys.contains(where: { (listedOn[$0] ?? Int.min) >= left }) { pool.listed += 1; continue }
+            if let d = keys.compactMap({ listedOn[$0] }).max() {
+                // A list made on or after the day they left was about this leaving. One made before it was about an
+                // earlier leaving only if they have been a member again since: seen back, or joined again. Otherwise
+                // it is the same leaving, with a day the file has moved (a visit since, a later status change).
+                let againSince = keys.contains { (backFrom[$0] ?? Int.min) >= d } || (m.joined.flatMap(DayNumber.of).map { $0 > d } ?? false)
+                if d >= left || !againSince { pool.listed += 1; continue }
+            }
             let gone = now - left
             if gone < rules.minDays { pool.tooSoon += 1; continue }
             if gone > rules.maxDays { pool.tooLong += 1; continue }
             // Someone to write to or call, and a way to know them again in the next list.
             guard !keys.isEmpty, !(m.email.trimmed.isEmpty && Identity.phone(m.phone).count < 7) else { pool.noContact += 1; continue }
-            pool.candidates.append(.init(member: m, keys: keys, left: leftText, daysGone: gone))
+            var who = m
+            if visitIsLeaving { who.lastVisit = nil }
+            pool.candidates.append(.init(member: who, keys: keys, left: leftText, daysGone: gone))
         }
         return pool
     }
