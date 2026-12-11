@@ -347,7 +347,8 @@ final class AppModel {
                 if case .programTurnedOn(let p) = r.event { return p }
                 return nil
             })
-            let pool = members.map { Winback.pool($0, today: DateText.iso(now, calendar: WallClock.localCalendar), book: book) }
+            let off = snap.setup?.noWinbackOffers ?? [:]
+            let pool = members.map { Winback.pool($0, today: DateText.iso(now, calendar: WallClock.localCalendar), book: book, offLimits: off) }
             winbackPool = pool
             ws = Workspace(snapshot: snap.withWinbacks(book, pool: pool, turnedOn: on, now: now), clock: WallClock(dayShift: rec.dayShift))
         }

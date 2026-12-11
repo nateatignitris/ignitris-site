@@ -775,6 +775,11 @@ struct LocationsEditor: View {
                 .background(Color.fg.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
             }
+            if let law = Self.stateNote(setup) {
+                Text(law).textStyle(.label).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+            }
         }
         .frame(maxWidth: 460)
         .onChange(of: newName) { _, n in
@@ -806,6 +811,21 @@ struct LocationsEditor: View {
             }
         }
         .lights(.locations, when: focused)
+    }
+
+    /// What the states the locations are in change, in a sentence or two. Nil when nothing does.
+    static func stateNote(_ s: GymSetup) -> String? {
+        var lines: [String] = []
+        let off = s.locations.filter { s.noWinbackOffers[$0.lowercased()] != nil }
+        if !off.isEmpty {
+            let states = Array(Set(off.compactMap { s.noWinbackOffers[$0.lowercased()] })).sorted()
+            lines.append("In \(StateRules.list(states)), a gym’s discounts must be open to everyone, so Ignitris won’t choose come-back offers person by person at \(off.joined(separator: ", ")).")
+        }
+        let notice = s.locations.filter { s.offerNotices[$0.lowercased()] != nil }
+        if !notice.isEmpty {
+            lines.append("New York’s law requires a set sentence beside an offer chosen from a person’s data. Ignitris adds it for \(notice.joined(separator: ", ")).")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 
     /// A location's name, with its address beside it when it was picked from the search. The address goes under the

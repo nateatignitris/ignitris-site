@@ -23,6 +23,9 @@ extension AppModel {
         return book.waiting ?? book.rounds.last
     }
 
+    /// The sentence each location's state requires beside an offer chosen for one person (see StateRules).
+    var offerNotices: [String: String] { workspace?.snapshot.setup?.offerNotices ?? [:] }
+
     /// What is left of this month's limit on come-back offers. Nil: the gym set none.
     var winbackBudgetLeft: Double? {
         guard let limit = workspace?.meta.budgets?[Winback.programID], limit > 0 else { return nil }
@@ -47,7 +50,8 @@ extension AppModel {
         guard let store, let rec = record, let ws = workspace, let prog = winbackProgram, let read = members, let sha = membersSHA,
               book.waiting == nil else { return }
         let list = Winback.make(from: read, sha256: sha, program: prog, approvalOver: ws.meta.approvalOver, dues: ws.meta.dues,
-                                budgetLeft: winbackBudgetLeft, seed: rec.id, now: now, book: book)
+                                budgetLeft: winbackBudgetLeft, seed: rec.id, now: now, book: book,
+                                offLimits: ws.snapshot.setup?.noWinbackOffers ?? [:])
         guard !list.entries.isEmpty else { say("Nobody new can be asked back today."); return }
         do {
             let enc = JSONEncoder()
@@ -98,7 +102,7 @@ extension AppModel {
         let offers = finalOffers(r)
         guard let url = Self.askWhereToSave(Winback.fileName(r, day: today)) else { return }
         do {
-            try Data(Winback.handover(r, given: offers.given).utf8).write(to: url, options: .atomic)
+            try Data(Winback.handover(r, given: offers.given, notices: offerNotices).utf8).write(to: url, options: .atomic)
         } catch {
             problem = Problem(title: "Couldn’t save the file", message: "The list was not handed over. \(error.localizedDescription)")
             return
@@ -137,7 +141,7 @@ extension AppModel {
     func saveWinbackFileAgain(_ r: WinbackRound) {
         guard let sent = book.sent[r.round], let url = Self.askWhereToSave(sent.file) else { return }
         do {
-            try Data(Winback.handover(r, given: sent.given).utf8).write(to: url, options: .atomic)
+            try Data(Winback.handover(r, given: sent.given, notices: offerNotices).utf8).write(to: url, options: .atomic)
             say("Saved \(url.lastPathComponent).")
         } catch {
             problem = Problem(title: "Couldn’t save the file", message: error.localizedDescription)

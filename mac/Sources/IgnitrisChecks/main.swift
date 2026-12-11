@@ -609,6 +609,41 @@ winbacks: do {
     let slyFile = Winback.handover(sly, given: given)
     check(slyFile.contains("\"'=HYPERLINK(\"\"http://x\"\",\"\"Pay\"\")\"") && slyFile.contains("\"Pike, Jordan\""), "a name can't run as a formula, and a comma in one is kept")
 
+    // State rules, as Ignitris reads them (see StateRules). A location's state comes from the address it was picked
+    // with; one typed by hand has none.
+    check(StateRules.state(in: "955 Harbor Way, Vancouver, WA") == "WA" && StateRules.state(in: "1 Main St, Buffalo, NY 14201, United States") == "NY"
+          && StateRules.state(in: "12 Elm St, Austin, Texas") == "TX" && StateRules.state(in: "500 Main St, Washington, PA") == "PA"
+          && StateRules.state(in: "Washington, DC") == "DC" && StateRules.state(in: "Riverside Strength") == nil
+          && StateRules.state(in: "12 IN Rd, Portland") == nil && StateRules.state(in: "4 Oak Ave, Portland, or") == nil,
+          "a location's state, read from its address")
+    check(StateRules.list(["WA"]) == "Washington" && StateRules.list(["KY", "TX", "WA"]) == "Kentucky, Texas or Washington", "states named in plain words")
+    // Eastgate is in Washington, where a gym's discounts must be open to everyone: nobody there is asked back.
+    // Riverside is in New York: an offer chosen for one person there carries the sentence the law requires.
+    var lawGym = g
+    lawGym.locations = ["Riverside", "Eastgate", "Harbor"]
+    lawGym.places = ["Riverside": SetupPlace(address: "410 Water St, Brooklyn, NY"), "Eastgate": SetupPlace(address: "955 Harbor Way, Vancouver, WA")]
+    let nySentence = "THIS PRICE WAS SET BY AN ALGORITHM USING YOUR PERSONAL DATA"
+    check(lawGym.noWinbackOffers == ["eastgate": "WA"] && lawGym.offerNotices == ["riverside": nySentence] && lawGym.locationsWithoutState == ["Harbor"],
+          "setup knows which locations a state's rules reach, and which it can't place")
+    let lawPool = Winback.pool(list1, today: today, offLimits: lawGym.noWinbackOffers)
+    let atEastgate = people.filter { $0.club == "Eastgate" }.count
+    check(lawPool.byLaw == ["WA": atEastgate] && lawPool.candidates.count == pool.candidates.count - pool.candidates.filter { $0.member.club == "Eastgate" }.count
+          && !lawPool.candidates.contains { $0.member.club == "Eastgate" },
+          "nobody at a Washington location goes on a list: \(lawPool.byLaw)")
+    check(lawPool.leftOut().first?.why == "at locations in Washington, where a gym’s discounts must be open to everyone", "and the page says why")
+    let lawList = Winback.make(from: list1, sha256: sha1, program: prog, approvalOver: 60, dues: 40, seed: "gym-1", now: now,
+                               offLimits: lawGym.noWinbackOffers, calendar: cal)
+    check(!lawList.entries.isEmpty && !lawList.entries.contains { $0.club == "Eastgate" }, "nor on the list made from it")
+    let nyFile = Winback.handover(r1, given: given, notices: lawGym.offerNotices)
+    let nyLines = nyFile.components(separatedBy: "\r\n")
+    let owed = r1.entries.filter { e in !e.control && e.club == "Riverside" && (r1.offers[safe: given[e.id] ?? e.given]?.cost ?? 0) > 0 }.count
+    check(nyLines[0] == "Name,Email,Phone,Location,Left on,Offer,Offer worth,Show with the offer" && owed > 0
+          && nyLines.filter { $0.hasSuffix("," + nySentence) }.count == owed && nyLines.count == lines.count,
+          "an offer chosen for someone at a New York location carries the sentence: \(owed) of \(n1)")
+    check(nyLines.filter { $0.contains(",Eastgate,") || $0.contains(",No offer,") }.allSatisfy { $0.hasSuffix(",") },
+          "an offer of nothing, and one at a location outside New York, carry none")
+    check(Winback.handover(r1, given: given, notices: ["nowhere": nySentence]) == file, "a file with nobody who needs the sentence is unchanged")
+
     book.sent[1] = WinbackSent(round: 1, sentAt: "2026-12-09T09:00:00", file: Winback.fileName(r1, day: today), given: given, decided: decided)
     check(book.stage(r1) == .sent && book.waiting == nil && book.settlesOn(r1) == "2027-01-08" && Winback.fileName(r1, day: today) == "Come-back list 1 (2026-12-09).csv", "handed over; its result can settle on \(book.settlesOn(r1) ?? "?")")
 

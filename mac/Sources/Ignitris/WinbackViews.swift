@@ -403,7 +403,7 @@ struct LiveWinbacksView: View {
                 title = "\(Format.plural(canAsk, "former member", "former members")) can be asked back"
                 sub = "\(canAsk == 1 ? "They" : "Each") left between 30 days and a year ago and \(canAsk == 1 ? "have" : "has") an email or phone."
                     + (kept > 0 ? " \(kept) of them, picked at random, will stay on your usual offer so the gain can be measured." : "")
-                note = Self.leftOut(pool)
+                note = Self.leftOut(pool, unknown: ws.snapshot.setup?.locationsWithoutState ?? [])
                 go = Act(title: "Make the List") { model.makeWinbackList() }
             } else {
                 title = "Nobody to ask back yet"
@@ -411,7 +411,7 @@ struct LiveWinbacksView: View {
                 sub = former == 0
                     ? "Your member list has no former members in it. Export it from \(system) with former members and the day each one left, then import it here."
                     : "None of the \(Format.plural(former, "former member", "former members")) in your list can be asked yet."
-                note = Self.leftOut(pool)
+                note = Self.leftOut(pool, unknown: ws.snapshot.setup?.locationsWithoutState ?? [])
                 go = importNewer
             }
             return
@@ -440,6 +440,11 @@ struct LiveWinbacksView: View {
                 at = 2
                 title = "Save list \(r.round) for your front desk"
                 sub = "The file has each person’s name, email, phone and the offer to make them, biggest offers first. Use it for calls, or load it into your email tool. Results are counted from the day you save it."
+                let notices = model.offerNotices
+                let noticed = r.entries.filter { !$0.control && notices[$0.club.lowercased()] != nil }.count
+                if noticed > 0 {
+                    sub += " New York’s law requires a set sentence beside an offer chosen from a person’s data: the file has it for the \(Format.plural(noticed, "person", "people")) at your New York \(noticed == 1 ? "location" : "locations"), to go with the offer word for word."
+                }
                 if facts.pending > 0 {
                     note = "\(Format.plural(facts.pending, "offer still waits", "offers still wait")) for a yes. Saved now, \(facts.pending == 1 ? "that person gets" : "those people get") the best offer under \(limit) instead."
                 }
@@ -482,10 +487,18 @@ struct LiveWinbacksView: View {
         }
     }
 
-    /// Who the newest member list leaves out, as one line. Nil when it leaves out nobody.
-    private static func leftOut(_ pool: WinbackPool?) -> String? {
-        guard let reasons = pool?.leftOut(), !reasons.isEmpty else { return nil }
-        return "Not asked: " + reasons.map { "\(Format.int(Double($0.count))) \($0.why)" }.joined(separator: ", ") + "."
+    /// Who the newest member list leaves out, as one line, and the locations no state's rules can be checked for.
+    /// Nil when there is neither.
+    private static func leftOut(_ pool: WinbackPool?, unknown: [String] = []) -> String? {
+        var lines: [String] = []
+        if let reasons = pool?.leftOut(), !reasons.isEmpty {
+            lines.append("Not asked: " + reasons.map { "\(Format.int(Double($0.count))) \($0.why)" }.joined(separator: ", ") + ".")
+        }
+        if !unknown.isEmpty {
+            let names = unknown.prefix(3).joined(separator: ", ") + (unknown.count > 3 ? " and \(unknown.count - 3) more" : "")
+            lines.append("Ignitris doesn’t know which state \(names) \(unknown.count == 1 ? "is" : "are") in, as \(unknown.count == 1 ? "it was" : "they were") typed in by hand, so it can’t check that state’s rules on discounts.")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
 }
 

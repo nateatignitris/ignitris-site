@@ -281,12 +281,15 @@ public struct WinbackPool: Sendable {
     public var noContact = 0
     /// Already on an earlier list for this leaving.
     public var listed = 0
+    /// At a location in a state whose law may bar a discount chosen for one person, by state.
+    public var byLaw: [String: Int] = [:]
 
     public init() {}
 
     /// The same, in plain words: only the reasons that apply.
     public func leftOut(rules: WinbackRules = .standard) -> [(count: Int, why: String)] {
-        [(listed, "already on an earlier list"),
+        [(byLaw.values.reduce(0, +), "at locations in \(StateRules.list(byLaw.keys.sorted())), where a gym’s discounts must be open to everyone"),
+         (listed, "already on an earlier list"),
          (tooSoon, "left less than \(rules.minDays) days ago"),
          (tooLong, "left over a year ago"),
          (noDate, "no leaving date in the file"),
@@ -398,7 +401,11 @@ public enum Winback {
     static func isMember(_ s: MemberStatus) -> Bool { s == .active || s == .frozen }
 
     /// Former members the newest list lets Ignitris ask back.
-    public static func pool(_ read: MemberRead, today: String, book: WinbackBook = WinbackBook(), rules: WinbackRules = .standard) -> WinbackPool {
+    ///
+    /// - Parameter offLimits: locations where Ignitris chooses no come-back offers, by lower-case name, with the
+    ///   state each is in (see StateRules). Nobody there goes on a list.
+    public static func pool(_ read: MemberRead, today: String, book: WinbackBook = WinbackBook(), rules: WinbackRules = .standard,
+                            offLimits: [String: String] = [:]) -> WinbackPool {
         var pool = WinbackPool()
         guard let now = DayNumber.of(today) else { return pool }
         // The latest day each known person went on a list.
@@ -410,6 +417,7 @@ public enum Winback {
         for m in read.members where m.status == .ended {
             pool.former += 1
             guard let leftText = m.ended, let left = DayNumber.of(leftText), left <= now else { pool.noDate += 1; continue }
+            if let state = offLimits[m.club.trimmed.lowercased()] { pool.byLaw[state, default: 0] += 1; continue }
             let keys = Identity.keys(m)
             // A list made on or after the day they left was about this leaving.
             if keys.contains(where: { (listedOn[$0] ?? Int.min) >= left }) { pool.listed += 1; continue }
@@ -457,7 +465,8 @@ public enum Winback {
     ///   - budgetLeft: what is left of the month's offer limit; nil for no limit.
     public static func make(from read: MemberRead, sha256: String, program: Program, approvalOver: Double, dues: Double,
                             budgetLeft: Double? = nil, seed: String, now: Date, book: WinbackBook = WinbackBook(),
-                            rules: WinbackRules = .standard, calendar: Calendar = WallClock.localCalendar) -> WinbackRound {
+                            rules: WinbackRules = .standard, offLimits: [String: String] = [:],
+                            calendar: Calendar = WallClock.localCalendar) -> WinbackRound {
         let today = DateText.iso(now, calendar: calendar)
         let number = max(book.rounds.map(\.round).max() ?? 0, book.numbered) + 1
         // A program always has the offer of nothing; one with no offers at all is read as that alone.
@@ -467,7 +476,7 @@ public enum Winback {
         let costs = program.rungs.map(\.cost)
         let learnt = learning(book, costs: costs, dues: dues)
         let model = WinbackModel(costs: costs, dues: dues, learned: learnt.learned)
-        let pool = Self.pool(read, today: today, book: book, rules: rules)
+        let pool = Self.pool(read, today: today, book: book, rules: rules, offLimits: offLimits)
 
         // The comparison group: the list in the shuffle's order, and its first share.
         func mark(_ c: WinbackPool.Candidate, _ what: String) -> String { "\(seed)|\(what)|\(c.keys.first ?? c.member.name)|\(c.left)" }
@@ -675,21 +684,31 @@ public enum Winback {
     /// The list as a file a front desk, or the gym's own email tool, can use: one row per person with the offer to
     /// make them. People on no offer are there too, last, for a gym that writes to everyone. Nothing in the file
     /// says who is in the comparison group: everyone is treated by what their row says.
-    public static func handover(_ r: WinbackRound, given: [String: Int]) -> String {
+    ///
+    /// - Parameter notices: the sentence a location's state requires beside an offer chosen for one person, by
+    ///   lower-case location name. When anyone on the list needs one, the file gains a column for it.
+    public static func handover(_ r: WinbackRound, given: [String: Int], notices: [String: String] = [:]) -> String {
         func cell(_ raw: String) -> String {
             // A cell that starts like a formula would run in a spreadsheet: a leading apostrophe makes it plain text.
             var s = raw
             if let f = s.first, "=+-@\t\r".contains(f) { s = "'" + s }
             return s.contains(where: { ",\"\n\r".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
         }
+        // An offer from the comparison group is the gym's usual one, not chosen for the person: it needs no notice.
+        func notice(_ e: WinbackEntry, _ offer: Rung) -> String {
+            e.control || offer.cost <= 0 ? "" : notices[e.club.trimmed.lowercased()] ?? ""
+        }
+        let noticed = r.entries.contains { e in !notice(e, r.offers[safe: given[e.id] ?? e.given] ?? Rung(label: "", cost: 0, note: "")).isEmpty }
         let rows = r.entries.map { e -> (cost: Double, name: String, line: String) in
             let k = given[e.id] ?? e.given
             let offer = r.offers[safe: k] ?? Rung(label: "No offer", cost: 0, note: "")
-            let line = [e.name, e.email, e.phone, e.club, e.left, offer.label, offer.cost > 0 ? Format.price(offer.cost) : ""].map(cell).joined(separator: ",")
-            return (offer.cost, e.name, line)
+            var cells = [e.name, e.email, e.phone, e.club, e.left, offer.label, offer.cost > 0 ? Format.price(offer.cost) : ""]
+            if noticed { cells.append(notice(e, offer)) }
+            return (offer.cost, e.name, cells.map(cell).joined(separator: ","))
         }
         .sorted { $0.cost != $1.cost ? $0.cost > $1.cost : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        return (["Name,Email,Phone,Location,Left on,Offer,Offer worth"] + rows.map(\.line)).joined(separator: "\r\n") + "\r\n"
+        let head = "Name,Email,Phone,Location,Left on,Offer,Offer worth" + (noticed ? ",Show with the offer" : "")
+        return ([head] + rows.map(\.line)).joined(separator: "\r\n") + "\r\n"
     }
 
     public static func fileName(_ r: WinbackRound, day: String) -> String { "Come-back list \(r.round) (\(day)).csv" }

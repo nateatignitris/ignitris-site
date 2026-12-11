@@ -106,6 +106,8 @@ enum ScreenShots {
                 if argument("--count") == "0" { s.locations = []; s.places = nil }
                 // --twins: a second gym of the same name, so both are told apart by their streets.
                 if CommandLine.arguments.contains("--twins") { s.addPlace(title: "Riverside Strength", address: "410 SE Water Ave, Portland, OR") }
+                // --law: one more in Washington, where a gym's discounts must be open to everyone, and the note it brings.
+                if CommandLine.arguments.contains("--law") { s.addPlace(title: "Riverside Strength", address: "955 Harbor Way, Vancouver, WA") }
                 s.step = .gym
                 s.reached = .review
                 model.setup = s
