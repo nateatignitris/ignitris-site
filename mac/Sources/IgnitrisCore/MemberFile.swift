@@ -403,7 +403,47 @@ public struct MemberTable: Sendable {
             columns[MemberField.ended.rawValue] = ([first] + moreEnds.map { headers[$0.column] }).joined(separator: " or ")
         }
         return MemberRead(file: fileName, readAt: DateText.isoTime(now, calendar: calendar), system: system, columns: columns,
-                          rows: rows.count, skippedNoName: noName, unreadableDates: badDates, members: members)
+                          rows: rows.count, skippedNoName: noName, unreadableDates: badDates, members: Self.onePerPerson(members))
+    }
+
+    /// Some systems give a row for each membership, so one person can be on several rows: an old membership that
+    /// ended and a new one that is current, or two at once. Rows that are plainly one person (the same member number,
+    /// or the same name with the same email or phone) become one member: a member if any of their memberships is
+    /// current, with their first joining, their latest visit, and their latest leaving if all have ended.
+    public static func onePerPerson(_ rows: [ImportedMember]) -> [ImportedMember] {
+        // Rows joined through any key they share.
+        var parent = Array(rows.indices)
+        func root(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
+        var owner: [String: Int] = [:]
+        for (i, m) in rows.enumerated() {
+            for k in Identity.keys(m) {
+                if let j = owner[k] { let a = root(i), b = root(j); if a != b { parent[max(a, b)] = min(a, b) } } else { owner[k] = i }
+            }
+        }
+        var groups: [Int: [Int]] = [:]
+        for i in rows.indices { groups[root(i), default: []].append(i) }
+        guard groups.count < rows.count else { return rows }
+        let rank: [MemberStatus: Int] = [.active: 0, .frozen: 1, .unknown: 2, .ended: 3]
+        return groups.keys.sorted().map { first in
+            let all = groups[first]!.map { rows[$0] }
+            guard all.count > 1 else { return all[0] }
+            // The membership that says where they stand now: current before frozen before unknown before ended,
+            // and of those, the latest to end.
+            let lead = all.min { a, b in
+                let ra = rank[a.status] ?? 2, rb = rank[b.status] ?? 2
+                return ra != rb ? ra < rb : (a.ended ?? "") > (b.ended ?? "")
+            }!
+            var m = lead
+            m.id = all[0].id
+            m.name = all[0].name
+            if m.email.trimmed.isEmpty { m.email = all.first { !$0.email.trimmed.isEmpty }?.email ?? "" }
+            if m.phone.trimmed.isEmpty { m.phone = all.first { !$0.phone.trimmed.isEmpty }?.phone ?? "" }
+            if m.number == nil { m.number = all.first { $0.number != nil }?.number }
+            m.joined = all.compactMap(\.joined).min()
+            m.lastVisit = all.compactMap(\.lastVisit).max()
+            m.ended = m.status == .ended ? all.compactMap(\.ended).max() : lead.ended
+            return m
+        }
     }
 
     static func status(_ raw: String) -> MemberStatus {

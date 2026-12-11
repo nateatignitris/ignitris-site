@@ -352,6 +352,28 @@ do {
 } catch {
     check(false, "reading the Members report: \(error)")
 }
+// A row for each membership: one person on several rows is read as one member.
+let perMembership = """
+Client ID,Client Name,Phone,Location,Membership Name,Status,Joined On,Last Visit,Terminated On
+7,Ana Ruiz,555-0101,Riverside,Off-peak,Terminated,1/15/2024,3/1/2026,3/10/2026
+7,Ana Ruiz,555-0101,Old Mill,Unlimited,Active,4/2/2026,11/30/2026,
+8,Ben Cole,555-0102,Riverside,Unlimited,Terminated,2/1/2025,6/1/2026,6/15/2026
+,Ben Cole,555-0102,Riverside,Class pack,Terminated,2/1/2025,8/1/2026,8/20/2026
+,Cara Cole,555-0102,Riverside,Unlimited,Active,5/5/2025,11/29/2026,
+"""
+do {
+    let t = try MemberTable(fileName: "Members.csv", data: Data(perMembership.utf8))
+    let r = t.read(mapping: t.guessMapping(), system: "Mindbody", now: local("2026-12-03T09:00:00"), calendar: cal)
+    let by = Dictionary(uniqueKeysWithValues: r.members.map { ($0.name, $0) })
+    check(r.members.count == 3 && r.rows == 5, "five rows, three people: \(r.members.map(\.name))")
+    check(by["Ana Ruiz"].map { $0.status == .active && $0.club == "Old Mill" && $0.plan == "Unlimited" && $0.joined == "2024-01-15" && $0.lastVisit == "2026-11-30" && $0.ended == nil } == true,
+          "someone who switched plans is a member, where their current membership is, since they first joined: \(String(describing: by["Ana Ruiz"]))")
+    check(by["Ben Cole"].map { $0.status == .ended && $0.ended == "2026-08-20" && $0.number == "8" } == true,
+          "someone who left two memberships left on the later day, matched by name and phone: \(String(describing: by["Ben Cole"]))")
+    check(by["Cara Cole"]?.status == .active, "someone else on the same phone is someone else")
+} catch {
+    check(false, "reading a file with a row for each membership: \(error)")
+}
 // An Excel workbook, as Mindbody's reports export: compressed, with shared and rich text, a title above the
 // headings, gaps between rows and cells, and days stored as numbers under date styles. The first sheet is the one
 // the workbook lists first, wherever its file is.
