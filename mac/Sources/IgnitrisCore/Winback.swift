@@ -292,6 +292,8 @@ public struct WinbackPool: Sendable {
     public var former = 0
     public var noDate = 0
     public var tooSoon = 0
+    /// In a file with no leaving dates: last came in too lately to be sure they left long enough ago.
+    public var visitTooSoon = 0
     public var tooLong = 0
     public var noContact = 0
     /// Already on an earlier list for this leaving.
@@ -318,6 +320,7 @@ public struct WinbackPool: Sendable {
                     (stillMember, "still a member on another membership"),
                     (listed, "already on an earlier list"),
                     (tooSoon, "left less than \(rules.minDays) days ago"),
+                    (visitTooSoon, "came in less than \(rules.minDays * 2) days ago, and the file has no leaving dates"),
                     (tooLong, "left over a year ago"),
                     (noDate, "no leaving date in the file"),
                     (noContact, "no email or phone")].filter { $0.0 > 0 }
@@ -481,6 +484,9 @@ public enum Winback {
             }
             let gone = now - left
             if gone < rules.minDays { pool.tooSoon += 1; continue }
+            // A last visit standing for the leaving day can come weeks before the cancelling itself: with nothing
+            // closer to go on, the wait is doubled, so someone who cancelled lately isn't asked back at once.
+            if visitIsLeaving, m.ended == m.lastVisit, gone < rules.minDays * 2 { pool.visitTooSoon += 1; continue }
             if gone > rules.maxDays { pool.tooLong += 1; continue }
             // Someone to write to or call, and a way to know them again in the next list.
             guard !keys.isEmpty, !(m.email.trimmed.isEmpty && Identity.phone(m.phone).count < 7) else { pool.noContact += 1; continue }
@@ -786,14 +792,21 @@ public enum Winback {
             e.control || offer.cost <= 0 ? "" : notices[e.club.trimmed.lowercased()] ?? ""
         }
         let noticed = r.entries.contains { e in !notice(e, r.offers[safe: given[e.id] ?? e.given] ?? Rung(label: "", cost: 0, note: "")).isEmpty }
-        let rows = r.entries.map { e -> (cost: Double, name: String, line: String) in
+        let severalPlaces = Set(r.entries.map { $0.club.trimmed.lowercased() }).count > 1
+        let rows = r.entries.map { e -> (cost: Double, name: String, club: String, line: String) in
             let k = given[e.id] ?? e.given
             let offer = r.offers[safe: k] ?? Rung(label: "No offer", cost: 0, note: "")
             var cells = [e.name, e.email, e.phone, e.club, e.left, offer.label, offer.cost > 0 ? Format.price(offer.cost) : ""]
             if noticed { cells.append(notice(e, offer)) }
-            return (offer.cost, e.name, cells.map(cell).joined(separator: ","))
+            return (offer.cost, e.name, e.club.trimmed, cells.map(cell).joined(separator: ","))
         }
-        .sorted { $0.cost != $1.cost ? $0.cost > $1.cost : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        // A group's list goes location by location, so each front desk finds its own people together.
+        .sorted { a, b in
+            if severalPlaces, a.club != b.club {
+                return a.club.isEmpty != b.club.isEmpty ? !a.club.isEmpty : a.club.localizedCaseInsensitiveCompare(b.club) == .orderedAscending
+            }
+            return a.cost != b.cost ? a.cost > b.cost : a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
         let head = "Name,Email,Phone,Location,\(r.kind == .winback ? "Left on" : "Last came in"),Offer,Offer worth" + (noticed ? ",Show with the offer" : "")
         return ([head] + rows.map(\.line)).joined(separator: "\r\n") + "\r\n"
     }

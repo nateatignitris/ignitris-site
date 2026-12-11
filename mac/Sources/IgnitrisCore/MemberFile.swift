@@ -278,7 +278,9 @@ public extension MemberRead {
     /// dropped in since.
     public func leavingDated(after earlier: MemberRead?) -> MemberRead {
         guard columns[Self.endedFromVisit] != nil, let earlier else { return self }
-        let earlierDay = String(earlier.readAt.prefix(10))
+        // Someone the earlier list showed as a member left after it, on a day this list can't tell. They are taken
+        // to have left on this list's day, the latest they can have, so nobody is asked back before their 30 days.
+        let thisDay = String(readAt.prefix(10))
         var stayed = Set<String>(), gone: [String: String] = [:]
         for m in earlier.members {
             let keys = Identity.keys(m)
@@ -290,7 +292,7 @@ public extension MemberRead {
             guard m.status == .ended else { return m }
             var m = m
             let keys = Identity.keys(m)
-            if keys.contains(where: stayed.contains) { m.ended = max(m.ended ?? earlierDay, earlierDay) }
+            if keys.contains(where: stayed.contains) { m.ended = thisDay }
             else if let e = keys.compactMap({ gone[$0] }).min() { m.ended = e }
             return m
         }
@@ -591,18 +593,33 @@ public struct MemberTable: Sendable {
         // Two files with the same headings are the same report: run for each location, or for active and for
         // inactive members. Mostly the same people in both means the same list exported twice, where the older
         // one would undo the newer.
-        let names = reads.map { Set($0.members.map { Identity.anyOrder($0.name) }) }
+        // People are known by email or phone with their name, as the next list will know them; by name alone only
+        // where a row has neither. Names alone would match strangers: a group's locations share plenty of common
+        // names. Member numbers are left out, since each location can number its people from the same start.
+        let people = reads.map { r in r.members.map { m -> Set<String> in
+            let k = Set(Identity.keys(m).filter { !$0.hasPrefix("#") })
+            return k.isEmpty ? ["n:" + Identity.anyOrder(m.name)] : k
+        } }
         for i in reads.indices { for j in reads.indices where j > i && tables[i].headers == tables[j].headers {
-            let fewer = min(names[i].count, names[j].count)
-            if fewer > 0, names[i].intersection(names[j]).count * 2 > fewer {
+            let (few, many) = people[i].count <= people[j].count ? (people[i], people[j]) : (people[j], people[i])
+            let known = many.reduce(into: Set<String>()) { $0.formUnion($1) }
+            if !few.isEmpty, few.filter({ !$0.isDisjoint(with: known) }).count * 2 > few.count {
                 throw ImportError("\(files[i].name) and \(files[j].name) look like the same list exported twice. Choose only the newest one.")
             }
         } }
         // Member numbers are only one person's within one system. The same report from separate locations can be
-        // separate systems, where 5001 at one is someone else at another; and a number given to two people in
-        // different files can't say who either is.
+        // separate systems, where 5001 at one is someone else at another: where two such files give one number to
+        // different people, neither file's numbers are kept. The same report run for active and for inactive
+        // members (ClubReady's) is one system, and its numbers stay. And a number given to two people in different
+        // files can't say who either is.
         var sameReport = Set<Int>()
-        for i in reads.indices { for j in reads.indices where j != i && tables[i].headers == tables[j].headers { sameReport.insert(i) } }
+        let numbered = reads.map { r in
+            Dictionary(r.members.compactMap { m in m.number.map(Identity.fold).flatMap { $0.isEmpty ? nil : ($0, Identity.anyOrder(m.name)) } },
+                       uniquingKeysWith: { a, _ in a })
+        }
+        for i in reads.indices { for j in reads.indices where j > i && tables[i].headers == tables[j].headers {
+            if numbered[i].contains(where: { pair in numbered[j][pair.key].map { $0 != pair.value } ?? false }) { sameReport.formUnion([i, j]) }
+        } }
         var namesOf: [String: Set<String>] = [:]
         for (i, r) in reads.enumerated() where !sameReport.contains(i) {
             for m in r.members { if let n = m.number.map(Identity.fold), !n.isEmpty { namesOf[n, default: []].insert(Identity.anyOrder(m.name)) } }

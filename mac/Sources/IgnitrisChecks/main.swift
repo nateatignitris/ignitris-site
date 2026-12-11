@@ -1083,13 +1083,17 @@ do {
           "a drop-in since moves Ben's leaving day, but he is not asked twice: \(undated.candidates.map(\.member.name))")
     let dated = second.leavingDated(after: first)
     let by = Dictionary(uniqueKeysWithValues: dated.members.map { ($0.name, $0) })
-    check(by["Ana Ruiz"]?.ended == "2026-12-03" && by["Ben Cole"]?.ended == "2026-08-14",
-          "Ana left after the list that showed her as a member; Ben keeps the day he was first seen gone: \(dated.members.map { "\($0.name) \($0.ended ?? "-")" })")
+    check(by["Ana Ruiz"]?.ended == "2027-03-01" && by["Ben Cole"]?.ended == "2026-08-14",
+          "Ana left after the list that showed her as a member, on the newer list's day at the latest; Ben keeps the day he was first seen gone: \(dated.members.map { "\($0.name) \($0.ended ?? "-")" })")
     // Seen back after the list, and gone again: a new leaving, which can be asked about.
     var counted = book
     counted.counts[r1.round] = WinbackCount(round: r1.round, countedAt: "2027-01-05T08:00:00", membersFile: "m.csv", membersSHA256: "x",
                                             back: r1.entries.map(\.id), final: false)
-    check(Winback.pool(second, today: "2027-03-01", book: counted).candidates.contains { $0.member.name == "Ben Cole" },
+    let early = Winback.pool(second, today: "2027-03-01", book: counted)
+    check(!early.candidates.contains { $0.member.name == "Ben Cole" } && early.visitTooSoon == 1
+          && early.leftOut().contains { $0.why.contains("came in less than 60 days ago") },
+          "with no leaving dates, someone who last came in 50 days ago waits: they may have cancelled lately")
+    check(Winback.pool(second, today: "2027-03-15", book: counted).candidates.contains { $0.member.name == "Ben Cole" },
           "someone who came back and left again can be asked again")
 } catch { check(false, "dating leavings from visits: \(error)") }
 
@@ -1219,7 +1223,15 @@ winbacks: do {
     let file = Winback.handover(r1, given: given)
     let lines = file.components(separatedBy: "\r\n")
     check(lines[0] == "Name,Email,Phone,Location,Left on,Offer,Offer worth" && lines.count == n1 + 2 && lines.last == "", "one row a person under the headings")
-    check(lines[1].hasSuffix(",Fee waived + first month free,$90") && lines[n1].hasSuffix(",No offer,"), "the biggest offers first, no offer last")
+    // Location by location; at each, the biggest offers first and no offer last.
+    let cells = lines.dropFirst().dropLast().map { $0.components(separatedBy: ",") }
+    let places = cells.map { $0[3] }, worth = cells.map { Double($0[6].replacingOccurrences(of: "$", with: "")) ?? 0 }
+    let named = places.filter { !$0.isEmpty }
+    check(Set(named).count > 1 && named == named.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+          && places == named + Array(repeating: "", count: places.count - named.count)
+          && cells.indices.dropFirst().allSatisfy { places[$0] != places[$0 - 1] || worth[$0] <= worth[$0 - 1] }
+          && cells.contains { $0[5] == "Fee waived + first month free" && $0[6] == "$90" } && cells.contains { $0[5] == "No offer" },
+          "location by location (none last), the biggest offers first and no offer last")
     check(!file.lowercased().contains("control") && !file.lowercased().contains("comparison") && !file.contains("Ignitris"), "nothing in the file says who is in which group")
     var sly = r1
     sly.entries[0].name = "=HYPERLINK(\"http://x\",\"Pay\")"
