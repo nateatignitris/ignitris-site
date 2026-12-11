@@ -103,8 +103,14 @@ public struct WinbackRules: Codable, Sendable, Hashable {
     public var maxDays = 365
     /// Days after the hand-over before a list's result counts.
     public var window = 30
+    /// On a drifting list: days without a visit before a member in their first 90 days is listed, sooner than
+    /// everyone else's `minDays`. Nil on a come-back list.
+    public var newMinDays: Int?
 
     public init() {}
+    public init(minDays: Int, maxDays: Int, window: Int, newMinDays: Int? = nil) {
+        self.minDays = minDays; self.maxDays = maxDays; self.window = window; self.newMinDays = newMinDays
+    }
     public static let standard = WinbackRules()
 }
 
@@ -119,7 +125,7 @@ public struct WinbackEntry: Codable, Sendable, Hashable, Identifiable {
     public var phone: String
     public var club: String
     public var plan: String
-    /// The day they left.
+    /// The day they left. On a drifting list, the day they last came in.
     public var left: String
     public var joined: String?
     public var lastVisit: String?
@@ -157,8 +163,11 @@ public struct WinbackRound: Codable, Sendable, Identifiable {
     /// The price put on spending to keep the list inside the month's limit. 0 when the limit didn't bind.
     public var lambda: Double
     public var entries: [WinbackEntry]
+    /// What the list is for. Missing on a come-back list, the only kind there was at first.
+    public var job: ListJob? = nil
 
     public var id: Int { round }
+    public var kind: ListJob { job ?? .winback }
     public var madeDay: String { String(madeAt.prefix(10)) }
     public var controls: Int { entries.reduce(0) { $0 + ($1.control ? 1 : 0) } }
 
@@ -283,17 +292,33 @@ public struct WinbackPool: Sendable {
     public var listed = 0
     /// At a location in a state whose law may bar a discount chosen for one person, by state.
     public var byLaw: [String: Int] = [:]
+    /// What the pool is for. On a drifting pool `former` counts the members, `tooSoon` those still coming in, and
+    /// `noDate` those with no last visit.
+    public var job: ListJob = .winback
+    /// Drifting: members on hold.
+    public var onHold = 0
 
     public init() {}
 
-    /// The same, in plain words: only the reasons that apply.
-    public func leftOut(rules: WinbackRules = .standard) -> [(count: Int, why: String)] {
-        [(byLaw.values.reduce(0, +), "at locations in \(StateRules.list(byLaw.keys.sorted())), where a gym’s discounts must be open to everyone"),
-         (listed, "already on an earlier list"),
-         (tooSoon, "left less than \(rules.minDays) days ago"),
-         (tooLong, "left over a year ago"),
-         (noDate, "no leaving date in the file"),
-         (noContact, "no email or phone")].filter { $0.0 > 0 }
+    /// The same, in plain words: only the reasons that apply. A drifting pool doesn't count members still coming
+    /// in as left out.
+    public func leftOut(rules: WinbackRules? = nil) -> [(count: Int, why: String)] {
+        let rules = rules ?? job.rules
+        switch job {
+        case .winback:
+            return [(byLaw.values.reduce(0, +), "at locations in \(StateRules.list(byLaw.keys.sorted())), where a gym’s discounts must be open to everyone"),
+                    (listed, "already on an earlier list"),
+                    (tooSoon, "left less than \(rules.minDays) days ago"),
+                    (tooLong, "left over a year ago"),
+                    (noDate, "no leaving date in the file"),
+                    (noContact, "no email or phone")].filter { $0.0 > 0 }
+        case .drifting:
+            return [(listed, "on a list in the last \(Drifting.gap) days"),
+                    (onHold, "on hold"),
+                    (tooLong, "not seen in over a year"),
+                    (noDate, "no last visit in the file"),
+                    (noContact, "no email or phone")].filter { $0.0 > 0 }
+        }
     }
 }
 
@@ -431,15 +456,16 @@ public enum Winback {
         return pool
     }
 
-    private static func facts(left: String, joined: String?, lastVisit: String?) -> (tenure: Int?, idle: Int?) {
+    static func facts(left: String, joined: String?, lastVisit: String?) -> (tenure: Int?, idle: Int?) {
         (joined.flatMap { DayNumber.between($0, left) }.flatMap { $0 >= 0 ? $0 : nil },
          lastVisit.flatMap { DayNumber.between($0, left) }.map { max(0, $0) })
     }
 
     /// How each offer has done at this gym against the starting point, from settled lists, and how many settled
     /// results each offer has. Both groups count: the comparison group teaches about today's offer.
-    public static func learning(_ book: WinbackBook, costs: [Double], dues: Double) -> (learned: [Double], tries: [Int]) {
-        let model = WinbackModel(costs: costs, dues: dues)
+    ///
+    /// On a drifting list it is leaving that is learned: how many left on each offer against how many were expected to.
+    public static func learning(_ book: WinbackBook, costs: [Double], dues: Double, job: ListJob = .winback) -> (learned: [Double], tries: [Int]) {
         var expected = Array(repeating: 0.0, count: costs.count), came = expected
         var tries = Array(repeating: 0, count: costs.count)
         for r in book.rounds where book.stage(r) == .settled && r.offers.map(\.cost) == costs {
@@ -448,13 +474,20 @@ public enum Winback {
             for e in r.entries {
                 let k = book.given(e, in: r)
                 guard costs.indices.contains(k), let left = DayNumber.of(e.left) else { continue }
-                let f = facts(left: e.left, joined: e.joined, lastVisit: e.lastVisit)
-                expected[k] += model.read(daysGone: made - left, tenure: f.tenure, idle: f.idle, learning: false).chances[k]
+                let chance = reading(job, costs: costs, dues: dues, learned: nil, since: e.left, daysSince: made - left,
+                                     joined: e.joined, lastVisit: e.lastVisit, learning: false).chances[k]
                 tries[k] += 1
-                if back.contains(e.id) { came[k] += 1 }
+                switch job {
+                case .winback:
+                    expected[k] += chance
+                    if back.contains(e.id) { came[k] += 1 }
+                case .drifting:
+                    expected[k] += 1 - chance
+                    if !back.contains(e.id) { came[k] += 1 }
+                }
             }
         }
-        let w = WinbackModel.trust
+        let w = job == .winback ? WinbackModel.trust : DriftModel.trust
         return (costs.indices.map { min(4, max(0.25, (w + came[$0]) / (w + expected[$0]))) }, tries)
     }
 
@@ -463,10 +496,13 @@ public enum Winback {
     /// - Parameters:
     ///   - seed: fixed for the gym (its workspace's id), so the shuffle is the gym's own and can be redone by anyone.
     ///   - budgetLeft: what is left of the month's offer limit; nil for no limit.
+    ///   - job: what the list is for. A drifting list is made from the members still on the list, and nobody on it is
+    ///     left off for the state rules on discounts, which cover people who might join.
     public static func make(from read: MemberRead, sha256: String, program: Program, approvalOver: Double, dues: Double,
                             budgetLeft: Double? = nil, seed: String, now: Date, book: WinbackBook = WinbackBook(),
-                            rules: WinbackRules = .standard, offLimits: [String: String] = [:],
+                            rules: WinbackRules? = nil, offLimits: [String: String] = [:], job: ListJob = .winback,
                             calendar: Calendar = WallClock.localCalendar) -> WinbackRound {
+        let rules = rules ?? job.rules
         let today = DateText.iso(now, calendar: calendar)
         let number = max(book.rounds.map(\.round).max() ?? 0, book.numbered) + 1
         // A program always has the offer of nothing; one with no offers at all is read as that alone.
@@ -474,9 +510,9 @@ public enum Winback {
         if program.rungs.isEmpty { program.rungs = [Rung(label: "No offer", cost: 0, note: "")] }
         program.current = min(max(program.current, 0), program.rungs.count - 1)
         let costs = program.rungs.map(\.cost)
-        let learnt = learning(book, costs: costs, dues: dues)
-        let model = WinbackModel(costs: costs, dues: dues, learned: learnt.learned)
-        let pool = Self.pool(read, today: today, book: book, rules: rules, offLimits: offLimits)
+        let learnt = learning(book, costs: costs, dues: dues, job: job)
+        let pool = job == .winback ? Self.pool(read, today: today, book: book, rules: rules, offLimits: offLimits)
+                                   : Drifting.pool(read, today: today, book: book, rules: rules)
 
         // The comparison group: the list in the shuffle's order, and its first share.
         func mark(_ c: WinbackPool.Candidate, _ what: String) -> String { "\(seed)|\(what)|\(c.keys.first ?? c.member.name)|\(c.left)" }
@@ -490,8 +526,8 @@ public enum Winback {
 
         struct Draft { let c: WinbackPool.Candidate; let control: Bool; let reading: WinbackModel.Reading; var trying = false; var given = 0 }
         var drafts: [Draft] = order.enumerated().map { i, c in
-            let f = facts(left: c.left, joined: c.member.joined, lastVisit: c.member.lastVisit)
-            return Draft(c: c, control: i < controls, reading: model.read(daysGone: c.daysGone, tenure: f.tenure, idle: f.idle))
+            Draft(c: c, control: i < controls, reading: reading(job, costs: costs, dues: dues, learned: learnt.learned, since: c.left,
+                                                                daysSince: c.daysGone, joined: c.member.joined, lastVisit: c.member.lastVisit))
         }
         func choose(_ lambda: Double, tryOffers: Bool) -> Double {
             var spend = 0.0
@@ -533,7 +569,7 @@ public enum Winback {
         }
         let entries = sorted.enumerated().map { i, d -> WinbackEntry in
             let m = d.c.member
-            return WinbackEntry(id: "w\(number)-\(i + 1)", keys: d.c.keys, name: m.name, email: m.email.trimmed, phone: m.phone.trimmed,
+            return WinbackEntry(id: "\(job.idPrefix)\(number)-\(i + 1)", keys: d.c.keys, name: m.name, email: m.email.trimmed, phone: m.phone.trimmed,
                                 club: m.club, plan: m.plan, left: d.c.left, joined: m.joined, lastVisit: m.lastVisit, control: d.control,
                                 chances: d.reading.chances.map { ($0 * 1000).rounded() / 10 },
                                 best: WinbackModel.best(d.reading.chances, costs: costs, value: program.value),
@@ -542,7 +578,7 @@ public enum Winback {
         return WinbackRound(round: number, madeAt: DateText.isoTime(now, calendar: calendar), membersFile: read.file, membersSHA256: sha256,
                             offers: program.rungs, today: min(program.current, costs.count - 1), value: program.value,
                             approvalOver: approvalOver, controlShare: program.controlShare, rules: rules, learned: learnt.learned,
-                            lambda: lambda, entries: entries)
+                            lambda: lambda, entries: entries, job: job == .winback ? nil : job)
     }
 
     /// Looks a handed-over list up in a newer member list. Nil when the member list says nothing new about it: it
@@ -553,7 +589,13 @@ public enum Winback {
         // Every way a current member of the new list can be recognised.
         var members = Set<String>()
         for m in read.members where isMember(m.status) { members.formUnion(Identity.keys(m)) }
-        var back = book.back(r)
+        // Someone who came back counts as back from then on. A drifting member stayed only if they are a member
+        // still: each newer list says afresh who is (anyone it shows, unless it shows them as having left).
+        var back = r.kind == .winback ? book.back(r) : []
+        if r.kind == .drifting {
+            members = []
+            for m in read.members where m.status != .ended { members.formUnion(Identity.keys(m)) }
+        }
         for e in r.entries where e.keys.contains(where: members.contains) { back.insert(e.id) }
         // In list order, so the stored copy is the same however the set happened to be walked.
         let ordered = r.entries.map(\.id).filter(back.contains)
@@ -595,13 +637,17 @@ public enum Winback {
     public static func enough(n: [Double], s: [Double]) -> Bool {
         let all = n[0] + n[1]
         guard all > 0 else { return false }
-        return min(n[0], n[1]) * (s[0] + s[1]) / all >= WinbackProof.fewest
+        // Whichever outcome is rarer: coming back on a come-back list, leaving on a drifting one.
+        let S = s[0] + s[1]
+        return min(n[0], n[1]) * min(S, all - S) / all >= WinbackProof.fewest
     }
 
     /// About how many people have to be on the lists, split as they are now, before each group would have seen a
     /// handful come back at the rate both groups share. Rounded up to a round number, since it is only a guide.
     public static func peopleNeeded(_ e: Estimate) -> Int? {
-        let all = e.nt + e.nc, back = e.ignitris.successes + e.control.successes
+        let all = e.nt + e.nc, successes = e.ignitris.successes + e.control.successes
+        // The rarer outcome: coming back, or (on a drifting list) leaving.
+        let back = min(successes, all - successes)
         guard all > 0, back > 0 else { return nil }
         let likely = min(e.nt, e.nc) * back / all
         guard likely > 0 else { return nil }
@@ -707,11 +753,11 @@ public enum Winback {
             return (offer.cost, e.name, cells.map(cell).joined(separator: ","))
         }
         .sorted { $0.cost != $1.cost ? $0.cost > $1.cost : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        let head = "Name,Email,Phone,Location,Left on,Offer,Offer worth" + (noticed ? ",Show with the offer" : "")
+        let head = "Name,Email,Phone,Location,\(r.kind == .winback ? "Left on" : "Last came in"),Offer,Offer worth" + (noticed ? ",Show with the offer" : "")
         return ([head] + rows.map(\.line)).joined(separator: "\r\n") + "\r\n"
     }
 
-    public static func fileName(_ r: WinbackRound, day: String) -> String { "Come-back list \(r.round) (\(day)).csv" }
+    public static func fileName(_ r: WinbackRound, day: String) -> String { "\(r.kind == .winback ? "Come-back" : "Drifting members") list \(r.round) (\(day)).csv" }
 }
 
 // MARK: The proof, for small groups
@@ -751,7 +797,8 @@ public extension Estimate {
         let N = n[0] + n[1], S = s[0] + s[1], C = c[0] + c[1], C2 = c2[0] + c2[1]
         let mean = (S * V - C) / N
         let shared = max(0, (V * V * S - 2 * V * C + C2) / N - mean * mean)
-        let rate = S / N
+        // The rarer outcome sets how far a group's own spread can be trusted: coming back, or (on a drifting list) leaving.
+        let rate = min(S, N - S) / N
         func spread(_ g: GroupStats) -> Double {
             let likely = g.n * rate
             return max(g.variance, shared * (likely > 0 ? min(1, WinbackProof.fewest / likely) : 1))
@@ -769,9 +816,10 @@ public extension Estimate {
 // MARK: A gym's own data, as the screens read it
 
 public extension GymSetup {
-    /// The program a gym's answers describe, whether or not it was switched on at setup.
+    /// The program a gym's answers describe, whether or not it was switched on at setup. A program added to the app
+    /// after the gym's setup is described from its usual answers.
     func program(_ id: String) -> Program? {
-        guard let p = programs.first(where: { $0.id == id }) else { return nil }
+        guard let p = programs.first(where: { $0.id == id }) ?? GymSetup.defaultPrograms.first(where: { $0.id == id }) else { return nil }
         return program(p)
     }
 }
@@ -784,25 +832,24 @@ public extension Snapshot {
     /// - Parameters:
     ///   - turnedOn: programs switched on after setup.
     ///   - pool: who can go on the next list, for the program's size and its starting chances.
-    func withWinbacks(_ book: WinbackBook, pool: WinbackPool?, turnedOn: Set<String> = [], now: Date,
+    ///   - job: which job's lists these are. Call once for each job the gym runs.
+    func withWinbacks(_ book: WinbackBook, pool: WinbackPool?, turnedOn: Set<String> = [], now: Date, job: ListJob = .winback,
                       calendar: Calendar = WallClock.localCalendar) -> Snapshot {
         var out = self
         out.meta.asOf = DateText.isoTime(now, calendar: calendar)
         for id in GymSetup.programIDs where turnedOn.contains(id) && !out.programs.contains(where: { $0.id == id }) {
             if let p = setup?.program(id) { out.programs.append(p) }
         }
-        guard let i = out.programs.firstIndex(where: { $0.id == Winback.programID }) else { return out }
+        guard let i = out.programs.firstIndex(where: { $0.id == job.programID }) else { return out }
         var prog = out.programs[i]
         let costs = prog.rungs.map(\.cost)
 
         if let pool {
-            let learnt = Winback.learning(book, costs: costs, dues: meta.dues)
-            let model = WinbackModel(costs: costs, dues: meta.dues, learned: learnt.learned)
+            let learnt = Winback.learning(book, costs: costs, dues: meta.dues, job: job)
             prog.volume = Double(pool.candidates.count)
             prog.population = pool.candidates.map { c in
-                let tenure = c.member.joined.flatMap { DayNumber.between($0, c.left) }.flatMap { $0 >= 0 ? $0 : nil }
-                let idle = c.member.lastVisit.flatMap { DayNumber.between($0, c.left) }.map { max(0, $0) }
-                return model.read(daysGone: c.daysGone, tenure: tenure, idle: idle).chances.map { ($0 * 1000).rounded() }
+                Winback.reading(job, costs: costs, dues: meta.dues, learned: learnt.learned, since: c.left, daysSince: c.daysGone,
+                                joined: c.member.joined, lastVisit: c.member.lastVisit).chances.map { ($0 * 1000).rounded() }
             }
         }
 
@@ -865,34 +912,38 @@ public extension Snapshot {
                     if let s = sent { approval = Approval(status: s.decided[e.id] == true ? "approved" : "declined", by: nil, t: s.sentAt) }
                     else { approval = Approval(status: "pending", by: nil, t: nil) }
                 }
-                var timeline = [TimelineEntry(t: e.left, source: "Member list", text: "Left" + (e.club.isEmpty ? "." : " \(e.club)."))]
+                let drifting = r.kind == .drifting
+                let list = drifting ? "drifting list \(r.round)" : "come-back list \(r.round)"
+                var timeline = [TimelineEntry(t: e.left, source: "Member list", text: (drifting ? "Last came in" : "Left") + (e.club.isEmpty ? "." : " \(e.club)."))]
                 timeline.append(TimelineEntry(t: r.madeAt, source: "Ignitris", text: e.control
-                    ? "Put on come-back list \(r.round), in the group kept on your usual offer so the gain can be measured."
-                    : e.trying ? "Put on come-back list \(r.round). Trying \(r.offers[safe: e.given]?.label.lowerFirst ?? "an offer") to learn how well it works here."
-                               : "Put on come-back list \(r.round). Chose \(r.offers[safe: e.given]?.label.lowerFirst ?? "no offer")."))
+                    ? "Put on \(list), in the group kept on your usual offer so the gain can be measured."
+                    : e.trying ? "Put on \(list). Trying \(r.offers[safe: e.given]?.label.lowerFirst ?? "an offer") to learn how well it works here."
+                               : "Put on \(list). Chose \(r.offers[safe: e.given]?.label.lowerFirst ?? "no offer")."))
                 if let s = sent {
                     let late = needsYes && s.decided[e.id] == nil
                     timeline.append(TimelineEntry(t: s.sentAt, source: "Front desk", text: "List handed over with \(offer.lowerFirst)."
                         + (late ? " Nobody had said yes to the bigger offer, so the best one under the limit went out." : "")))
                 }
                 var outcome = "open", outcomeT: String?
-                if back.contains(e.id) {
+                if back.contains(e.id), !drifting || settled {
                     outcome = "joined"; outcomeT = count?.countedAt
-                    timeline.append(TimelineEntry(t: count?.countedAt ?? r.madeAt, source: "Member list", text: "A member again."))
+                    timeline.append(TimelineEntry(t: count?.countedAt ?? r.madeAt, source: "Member list",
+                                                  text: drifting ? "Still a member when the list’s result was counted." : "A member again."))
                 } else if settled {
                     outcome = "lost"; outcomeT = count?.countedAt
-                    timeline.append(TimelineEntry(t: count?.countedAt ?? r.madeAt, source: "Member list", text: "Not back when the list’s result was counted."))
+                    timeline.append(TimelineEntry(t: count?.countedAt ?? r.madeAt, source: "Member list",
+                                                  text: drifting ? "Had left when the list’s result was counted." : "Not back when the list’s result was counted."))
                 }
                 let lift = (e.chances.max() ?? 0) - (e.chances.first ?? 0)
                 out.people.append(Person(id: e.id, name: e.name, contact: [e.email, e.phone].filter { !$0.isEmpty }.joined(separator: " · "),
-                                         club: e.club.isEmpty ? "No location" : e.club, program: Winback.programID,
+                                         club: e.club.isEmpty ? "No location" : e.club, program: job.programID,
                                          group: e.control ? "control" : "ignitris", entered: r.madeAt, decided: r.madeAt,
                                          channel: e.email.isEmpty ? "call" : "email", p0: e.chances.first ?? 0, chances: e.chances,
                                          best: e.best, given: given, approval: approval, outcome: outcome, deadline: deadline,
                                          source: "Member list", signals: e.signals,
                                          sens: Sensitivity(level: lift >= 6 ? "high" : lift >= 3 ? "medium" : "low", why: []),
                                          outcomeT: outcomeT, timeline: timeline, last: outcomeT ?? sent?.sentAt ?? r.madeAt))
-                out.actions.append(Action(id: "a-\(e.id)", t: sent?.sentAt ?? r.madeAt, person: e.id, program: Winback.programID, given: given,
+                out.actions.append(Action(id: "a-\(e.id)", t: sent?.sentAt ?? r.madeAt, person: e.id, program: job.programID, given: given,
                                           dest: e.email.isEmpty ? "call" : "email",
                                           status: sent != nil ? "delivered" : needsYes ? "approval" : "scheduled"))
             }

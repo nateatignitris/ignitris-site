@@ -797,6 +797,122 @@ winbacks: do {
     let r2 = Winback.make(from: again2, sha256: "e", program: prog, approvalOver: 60, dues: 40, seed: "gym-1", now: local("2027-03-01T08:00:00"), book: book, calendar: cal)
     check(r2.round == 2 && r2.entries.first?.id == "w2-1" && r2.learned == learnt.learned, "the second list is numbered on, and uses what the first taught")
 
+    // Drifting members: the same lists, for members who have stopped coming in. Success is still being a member
+    // when a member list 60 days or more after the hand-over is read.
+    drifting: do {
+        guard let dprog = g.program("drifting") else { check(false, "the answers describe a drifting program"); break drifting }
+        var older = g
+        older.programs.removeAll { $0.id == "drifting" }
+        check(older.program("drifting")?.rungs.map(\.cost) == dprog.rungs.map(\.cost) && !older.snapshot(now: now, calendar: cal).programs.contains { $0.id == "drifting" },
+              "a gym set up before drifting lists existed can still switch them on, and they start off")
+        check(dprog.rungs.map(\.cost) == [0, 20, 40] && dprog.value == 240 && dprog.current == 0 && dprog.name == "Drifting members",
+              "drifting offers from the answers: \(dprog.rungs.map(\.label)), a kept member worth \(dprog.value)")
+        var members: [ImportedMember] = []
+        for i in 0..<400 {
+            let tenure = 20 + (i * 7) % 900, idle = (i * 3) % 400
+            members.append(ImportedMember(id: 1000 + i, name: "Member \(i)", email: "member\(i)@example.com", club: i % 4 == 0 ? "Eastgate" : "Riverside",
+                                          status: .active, plan: "Monthly", joined: day(tenure), lastVisit: day(min(idle, tenure)), number: "D\(i)"))
+        }
+        members.append(ImportedMember(id: 2000, name: "On Hold", email: "hold2@example.com", status: .frozen, joined: day(400), lastVisit: day(100)))
+        members.append(ImportedMember(id: 2001, name: "Never Seen", email: "never@example.com", status: .active, joined: day(400)))
+        members.append(ImportedMember(id: 2002, name: "Quiet No Contact", status: .active, joined: day(400), lastVisit: day(100)))
+        members.append(ImportedMember(id: 2003, name: "Gone Already", email: "gone@example.com", status: .ended, joined: day(400), lastVisit: day(100), ended: day(40)))
+        let dlist = MemberRead(file: "members-dec.csv", readAt: "2026-12-09T07:55:00", system: "Mindbody", columns: [:], rows: members.count,
+                               skippedNoName: 0, unreadableDates: 0, members: members)
+        let dpool = Drifting.pool(dlist, today: today)
+        func drifting(_ i: Int) -> Bool {
+            let tenure = 20 + (i * 7) % 900, idle = min((i * 3) % 400, tenure)
+            return idle >= (tenure < 90 ? 14 : 30) && idle <= 365
+        }
+        let expected = (0..<400).filter(drifting).count
+        let farGone = (0..<400).filter { min(($0 * 3) % 400, 20 + ($0 * 7) % 900) > 365 }.count
+        check(dpool.job == .drifting && dpool.former == 403 && dpool.onHold == 1 && dpool.noDate == 1 && dpool.noContact == 1
+              && dpool.candidates.count == expected && dpool.tooLong == farGone,
+              "who is drifting: \(dpool.candidates.count) of \(dpool.former) members, \(dpool.tooLong) not seen in over a year")
+        check(dpool.candidates.allSatisfy { c in
+                  let t = c.member.joined.flatMap { DayNumber.between($0, today) } ?? 999
+                  return c.daysGone >= (t < 90 ? 14 : 30) && c.left == c.member.lastVisit }
+              && dpool.candidates.contains { ($0.member.joined.flatMap { DayNumber.between($0, today) } ?? 999) < 90 && $0.daysGone < 30 },
+              "a new member is listed after two weeks without a visit, everyone else after a month")
+        check(dpool.leftOut().map(\.why) == ["on hold", "not seen in over a year", "no last visit in the file", "no email or phone"],
+              "the reasons, in plain words, without those still coming in: \(dpool.leftOut().map(\.why))")
+        // The starting chances: about three in four stay; new members and the longest gone less often.
+        let dm = DriftModel(costs: [0, 20, 40], dues: 40)
+        let fresh = dm.read(idle: 20, tenure: 40), settled = dm.read(idle: 35, tenure: 1_000), long = dm.read(idle: 150, tenure: 300)
+        check(fresh.chances[0] < 0.75 && settled.chances[0] > 0.8 && long.chances[0] < 0.65 && fresh.chances[0] < fresh.chances[1] && fresh.chances[1] < fresh.chances[2],
+              "who is likelier to stay: \(fresh.chances[0]), \(settled.chances[0]), \(long.chances[0])")
+        check(fresh.signals.map(\.text) == ["Joined only 5 weeks ago", "Last came in 2 weeks ago"] && long.signals.map(\.text) == ["Hasn’t come in for 5 months"],
+              "the reasons, in plain words: \(fresh.signals.map(\.text)) \(long.signals.map(\.text))")
+        // An offer costs the gym for everyone who stays, so it is chosen only where it changes enough.
+        check(WinbackModel.best(settled.chances, costs: [0, 20, 40], value: 240) == 0, "a member likely to stay anyway gets no offer")
+
+        let d1 = Winback.make(from: dlist, sha256: sha1, program: dprog, approvalOver: 60, dues: 40, seed: "gym-1", now: now, job: .drifting, calendar: cal)
+        let dn = d1.entries.count
+        check(d1.kind == .drifting && d1.job == .drifting && d1.rules == .drifting && dn == expected && d1.entries.first?.id == "d1-1"
+              && d1.controls == Int((0.2 * Double(dn)).rounded()) && r1.job == nil && r1.kind == .winback,
+              "a drifting list: \(dn) members, \(d1.controls) kept on the usual way")
+        check(d1.entries.allSatisfy { e in e.chances.allSatisfy { $0 >= 5 && $0 <= 99 } } && Set(d1.entries.filter { !$0.control }.map(\.given)).count > 1,
+              "chances stay sensible, and more than one offer goes out")
+        let dfile = Winback.handover(d1, given: [:])
+        check(dfile.hasPrefix("Name,Email,Phone,Location,Last came in,Offer,Offer worth\r\n") && Winback.fileName(d1, day: today) == "Drifting members list 1 (2026-12-09).csv",
+              "the front-desk file says when each last came in")
+        // Encoded, a come-back list is as it always was.
+        let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
+        let wjson = String(data: try enc.encode(r1), encoding: .utf8) ?? "", djson = String(data: try enc.encode(d1), encoding: .utf8) ?? ""
+        check(!wjson.contains("\"job\"") && !wjson.contains("newMinDays") && djson.contains("\"job\":\"drifting\"")
+              && (try? JSONDecoder().decode(WinbackRound.self, from: Data(wjson.utf8)))?.kind == .winback,
+              "a come-back list stores no job, and reads back as one")
+
+        // Handed over, then counted. Someone a member at the first look who has left by the second did not stay.
+        var dbook = WinbackBook().with(d1)
+        dbook.sent[1] = WinbackSent(round: 1, sentAt: "2026-12-09T09:00:00", file: "d.csv", given: [:], decided: [:])
+        check(dbook.settlesOn(d1) == "2027-02-07", "a drifting list settles 60 days on")
+        let leaverNames = Set(d1.entries.enumerated().filter { $0.offset % 5 == 0 }.map(\.element.name))
+        let lateLeaver = d1.entries[1].name
+        func membersOn(_ readAt: String, leavers: Set<String>) -> MemberRead {
+            var m = members
+            for i in m.indices where leavers.contains(m[i].name) { m[i].status = .ended; m[i].ended = "2027-01-01" }
+            return MemberRead(file: "later.csv", readAt: readAt, system: "Mindbody", columns: [:], rows: m.count, skippedNoName: 0, unreadableDates: 0, members: m)
+        }
+        guard let c1 = Winback.count(d1, book: dbook, in: membersOn("2027-01-08T08:00:00", leavers: leaverNames), sha256: "b") else {
+            check(false, "a drifting list can be looked up"); break drifting
+        }
+        check(!c1.final && c1.back.count == dn - leaverNames.count && c1.back.contains(d1.entries[1].id), "30 days on, not settled: \(c1.back.count) still members")
+        dbook.counts[1] = c1
+        guard let c2 = Winback.count(d1, book: dbook, in: membersOn("2027-02-08T08:00:00", leavers: leaverNames.union([lateLeaver])), sha256: "c") else {
+            check(false, "and looked up again"); break drifting
+        }
+        check(c2.final && c2.back.count == dn - leaverNames.count - 1 && !c2.back.contains(d1.entries[1].id), "60 days on, settled: someone who left since did not stay")
+        dbook.counts[1] = c2
+        let dt = Winback.totals(d1, book: dbook)
+        check(dt.n[0] + dt.n[1] == Double(dn) && dt.s[0] + dt.s[1] == Double(c2.back.count) && dt.mature, "the totals count who stayed")
+        if let dp = Winback.proof(dbook, value: 240) {
+            let leftN = Double(dn - c2.back.count)
+            check(dp.enough == (min(dt.n[0], dt.n[1]) * leftN / Double(dn) >= 5), "enough is judged on the rarer outcome, leaving: \(leftN) left")
+        } else { check(false, "a settled drifting list gives a proof") }
+        let dl = Winback.learning(dbook, costs: [0, 20, 40], dues: 40, job: .drifting)
+        check(dl.tries.reduce(0, +) == dn && dl.learned.allSatisfy { $0 >= 0.25 && $0 <= 4 }, "leaving is learned on each offer: \(dl.learned)")
+        let dpool2 = Drifting.pool(dlist, today: "2027-01-20", book: dbook)
+        check(dpool2.listed > 0 && !dpool2.candidates.contains { c in d1.entries.contains { $0.name == c.member.name } }, "nobody is listed twice within 90 days")
+        let dpool3 = Drifting.pool(dlist, today: "2027-03-20", book: dbook)
+        check(dpool3.listed == 0, "and can be listed again after")
+
+        // As the screens read it.
+        var dg = g
+        if let k = dg.programs.firstIndex(where: { $0.id == "drifting" }) { dg.programs[k].on = true }
+        let dsnap = dg.snapshot(now: local("2026-12-03T09:30:00"), calendar: cal)
+            .withWinbacks(dbook, pool: dpool2, now: local("2027-02-08T09:00:00"), job: .drifting, calendar: cal)
+        check(dsnap.programs.contains { $0.id == "drifting" && $0.status == "running" } && dsnap.people.count == dn
+              && dsnap.people.allSatisfy { $0.program == "drifting" && $0.id.hasPrefix("d1-") }
+              && dsnap.people.filter { $0.outcome == "joined" }.count == c2.back.count
+              && dsnap.people.first { $0.id == d1.entries[1].id }?.timeline.last?.text == "Had left when the list’s result was counted.",
+              "the drifting program's people and results")
+        var dw = Workspace(snapshot: dsnap, clock: WallClock(dayShift: 0, calendar: cal))
+        dw.apply(Recorded(seq: 1, at: now, actor: "Jordan Pike", event: .listMade(program: "drifting", round: 1, people: dn, control: d1.controls, sha256: "x")))
+        check(dw.state.log.last?.what == "Made drifting list 1: \(dn) members. \(d1.controls) stay on your usual offer so the gain can be measured.",
+              "the log names a drifting list: \(dw.state.log.last?.what ?? "")")
+    }
+
     // As the screens read it: people, actions and the program's totals, built afresh on the stored snapshot.
     let base = g.snapshot(now: local("2026-12-03T09:30:00"), calendar: cal)
     let waitingBook = free

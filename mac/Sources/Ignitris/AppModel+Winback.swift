@@ -13,70 +13,92 @@ extension AppModel {
     var today: String { DateText.iso(now, calendar: WallClock.localCalendar) }
 
     /// The gym's win-back program, once it is on.
-    var winbackProgram: Program? { isSample ? nil : workspace?.programs[Winback.programID] }
+    var winbackProgram: Program? { program(.winback) }
     /// The program the gym's answers describe, to show before it is switched on.
-    var winbackPlan: Program? { winbackProgram ?? workspace?.snapshot.setup?.program(Winback.programID) }
+    var winbackPlan: Program? { plan(.winback) }
+    /// The list the Win-backs page shows.
+    var shownRound: WinbackRound? { shownRound(.winback) }
+    /// What is left of this month's limit on come-back offers. Nil: the gym set none.
+    var winbackBudgetLeft: Double? { budgetLeft(.winback) }
+    func turnOnWinbacks() { turnOn(.winback) }
+    func makeWinbackList() { makeList(.winback) }
+    func dropWinbackList() { dropList(.winback) }
+    func handOverWinbacks() { handOver(.winback) }
 
-    /// The list the Win-backs page shows: the one picked, else the one not yet handed over, else the newest.
-    var shownRound: WinbackRound? {
-        if let n = winbackRound, let r = book.rounds.first(where: { $0.round == n }) { return r }
+    /// A job's program, once it is on.
+    func program(_ job: ListJob) -> Program? { isSample ? nil : workspace?.programs[job.programID] }
+    /// The program the gym's answers describe, to show before it is switched on.
+    func plan(_ job: ListJob) -> Program? { program(job) ?? workspace?.snapshot.setup?.program(job.programID) }
+    func pool(_ job: ListJob) -> WinbackPool? { pools[job] }
+
+    /// The list a job's page shows: the one picked, else the one not yet handed over, else the newest.
+    func shownRound(_ job: ListJob) -> WinbackRound? {
+        let book = book(job)
+        if let n = shownLists[job], let r = book.rounds.first(where: { $0.round == n }) { return r }
         return book.waiting ?? book.rounds.last
     }
 
     /// The sentence each location's state requires beside an offer chosen for one person (see StateRules).
     var offerNotices: [String: String] { workspace?.snapshot.setup?.offerNotices ?? [:] }
 
-    /// What is left of this month's limit on come-back offers. Nil: the gym set none.
-    var winbackBudgetLeft: Double? {
-        guard let limit = workspace?.meta.budgets?[Winback.programID], limit > 0 else { return nil }
-        return max(0, limit - Winback.spentThisMonth(book, today: today))
+    /// The sentences a list's file carries. New York's rule spares a price below a member's own, so a drifting
+    /// list, which goes to members, carries none.
+    func notices(for r: WinbackRound) -> [String: String] { r.kind == .drifting ? [:] : offerNotices }
+
+    /// What is left of this month's limit on a job's offers. Nil: the gym set none.
+    func budgetLeft(_ job: ListJob) -> Double? {
+        guard let limit = workspace?.meta.budgets?[job.programID], limit > 0 else { return nil }
+        return max(0, limit - Winback.spentThisMonth(book(job), today: today))
     }
 
-    func turnOnWinbacks() {
-        guard let store, let rec = record, !isSample, winbackProgram == nil, winbackPlan != nil else { return }
+    private func jobName(_ job: ListJob) -> String { job == .winback ? "win-backs" : "drifting members" }
+
+    func turnOn(_ job: ListJob) {
+        guard let store, let rec = record, !isSample, program(job) == nil, plan(job) != nil else { return }
         do {
-            let recs = try store.append([.programTurnedOn(program: Winback.programID)], actor: actor, at: now, workspace: rec)
+            let recs = try store.append([.programTurnedOn(program: job.programID)], actor: actor, at: now, workspace: rec)
             try adopt(records: recs)
             orb(.gotIt, at: .topBar)
-            say("Win-backs are on.")
+            say("\(jobName(job).upperFirst) \(job == .winback ? "are" : "is") on.")
         } catch {
-            problem = Problem(title: "Couldn’t switch on win-backs", message: "Nothing was changed. \(error)")
+            problem = Problem(title: "Couldn’t switch on \(jobName(job))", message: "Nothing was changed. \(error)")
         }
     }
 
-    /// Makes the next list from the newest member list and stores it. From here on who is on it, who stays on
-    /// today's offer and each person's offer are fixed.
-    func makeWinbackList() {
-        guard let store, let rec = record, let ws = workspace, let prog = winbackProgram, let read = members, let sha = membersSHA,
+    /// Makes a job's next list from the newest member list and stores it. From here on who is on it, who stays
+    /// on today's offer and each person's offer are fixed.
+    func makeList(_ job: ListJob) {
+        let book = book(job)
+        guard let store, let rec = record, let ws = workspace, let prog = program(job), let read = members, let sha = membersSHA,
               book.waiting == nil else { return }
         let list = Winback.make(from: read, sha256: sha, program: prog, approvalOver: ws.meta.approvalOver, dues: ws.meta.dues,
-                                budgetLeft: winbackBudgetLeft, seed: rec.id, now: now, book: book,
-                                offLimits: ws.snapshot.setup?.noWinbackOffers ?? [:])
-        guard !list.entries.isEmpty else { say("Nobody new can be asked back today."); return }
+                                budgetLeft: budgetLeft(job), seed: rec.id, now: now, book: book,
+                                offLimits: job == .winback ? ws.snapshot.setup?.noWinbackOffers ?? [:] : [:], job: job)
+        guard !list.entries.isEmpty else { say(job == .winback ? "Nobody new can be asked back today." : "Nobody new has stopped coming in."); return }
         do {
             let enc = JSONEncoder()
             enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let data = try enc.encode(list)
-            let (_, recs) = try store.addRead(data, source: Winback.listSource,
-                                              events: [.listMade(program: Winback.programID, round: list.round, people: list.entries.count,
+            let (_, recs) = try store.addRead(data, source: job.listSource,
+                                              events: [.listMade(program: job.programID, round: list.round, people: list.entries.count,
                                                                  control: list.controls, sha256: Store.sha256(data))],
                                               actor: actor, at: now, workspace: rec)
             try adopt(records: recs, made: list)
-            winbackRound = nil
+            shownLists[job] = nil
             orb(.gotIt, at: .topBar)
-            say("Made list \(list.round): \(Format.plural(list.entries.count, "former member", "former members")).")
+            say("Made list \(list.round): \(job == .winback ? Format.plural(list.entries.count, "former member", "former members") : Format.plural(list.entries.count, "member", "members")).")
         } catch {
             problem = Problem(title: "Couldn’t make the list", message: "Nothing was changed. \(error)")
         }
     }
 
-    /// Sets the list aside before it is handed over. Nobody on it was written to, so they can go on the next one.
-    func dropWinbackList() {
-        guard let store, let rec = record, let r = book.waiting else { return }
+    /// Sets a job's list aside before it is handed over. Nobody on it was written to, so they can go on the next one.
+    func dropList(_ job: ListJob) {
+        guard let store, let rec = record, let r = book(job).waiting else { return }
         do {
-            let recs = try store.append([.listDropped(program: Winback.programID, round: r.round)], actor: actor, at: now, workspace: rec)
-            try adopt(records: recs, dropped: r.round)
-            winbackRound = nil
+            let recs = try store.append([.listDropped(program: job.programID, round: r.round)], actor: actor, at: now, workspace: rec)
+            try adopt(records: recs, dropped: (job, r.round))
+            shownLists[job] = nil
             say("List \(r.round) is set aside. Nobody on it was written to.")
         } catch {
             problem = Problem(title: "Couldn’t set the list aside", message: "Nothing was changed. \(error)")
@@ -97,12 +119,12 @@ extension AppModel {
     }
 
     /// Asks where to save the list's file, saves it, and records the hand-over.
-    func handOverWinbacks() {
-        guard let r = book.waiting else { return }
+    func handOver(_ job: ListJob) {
+        guard let r = book(job).waiting else { return }
         let offers = finalOffers(r)
         guard let url = Self.askWhereToSave(Winback.fileName(r, day: today)) else { return }
         do {
-            try Data(Winback.handover(r, given: offers.given, notices: offerNotices).utf8).write(to: url, options: .atomic)
+            try Data(Winback.handover(r, given: offers.given, notices: notices(for: r)).utf8).write(to: url, options: .atomic)
         } catch {
             problem = Problem(title: "Couldn’t save the file", message: "The list was not handed over. \(error.localizedDescription)")
             return
@@ -115,7 +137,7 @@ extension AppModel {
     /// Records that a list went to the front desk, with what each person was given. Results are counted from here.
     @discardableResult
     func recordHandOver(_ r: WinbackRound, file: String) -> Bool {
-        guard let store, let rec = record, book.sent[r.round] == nil else { return false }
+        guard let store, let rec = record, book(r.kind).sent[r.round] == nil else { return false }
         let offers = finalOffers(r)
         let sent = WinbackSent(round: r.round, sentAt: DateText.isoTime(now, calendar: WallClock.localCalendar), file: file,
                                given: offers.given, decided: offers.decided)
@@ -123,11 +145,11 @@ extension AppModel {
             let enc = JSONEncoder()
             enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let data = try enc.encode(sent)
-            let (_, recs) = try store.addRead(data, source: Winback.sentSource,
-                                              events: [.listHandedOver(program: Winback.programID, round: r.round, people: r.entries.count,
+            let (_, recs) = try store.addRead(data, source: r.kind.sentSource,
+                                              events: [.listHandedOver(program: r.kind.programID, round: r.round, people: r.entries.count,
                                                                        file: file, sha256: Store.sha256(data))],
                                               actor: actor, at: now, workspace: rec)
-            try adopt(records: recs, sent: sent)
+            try adopt(records: recs, sent: (r.kind, sent))
             orb(.proud, at: .topBar)
             say("Saved list \(r.round) for your front desk.")
             return true
@@ -139,9 +161,9 @@ extension AppModel {
 
     /// Saves the file of a list already handed over once more, exactly as it went out. Nothing is recorded.
     func saveWinbackFileAgain(_ r: WinbackRound) {
-        guard let sent = book.sent[r.round], let url = Self.askWhereToSave(sent.file) else { return }
+        guard let sent = book(r.kind).sent[r.round], let url = Self.askWhereToSave(sent.file) else { return }
         do {
-            try Data(Winback.handover(r, given: sent.given, notices: offerNotices).utf8).write(to: url, options: .atomic)
+            try Data(Winback.handover(r, given: sent.given, notices: notices(for: r)).utf8).write(to: url, options: .atomic)
             say("Saved \(url.lastPathComponent).")
         } catch {
             problem = Problem(title: "Couldn’t save the file", message: error.localizedDescription)

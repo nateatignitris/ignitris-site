@@ -37,7 +37,7 @@ enum WinbackWords {
 
 /// One person as the list shows them, before a list is made (someone who can be asked) or on one.
 struct WinbackRow: Identifiable, Equatable {
-    enum Mark: Int { case pending, approved, declined, undecided, trying, plain, control, back }
+    enum Mark: Int { case pending, approved, declined, undecided, trying, plain, control, back, left }
 
     let id: String
     let name: String
@@ -70,17 +70,22 @@ struct WinbackRow: Identifiable, Equatable {
         return (WinbackWords.span(d), d)
     }
 
-    /// Everyone the newest member list lets the gym ask back, before a list is made.
+    /// Everyone the newest member list lets the gym ask back, or shows drifting away, before a list is made.
     static func candidates(_ pool: WinbackPool) -> [WinbackRow] {
-        pool.candidates.map { c in
+        let drifting = pool.job == .drifting
+        return pool.candidates.map { c in
             let m = c.member
-            let stay = stay(joined: m.joined, left: c.left)
+            // A drifting member is still one: how long, up to today.
+            var stay = stay(joined: m.joined, left: c.left)
+            if drifting, stay.1 >= 0 { stay = (WinbackWords.span(stay.1 + c.daysGone), stay.1 + c.daysGone) }
             let left = WinbackWords.day(c.left, year: true)
             return WinbackRow(id: "c\(m.id)", name: m.name, email: m.email, phone: m.phone, club: m.club.isEmpty ? "No location" : m.club,
                               left: left, leftSort: c.left, stayed: stay.0, stayedSort: stay.1, chance: -1, offer: "", cost: 0, given: 0,
                               mark: .plain, markSort: 0, chances: [], signals: [],
                               search: "\(m.name)\n\(m.email)\n\(m.phone)".lowercased(),
-                              spoken: [m.name, m.club, "Left \(left)", stay.0.isEmpty ? "" : "Was a member for \(stay.0)"].filter { !$0.isEmpty }.joined(separator: ". ") + ".")
+                              spoken: [m.name, m.club, (drifting ? "Last came in " : "Left ") + left,
+                                       stay.0.isEmpty ? "" : (drifting ? "A member for " : "Was a member for ") + stay.0]
+                                .filter { !$0.isEmpty }.joined(separator: ". ") + ".")
         }
     }
 
@@ -89,6 +94,7 @@ struct WinbackRow: Identifiable, Equatable {
         let sent = book.sent[r.round]
         let count = book.counts[r.round]
         let back = book.back(r)
+        let drifting = r.kind == .drifting
         return r.entries.map { e in
             let p = ws.people[e.id]
             let approval = p.flatMap { ws.approval(of: $0) }
@@ -97,7 +103,10 @@ struct WinbackRow: Identifiable, Equatable {
             let rung = r.offers[safe: given]
             let settled = count?.final == true
             let mark: Mark
-            if back.contains(e.id) { mark = .back }
+            // On a drifting list nearly everyone is still a member at first. Who has left is the news, and who
+            // stayed only once the result is settled.
+            if drifting, count != nil, !back.contains(e.id) { mark = .left }
+            else if back.contains(e.id), !drifting || settled { mark = .back }
             else if e.control { mark = .control }
             // Once the result is in, how each offer came to go out no longer matters: only who came back does.
             else if settled { mark = .plain }
@@ -107,7 +116,7 @@ struct WinbackRow: Identifiable, Equatable {
             else if approval == "declined" { mark = sent != nil && sent?.decided[e.id] == nil ? .undecided : .declined }
             else if e.trying && given == e.given { mark = .trying }
             else { mark = .plain }
-            let stay = stay(joined: e.joined, left: e.left)
+            let stay = stay(joined: e.joined, left: drifting ? r.madeDay : e.left)
             let left = WinbackWords.day(e.left, year: true)
             let chance = e.chances[safe: given] ?? 0
             let offer = rung?.label ?? "No offer"
@@ -115,7 +124,8 @@ struct WinbackRow: Identifiable, Equatable {
                               left: left, leftSort: e.left, stayed: stay.0, stayedSort: stay.1, chance: chance, offer: offer,
                               cost: rung?.cost ?? 0, given: given, mark: mark, markSort: mark.rawValue, chances: e.chances, signals: e.signals,
                               search: "\(e.name)\n\(e.email)\n\(e.phone)".lowercased(),
-                              spoken: [e.name, "Left \(left)", "\(offer), \(Format.pct(chance / 100, 0)) chance", WinbackMark.words(mark) ?? ""]
+                              spoken: [e.name, (drifting ? "Last came in " : "Left ") + left, "\(offer), \(Format.pct(chance / 100, 0)) chance",
+                                       WinbackMark.words(mark, job: r.kind) ?? ""]
                                 .filter { !$0.isEmpty }.joined(separator: ". ") + ".")
         }
     }
@@ -123,7 +133,7 @@ struct WinbackRow: Identifiable, Equatable {
 
 /// What a row's mark says.
 enum WinbackMark {
-    static func words(_ m: WinbackRow.Mark) -> String? {
+    static func words(_ m: WinbackRow.Mark, job: ListJob = .winback) -> String? {
         switch m {
         case .pending: "Needs a yes"
         case .approved: "Approved"
@@ -132,11 +142,12 @@ enum WinbackMark {
         case .trying: "Trying this offer"
         case .plain: nil
         case .control: "Your usual offer"
-        case .back: "Came back"
+        case .back: job == .drifting ? "Stayed" : "Came back"
+        case .left: "Has left"
         }
     }
 
-    static func tip(_ m: WinbackRow.Mark) -> String {
+    static func tip(_ m: WinbackRow.Mark, job: ListJob = .winback) -> String {
         switch m {
         case .pending: "This offer costs more than your limit, so it waits for a yes."
         case .approved: "Someone said yes to this offer."
@@ -145,7 +156,8 @@ enum WinbackMark {
         case .trying: "Ignitris is trying this offer on a few people to learn how well it works at your gym."
         case .plain: ""
         case .control: "Picked at random to stay on your usual offer, so the gain from Ignitris’s offers can be measured."
-        case .back: "A member again in a newer member list."
+        case .back: job == .drifting ? "Still a member when the list’s result was counted." : "A member again in a newer member list."
+        case .left: "No longer a member in the newest member list."
         }
     }
 }
@@ -161,6 +173,8 @@ private struct WinbackFacts {
     var likelyBack = 0.0
     var likelyCost = 0.0
     var back = [0, 0]
+    /// Not in the comparison group, and given an offer that costs something.
+    var offered = 0
 
     var ignitris: Int { people - control }
 
@@ -172,6 +186,7 @@ private struct WinbackFacts {
             people += 1
             let c = controls.contains(row.id)
             if c { control += 1 }
+            if !c, row.cost > 0 { offered += 1 }
             if row.mark == .pending { pending += 1 }
             if byOffer.indices.contains(row.given) { byOffer[row.given] += 1 }
             likelyBack += row.chance / 100
@@ -189,6 +204,8 @@ struct LiveWinbacksView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
     let ws: Workspace
+    /// Win-backs, or drifting members: the same four steps for a different list.
+    var job: ListJob = .winback
     /// On the Front desk step of a list not yet handed over.
     @State private var saving = LiveWinbacksView.opensSaving
     @State private var picked: WinbackRow.ID?
@@ -200,13 +217,14 @@ struct LiveWinbacksView: View {
     nonisolated(unsafe) static var opensSaving = false
 
     var body: some View {
-        let round = model.shownRound
-        let all = round.map { WinbackRow.list($0, book: model.book, ws: ws) } ?? model.winbackPool.map(WinbackRow.candidates) ?? []
+        let round = model.shownRound(job)
+        let book = model.book(job)
+        let all = round.map { WinbackRow.list($0, book: book, ws: ws) } ?? model.pool(job).map(WinbackRow.candidates) ?? []
         let facts = WinbackFacts(all, round: round)
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let rows = all.filter { (q.isEmpty || $0.search.contains(q)) && (!waitingOnly || facts.pending == 0 || $0.mark == .pending) }.sorted(using: sort)
         let chosen = picked.flatMap { id in all.first { $0.id == id } }
-        let step = WinbackStepper(model: model, ws: ws, round: round, facts: facts, saving: saving) { saving = $0 }
+        let step = WinbackStepper(model: model, ws: ws, job: job, round: round, facts: facts, saving: saving) { saving = $0 }
         return GeometryReader { geo in
             let beside = geo.size.width >= 1000 + (scale - 1) * 640
             let panel = min(410, max(360, geo.size.width * 0.33)) * min(scale, 1.12)
@@ -214,9 +232,10 @@ struct LiveWinbacksView: View {
             // there the column scrolls as a page and the list keeps a height worth reading.
             let short = geo.size.height < 820 * scale
             let column = VStack(alignment: .leading, spacing: 14) {
-                PageHeader(title: "Win-backs", lede: lede(round), eyebrow: "Former members") { if !beside { picker(round) } }
+                PageHeader(title: job == .winback ? "Win-backs" : "Drifting members", lede: lede(round),
+                           eyebrow: job == .winback ? "Former members" : "Members") { if !beside { picker(round) } }
                 WinbackCard(step: step, tight: short)
-                if !beside { WinbackBand(numbers: WinbackNumbers.all(model: model, ws: ws, round: round, facts: facts)) }
+                if !beside { WinbackBand(numbers: WinbackNumbers.all(model: model, ws: ws, job: job, round: round, facts: facts)) }
                 if !all.isEmpty { filters(all, facts: facts, count: rows.count, round: round) }
                 list(rows, all: all, round: round)
                     .frame(height: short ? max(320, geo.size.height - 104) : nil)
@@ -232,7 +251,7 @@ struct LiveWinbacksView: View {
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                 if beside {
                     ScrollView {
-                        WinbackSide(ws: ws, round: round, facts: facts, picked: chosen)
+                        WinbackSide(ws: ws, job: job, round: round, facts: facts, picked: chosen)
                             .frame(width: panel)
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -248,20 +267,24 @@ struct LiveWinbacksView: View {
             picked = nil
             waitingOnly = false
         }
-        .onChange(of: round.map { model.book.sent[$0.round] != nil }) { saving = false }
+        .onChange(of: round.map { model.book(job).sent[$0.round] != nil }) { saving = false }
     }
 
     private func lede(_ round: WinbackRound?) -> String {
-        round == nil ? "Ask people who left to come back, with an offer chosen for each one."
-                     : "Ask people who left to come back, then see how many did."
+        if job == .drifting {
+            return round == nil ? "Reach members who have stopped coming in, with an offer chosen for each one."
+                                : "Reach members who have stopped coming in, then see how many stayed."
+        }
+        return round == nil ? "Ask people who left to come back, with an offer chosen for each one."
+                            : "Ask people who left to come back, then see how many did."
     }
 
     /// Which list is on screen, once there is more than one.
     @ViewBuilder private func picker(_ round: WinbackRound?) -> some View {
-        if model.book.rounds.count > 1, let round {
+        if model.book(job).rounds.count > 1, let round {
             LiveMenuChip(title: "List", value: name(round), on: false) {
-                Picker("List", selection: Binding(get: { round.round }, set: { model.winbackRound = $0 })) {
-                    ForEach(model.book.rounds.reversed()) { r in Text(name(r)).tag(r.round) }
+                Picker("List", selection: Binding(get: { round.round }, set: { model.shownLists[job] = $0 })) {
+                    ForEach(model.book(job).rounds.reversed()) { r in Text(name(r)).tag(r.round) }
                 }
             }
             .controlSize(.large)
@@ -273,7 +296,7 @@ struct LiveWinbacksView: View {
     // MARK: Above the list
 
     private func filters(_ all: [WinbackRow], facts: WinbackFacts, count: Int, round: WinbackRound?) -> some View {
-        let noun = round == nil ? (all.count == 1 ? "can be asked" : "can be asked") : (all.count == 1 ? "person" : "people")
+        let noun = round == nil ? (job == .drifting ? "drifting" : "can be asked") : (all.count == 1 ? "person" : "people")
         return HStack(spacing: 8) {
             ConsoleField(prompt: "Search by name, email or phone", text: $query, icon: "magnifyingglass")
                 .frame(minWidth: 150, maxWidth: 300 * scale)
@@ -293,8 +316,10 @@ struct LiveWinbacksView: View {
                           sort: KeyPathComparator(\.club), foldsInto: .name, foldOrder: 0),
         ]
         if round == nil {
-            out.append(ConsoleColumn(.left, "Left", width: .fixed(100 * scale), sort: KeyPathComparator(\.leftSort), foldsInto: .name, foldOrder: 2))
-            out.append(ConsoleColumn(.stayed, "Was a member for", width: .flexible(min: 120 * scale, max: 220 * scale), sort: KeyPathComparator(\.stayedSort)))
+            out.append(ConsoleColumn(.left, job == .drifting ? "Last came in" : "Left", width: .fixed((job == .drifting ? 112 : 100) * scale),
+                                     sort: KeyPathComparator(\.leftSort), foldsInto: .name, foldOrder: 2))
+            out.append(ConsoleColumn(.stayed, job == .drifting ? "A member for" : "Was a member for", width: .flexible(min: 120 * scale, max: 220 * scale),
+                                     sort: KeyPathComparator(\.stayedSort)))
         } else {
             // When they left is in the panel beside the list, with the rest of why they got their offer.
             out.append(ConsoleColumn(.chance, "Chance", width: .fixed(34 * scale + 62), sort: KeyPathComparator(\.chance), foldsInto: .offer, foldOrder: 1))
@@ -306,10 +331,11 @@ struct LiveWinbacksView: View {
 
     private func list(_ rows: [WinbackRow], all: [WinbackRow], round: WinbackRound?) -> some View {
         let top = all.map(\.chance).max() ?? 0
-        let waits = round.map { model.book.stage($0) == .made } ?? false
-        return ConsoleList(rows, columns: columns(round), selection: $picked, sort: $sort, label: round == nil ? "Former members" : "People on the list",
+        let waits = round.map { model.book(job).stage($0) == .made } ?? false
+        return ConsoleList(rows, columns: columns(round), selection: $picked, sort: $sort,
+                           label: round == nil ? (job == .drifting ? "Drifting members" : "Former members") : "People on the list",
                            rowLabel: { $0.spoken }) { r, cell in
-            WinbackCell(row: r, cell: cell, top: top,
+            WinbackCell(row: r, cell: cell, top: top, job: job,
                         approve: { if let p = ws.people[r.id] { model.approve(p) } },
                         decline: { if let p = ws.people[r.id] { model.decline(p) } })
         }
@@ -331,8 +357,9 @@ struct LiveWinbacksView: View {
             VStack(spacing: 8) {
                 if all.isEmpty {
                     Glyph("arrow.counterclockwise", size: 20 * scale).foregroundStyle(Theme.muted)
-                    Text("Former members show here").textStyle(.title).foregroundStyle(Theme.text)
-                    Text("Everyone your member list lets you ask back, then the offer for each one.")
+                    Text(job == .drifting ? "Members who have stopped coming in show here" : "Former members show here").textStyle(.title).foregroundStyle(Theme.text)
+                    Text(job == .drifting ? "Everyone your member list shows hasn’t been in for a while, then the offer for each one."
+                                          : "Everyone your member list lets you ask back, then the offer for each one.")
                         .textStyle(.body).foregroundStyle(Theme.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Glyph("magnifyingglass", size: 20 * scale).foregroundStyle(Theme.muted)
@@ -360,6 +387,7 @@ struct LiveWinbacksView: View {
         let run: @MainActor () -> Void
     }
     static let names = ["Who to ask", "Offers", "Front desk", "Results"]
+    var names = WinbackStepper.names
 
     var at = 0
     var done: Set<Int> = []
@@ -376,16 +404,24 @@ struct LiveWinbacksView: View {
     var reached: Int?
     var open: ((Int) -> Void)?
 
-    init(model: AppModel, ws: Workspace, round: WinbackRound?, facts: WinbackFacts, saving: Bool, setSaving: @escaping (Bool) -> Void) {
+    init(model: AppModel, ws: Workspace, job: ListJob, round: WinbackRound?, facts: WinbackFacts, saving: Bool, setSaving: @escaping (Bool) -> Void) {
         let m = ws.meta
         let system = m.system ?? "your member system"
         let limit = Format.usd(m.approvalOver)
-        let pool = model.winbackPool
+        let pool = model.pool(job)
+        let book = model.book(job)
         let canAsk = pool?.candidates.count ?? 0
         let importNewer = Act(title: "Import a Newer List…") { model.choosingNewerFile = true }
+        let drifting = job == .drifting
+        let window = job.rules.window
+        if drifting { names[0] = "Who to reach" }
 
         guard let r = round else {
             // No list yet.
+            if drifting {
+                startDrifting(model, ws: ws, pool: pool, importNewer: importNewer)
+                return
+            }
             if model.members == nil {
                 title = "Bring in your member list first"
                 sub = "Ignitris finds the people who left in your member list. Export it from \(system) as a CSV file, with former members and the day each one left."
@@ -419,7 +455,7 @@ struct LiveWinbacksView: View {
 
         let n = r.entries.count
         let today = r.offers[safe: r.today]?.label.lowerFirst ?? "no offer"
-        switch model.book.stage(r) {
+        switch book.stage(r) {
         case .made:
             done = saving ? [0, 1] : [0]
             reached = 2
@@ -428,19 +464,21 @@ struct LiveWinbacksView: View {
             if !saving {
                 at = 1
                 title = "Check the offers on list \(r.round)"
-                sub = "\(Format.plural(facts.ignitris, "person gets", "people get")) the offer Ignitris chose for them. \(facts.control) \(facts.control == 1 ? "stays" : "stay") on your usual offer (\(today)), picked at random."
+                sub = drifting
+                    ? "Ignitris chose a discount for \(facts.offered) of \(Format.plural(facts.ignitris, "person", "people")), where it is likely to keep them for more than it costs. The rest hear from your front desk with no discount. \(facts.control) \(facts.control == 1 ? "stays" : "stay") on your usual offer (\(today)), picked at random."
+                    : "\(Format.plural(facts.ignitris, "person gets", "people get")) the offer Ignitris chose for them. \(facts.control) \(facts.control == 1 ? "stays" : "stay") on your usual offer (\(today)), picked at random."
                 if facts.pending > 0 {
                     note = "\(Format.plural(facts.pending, "offer costs", "offers cost")) more than \(limit) and \(facts.pending == 1 ? "waits" : "wait") for a yes. Without one, the best offer under \(limit) goes out instead."
                     other = Act(title: "Approve All \(facts.pending)") { model.approveAll() }
                 }
                 if stale { note = "A newer member list has come in since this list was made. Start over to make it from the newer one." }
-                quiet = Act(title: "Start Over") { model.dropWinbackList() }
+                quiet = Act(title: "Start Over") { model.dropList(job) }
                 go = Act(title: "Continue") { setSaving(true) }
             } else {
                 at = 2
                 title = "Save list \(r.round) for your front desk"
-                sub = "The file has each person’s name, email, phone and the offer to make them, biggest offers first. Use it for calls, or load it into your email tool. Results are counted from the day you save it."
-                let notices = model.offerNotices
+                sub = "The file has each person’s name, email, phone\(drifting ? ", when they last came in" : "") and the offer to make them, biggest offers first. Use it for calls, or load it into your email tool. Results are counted from the day you save it."
+                let notices = model.notices(for: r)
                 let noticed = r.entries.filter { !$0.control && notices[$0.club.lowercased()] != nil }.count
                 if noticed > 0 {
                     sub += " New York’s law requires a set sentence beside an offer chosen from a person’s data: the file has it for the \(Format.plural(noticed, "person", "people")) at your New York \(noticed == 1 ? "location" : "locations"), to go with the offer word for word."
@@ -449,41 +487,80 @@ struct LiveWinbacksView: View {
                     note = "\(Format.plural(facts.pending, "offer still waits", "offers still wait")) for a yes. Saved now, \(facts.pending == 1 ? "that person gets" : "those people get") the best offer under \(limit) instead."
                 }
                 back = Act(title: "Back") { setSaving(false) }
-                go = Act(title: "Save the File…") { model.handOverWinbacks() }
+                go = Act(title: "Save the File…") { model.handOver(job) }
             }
         case .sent:
             at = 3
             done = [0, 1, 2]
-            let sent = model.book.sent[r.round]
-            let settles = model.book.settlesOn(r) ?? ""
+            let sent = book.sent[r.round]
+            let settles = book.settlesOn(r) ?? ""
             let due = !settles.isEmpty && model.today >= settles
             state = due ? "Ready to count" : "Waiting"
-            if let c = model.book.counts[r.round] {
-                title = "\(c.back.count) of \(n) \(c.back.count == 1 ? "is a member" : "are members") again so far"
-                sub = "Going by the member list brought in \(WinbackWords.day(c.countedDay)). The result settles with a member list imported on or after \(WinbackWords.day(settles))."
+            if let c = book.counts[r.round] {
+                if drifting {
+                    let gone = n - c.back.count
+                    title = gone == 0 ? "All \(n) are still members so far" : "\(gone) of \(n) \(gone == 1 ? "has" : "have") left so far"
+                } else {
+                    title = "\(c.back.count) of \(n) \(c.back.count == 1 ? "is a member" : "are members") again so far"
+                }
+                sub = "Going by the member list brought in \(WinbackWords.day(c.countedDay)). The result settles with a member list imported on or after \(WinbackWords.day(settles))"
+                    + (drifting ? ", \(window) days after the list was saved: whoever is still a member then stayed." : ".")
             } else {
                 title = "List \(r.round) is with your front desk"
-                sub = "Saved \(WinbackWords.day(sent?.sentDay ?? r.madeDay)) as \(sent?.file ?? "a file"). Import a newer member list on or after \(WinbackWords.day(settles)), and Ignitris counts who came back."
+                sub = "Saved \(WinbackWords.day(sent?.sentDay ?? r.madeDay)) as \(sent?.file ?? "a file"). Import a newer member list on or after \(WinbackWords.day(settles)), and Ignitris counts who \(drifting ? "stayed" : "came back")."
             }
             quiet = Act(title: "Save the File Again…") { model.saveWinbackFileAgain(r) }
-            let next = canAsk > 0 && model.book.waiting == nil ? Act(title: "Make the Next List") { model.makeWinbackList() } : nil
+            let next = canAsk > 0 && book.waiting == nil ? Act(title: "Make the Next List") { model.makeList(job) } : nil
             if due || next == nil { go = importNewer; other = next } else { go = next; other = importNewer }
         case .settled:
             at = 3
             done = [0, 1, 2, 3]
-            let c = model.book.counts[r.round]
+            let c = book.counts[r.round]
             state = "Settled \(WinbackWords.day(c?.countedDay ?? ""))"
             let backs = facts.back[0] + facts.back[1]
-            title = "\(backs) of \(n) came back"
+            let verb = drifting ? "stayed" : "came back"
+            title = "\(backs) of \(n) \(verb)"
             func rate(_ a: Int, _ b: Int) -> String { b > 0 ? " (\(WinbackWords.rate(a, of: b)))" : "" }
-            sub = "With the offers Ignitris chose, \(facts.back[0]) of \(facts.ignitris) came back\(rate(facts.back[0], facts.ignitris)). On your usual offer, \(facts.back[1]) of \(facts.control) did\(rate(facts.back[1], facts.control))."
+            sub = "With the offers Ignitris chose, \(facts.back[0]) of \(facts.ignitris) \(verb)\(rate(facts.back[0], facts.ignitris)). On your usual offer, \(facts.back[1]) of \(facts.control) did\(rate(facts.back[1], facts.control))."
             quiet = Act(title: "Save the File Again…") { model.saveWinbackFileAgain(r) }
-            if canAsk > 0, model.book.waiting == nil {
-                go = Act(title: "Make the Next List") { model.makeWinbackList() }
+            if canAsk > 0, book.waiting == nil {
+                go = Act(title: "Make the Next List") { model.makeList(job) }
                 other = importNewer
             } else {
                 go = importNewer
             }
+        }
+    }
+
+    /// Before the first drifting list: bring in the member list, switch the job on, or make the list.
+    private mutating func startDrifting(_ model: AppModel, ws: Workspace, pool: WinbackPool?, importNewer: Act) {
+        let system = ws.meta.system ?? "your member system"
+        let canAsk = pool?.candidates.count ?? 0
+        let noVisits = (pool?.former ?? 0) > 0 && pool?.noDate == pool?.former
+        if model.members == nil {
+            title = "Bring in your member list first"
+            sub = "Ignitris finds the members who have stopped coming in from your member list. Export it from \(system) as a CSV file, with the day each member last came in."
+            go = Act(title: "Choose File…") { model.choosingNewerFile = true }
+        } else if model.program(.drifting) == nil {
+            let share = Int(((model.plan(.drifting)?.controlShare ?? 0.2) * 100).rounded())
+            title = "Reach members who have stopped coming in"
+            sub = "Ignitris picks the members who haven’t been in for a month, or two weeks in their first 90 days, and chooses what to offer each one, inside your limits. Often that is no discount at all, just a word from your front desk. \(share)% stay on your usual offer, so the gain is proven. You hand the list to your front desk: nothing is sent from here."
+            if noVisits { note = "Your member list doesn’t say when each member last came in. Export it from \(system) with the last visit date." }
+            if model.plan(.drifting) != nil { go = Act(title: "Turn On Drifting Members") { model.turnOn(.drifting) } }
+        } else if canAsk > 0, let prog = model.program(.drifting) {
+            let kept = canAsk >= 2 ? min(canAsk - 1, max(1, Int((prog.controlShare * Double(canAsk)).rounded()))) : 0
+            title = "\(Format.plural(canAsk, "member has", "members have")) stopped coming in"
+            sub = "\(canAsk == 1 ? "They haven’t" : "Each hasn’t") been in for a month or more, or two weeks for a new member, and \(canAsk == 1 ? "has" : "has") an email or phone."
+                + (kept > 0 ? " \(kept) of them, picked at random, will stay on your usual offer so the gain can be measured." : "")
+            note = Self.leftOut(pool)
+            go = Act(title: "Make the List") { model.makeList(.drifting) }
+        } else {
+            title = "Nobody has stopped coming in"
+            sub = noVisits
+                ? "Your member list doesn’t say when each member last came in. Export it from \(system) with the last visit date, then import it here."
+                : "Everyone in your member list has been in lately, or is on a recent list. Import a newer member list to look again."
+            note = Self.leftOut(pool)
+            go = importNewer
         }
     }
 
@@ -492,7 +569,7 @@ struct LiveWinbacksView: View {
     private static func leftOut(_ pool: WinbackPool?, unknown: [String] = []) -> String? {
         var lines: [String] = []
         if let reasons = pool?.leftOut(), !reasons.isEmpty {
-            lines.append("Not asked: " + reasons.map { "\(Format.int(Double($0.count))) \($0.why)" }.joined(separator: ", ") + ".")
+            lines.append((pool?.job == .drifting ? "Not listed: " : "Not asked: ") + reasons.map { "\(Format.int(Double($0.count))) \($0.why)" }.joined(separator: ", ") + ".")
         }
         if !unknown.isEmpty {
             let names = unknown.prefix(3).joined(separator: ", ") + (unknown.count > 3 ? " and \(unknown.count - 3) more" : "")
@@ -512,7 +589,7 @@ private struct WinbackCard: View {
     var body: some View {
         StepCard {
             VStack(alignment: .leading, spacing: 0) {
-                StepTrack(names: WinbackStepper.names, current: step.at, reached: step.reached, done: step.done, go: step.open)
+                StepTrack(names: step.names, current: step.at, reached: step.reached, done: step.done, go: step.open)
                 VStack(alignment: .leading, spacing: 10) {
                     StepHeading(count: "Step \(step.at + 1) of 4" + (step.state.map { " · \($0)" } ?? ""),
                                 title: step.title, sub: step.sub.keepAmountsTogether, size: 24)
@@ -542,6 +619,7 @@ private struct WinbackCell: View {
     let cell: ConsoleCell<WinbackColumn>
     /// The highest chance on the list: the bars are drawn against it.
     let top: Double
+    let job: ListJob
     let approve: () -> Void
     let decline: () -> Void
     @Environment(\.textScale) private var scale
@@ -567,7 +645,7 @@ private struct WinbackCell: View {
                 .foregroundStyle(cell.folded || row.club == "No location" ? Theme.muted : Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
         case .left:
-            Text(cell.folded ? "Left \(row.left)" : row.left).textStyle(cell.folded ? .small : .body).foregroundStyle(Theme.muted)
+            Text(cell.folded ? (job == .drifting ? "Last came in \(row.left)" : "Left \(row.left)") : row.left).textStyle(cell.folded ? .small : .body).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         case .stayed:
             Text(row.stayed.isEmpty ? "Not known" : row.stayed).textStyle(.body).foregroundStyle(row.stayed.isEmpty ? Theme.muted : Theme.text)
@@ -606,9 +684,9 @@ private struct WinbackCell: View {
                 EmptyView()
             default:
                 // "Trying this offer" beside "No offer" would read as a contradiction.
-                Chip(text: row.mark == .trying && row.cost == 0 ? "Trying no offer" : WinbackMark.words(row.mark) ?? "", color: tone(row.mark),
+                Chip(text: row.mark == .trying && row.cost == 0 ? "Trying no offer" : WinbackMark.words(row.mark, job: job) ?? "", color: tone(row.mark),
                      hollow: row.mark != .back && row.mark != .approved)
-                    .help(WinbackMark.tip(row.mark))
+                    .help(WinbackMark.tip(row.mark, job: job))
             }
         }
     }
@@ -616,7 +694,7 @@ private struct WinbackCell: View {
     private func tone(_ m: WinbackRow.Mark) -> Color {
         switch m {
         case .back, .approved: Theme.positive
-        case .declined: Theme.negative
+        case .declined, .left: Theme.negative
         case .trying: Theme.text
         default: Theme.neutral
         }
@@ -636,36 +714,48 @@ private struct WinbackCell: View {
         var id: String { label }
     }
 
-    static func all(model: AppModel, ws: Workspace, round: WinbackRound?, facts: WinbackFacts) -> [Number] {
+    static func all(model: AppModel, ws: Workspace, job: ListJob, round: WinbackRound?, facts: WinbackFacts) -> [Number] {
         let m = ws.meta
+        let book = model.book(job)
+        let drifting = job == .drifting
         guard let r = round else {
-            let share = Int(((model.winbackPlan?.controlShare ?? 0.2) * 100).rounded())
-            let limit = m.budgets?[Winback.programID] ?? 0
+            let share = Int(((model.plan(job)?.controlShare ?? 0.2) * 100).rounded())
+            let limit = m.budgets?[job.programID] ?? 0
             return [
-                Number(label: "Can be asked back", value: model.members == nil ? "Not known" : Format.int(Double(model.winbackPool?.candidates.count ?? 0)),
-                       detail: model.members == nil ? "Needs your member list." : "Left 30 days to a year ago.", empty: model.members == nil),
+                Number(label: drifting ? "Stopped coming in" : "Can be asked back",
+                       value: model.members == nil ? "Not known" : Format.int(Double(model.pool(job)?.candidates.count ?? 0)),
+                       detail: model.members == nil ? "Needs your member list." : drifting ? "Not in for a month or more." : "Left 30 days to a year ago.",
+                       empty: model.members == nil),
                 Number(label: "Kept on your usual offer", value: "\(share)%", detail: "Picked at random, so the gain is proven."),
                 Number(label: "Needs a yes", value: "Over \(Format.usd(m.approvalOver))", detail: "\(m.approver ?? m.director) decides on a bigger offer."),
-                Number(label: "Monthly limit", value: limit > 0 ? Format.usd(limit) : "No limit", detail: "On what come-back offers cost you."),
+                Number(label: "Monthly limit", value: limit > 0 ? Format.usd(limit) : "No limit",
+                       detail: drifting ? "On what these offers cost you." : "On what come-back offers cost you."),
             ]
         }
         let first = Number(label: "On list \(r.round)", value: Format.int(Double(facts.people)), detail: "Made \(WinbackWords.day(r.madeDay)) from \(r.membersFile).")
         let kept = Number(label: "Kept on your usual offer", value: Format.int(Double(facts.control)), detail: "Picked at random, so the gain is proven.")
-        switch model.book.stage(r) {
+        switch book.stage(r) {
         case .made:
             return [first, kept,
-                    Number(label: "Likely to come back", value: "About \(Format.int(facts.likelyBack.rounded()))", detail: "Going by when they left and how long they stayed."),
-                    Number(label: "Likely cost", value: Format.usd(facts.likelyCost.rounded()), detail: "Offers cost you only when people come back.")]
+                    drifting
+                        ? Number(label: "Likely to stay", value: "About \(Format.int(facts.likelyBack.rounded()))", detail: "Going by how long they’ve been members and been away.")
+                        : Number(label: "Likely to come back", value: "About \(Format.int(facts.likelyBack.rounded()))", detail: "Going by when they left and how long they stayed."),
+                    Number(label: "Likely cost", value: Format.usd(facts.likelyCost.rounded()),
+                           detail: drifting ? "An offer costs you only for those who stay." : "Offers cost you only when people come back.")]
         case .sent:
-            let c = model.book.counts[r.round]
-            return [first, kept,
-                    Number(label: "Members again", value: c.map { Format.int(Double($0.back.count)) } ?? "Not counted",
-                           detail: c.map { "As of \(WinbackWords.day($0.countedDay))." } ?? "Counted from a newer member list.", empty: c == nil),
-                    Number(label: "Result settles", value: WinbackWords.day(model.book.settlesOn(r) ?? ""), detail: "30 days after the list was saved.")]
+            let c = book.counts[r.round]
+            let counted = drifting
+                ? Number(label: "Have left", value: c.map { Format.int(Double(r.entries.count - $0.back.count)) } ?? "Not counted",
+                         detail: c.map { "As of \(WinbackWords.day($0.countedDay))." } ?? "Counted from a newer member list.", empty: c == nil)
+                : Number(label: "Members again", value: c.map { Format.int(Double($0.back.count)) } ?? "Not counted",
+                         detail: c.map { "As of \(WinbackWords.day($0.countedDay))." } ?? "Counted from a newer member list.", empty: c == nil)
+            return [first, kept, counted,
+                    Number(label: "Result settles", value: WinbackWords.day(book.settlesOn(r) ?? ""), detail: "\(r.rules.window) days after the list was saved.")]
         case .settled:
             func rate(_ a: Int, _ b: Int) -> String { WinbackWords.rate(a, of: b) }
+            let verb = drifting ? "stayed" : "came back"
             // Over every settled list, not this one alone: a single small list proves nothing either way.
-            let proof = model.winbackProgram.flatMap { Winback.proof(model.book, value: $0.value) }
+            let proof = model.program(job).flatMap { Winback.proof(book, value: $0.value) }
             let proven: Number
             if let p = proof, p.proven {
                 proven = Number(label: "Proven gain so far", value: Format.usd(p.gain),
@@ -673,11 +763,12 @@ private struct WinbackCell: View {
             } else if let p = proof, p.enough {
                 proven = Number(label: "Proven gain so far", value: "Not yet", detail: "The difference could still be chance. Nothing is owed.")
             } else {
-                proven = Number(label: "Proven gain so far", value: "Not yet", detail: "Too few people back to tell yet. Nothing is owed.")
+                proven = Number(label: "Proven gain so far", value: "Not yet",
+                                detail: drifting ? "Too few people have left to tell yet. Nothing is owed." : "Too few people back to tell yet. Nothing is owed.")
             }
-            return [Number(label: "Came back", value: Format.int(Double(facts.back[0] + facts.back[1])), detail: "Of \(Format.plural(facts.people, "person", "people")) on list \(r.round)."),
-                    Number(label: "With Ignitris’s offers", value: rate(facts.back[0], facts.ignitris), detail: "\(facts.back[0]) of \(facts.ignitris) came back."),
-                    Number(label: "On your usual offer", value: rate(facts.back[1], facts.control), detail: "\(facts.back[1]) of \(facts.control) came back."),
+            return [Number(label: verb.upperFirst, value: Format.int(Double(facts.back[0] + facts.back[1])), detail: "Of \(Format.plural(facts.people, "person", "people")) on list \(r.round)."),
+                    Number(label: "With Ignitris’s offers", value: rate(facts.back[0], facts.ignitris), detail: "\(facts.back[0]) of \(facts.ignitris) \(verb)."),
+                    Number(label: "On your usual offer", value: rate(facts.back[1], facts.control), detail: "\(facts.back[1]) of \(facts.control) \(verb)."),
                     proven]
         }
     }
@@ -698,21 +789,22 @@ private struct WinbackBand: View {
 private struct WinbackSide: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
+    let job: ListJob
     let round: WinbackRound?
     let facts: WinbackFacts
     let picked: WinbackRow?
 
     var body: some View {
-        let numbers = WinbackNumbers.all(model: model, ws: ws, round: round, facts: facts)
+        let numbers = WinbackNumbers.all(model: model, ws: ws, job: job, round: round, facts: facts)
         VStack(spacing: 12) {
             if let plan = round.map({ (offers: $0.offers, today: $0.today, limit: $0.approvalOver) })
-                ?? model.winbackPlan.map({ (offers: $0.rungs, today: min(max($0.current, 0), max($0.rungs.count - 1, 0)), limit: ws.meta.approvalOver) }) {
-                WinbackOffers(offers: plan.offers, today: plan.today, limit: plan.limit, counts: round == nil ? nil : facts.byOffer,
+                ?? model.plan(job).map({ (offers: $0.rungs, today: min(max($0.current, 0), max($0.rungs.count - 1, 0)), limit: ws.meta.approvalOver) }) {
+                WinbackOffers(job: job, offers: plan.offers, today: plan.today, limit: plan.limit, counts: round == nil ? nil : facts.byOffer,
                               people: facts.people, picked: round == nil ? nil : picked)
             }
             HStack(spacing: 12) { tile(numbers[0]); tile(numbers[1]) }.fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) { tile(numbers[2]); tile(numbers[3]) }.fixedSize(horizontal: false, vertical: true)
-            if model.book.rounds.count > 1 { WinbackLists(shown: round?.round) }
+            if model.book(job).rounds.count > 1 { WinbackLists(job: job, shown: round?.round) }
         }
     }
 
@@ -724,6 +816,7 @@ private struct WinbackSide: View {
 /// The gym's lists, newest first. Click one to see it.
 private struct WinbackLists: View {
     @Environment(AppModel.self) private var model
+    let job: ListJob
     let shown: Int?
 
     var body: some View {
@@ -734,8 +827,8 @@ private struct WinbackLists: View {
             }
             .padding(.horizontal, 8)
             VStack(spacing: 2) {
-                ForEach(model.book.rounds.reversed()) { r in
-                    WinbackListRow(round: r, state: state(r), on: r.round == shown) { model.winbackRound = r.round }
+                ForEach(model.book(job).rounds.reversed()) { r in
+                    WinbackListRow(round: r, state: state(r), on: r.round == shown) { model.shownLists[job] = r.round }
                 }
             }
         }
@@ -745,10 +838,13 @@ private struct WinbackLists: View {
     }
 
     private func state(_ r: WinbackRound) -> String {
-        switch model.book.stage(r) {
-        case .made: "To check"
-        case .sent: model.book.counts[r.round].map { "\($0.back.count) back so far" } ?? "With your front desk"
-        case .settled: "\(model.book.back(r).count) came back"
+        let book = model.book(job)
+        switch book.stage(r) {
+        case .made: return "To check"
+        case .sent:
+            guard let c = book.counts[r.round] else { return "With your front desk" }
+            return job == .drifting ? "\(r.entries.count - c.back.count) left so far" : "\(c.back.count) back so far"
+        case .settled: return "\(book.back(r).count) \(job == .drifting ? "stayed" : "came back")"
         }
     }
 }
@@ -785,6 +881,7 @@ private struct WinbackListRow: View {
 /// The offers a former member can get, smallest first. With a list on screen each shows how many people get it;
 /// with a person picked, their chance of coming back with it, and why.
 private struct WinbackOffers: View {
+    let job: ListJob
     let offers: [Rung]
     let today: Int
     let limit: Double
@@ -827,7 +924,8 @@ private struct WinbackOffers: View {
             if let p = picked {
                 Rectangle().fill(Theme.line).frame(height: 1)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Left \(p.left)" + (p.stayed.isEmpty ? "" : ", after \(p.stayed) as a member") + ".")
+                    Text(job == .drifting ? "Last came in \(p.left)" + (p.stayed.isEmpty ? "" : ", a member for \(p.stayed)") + "."
+                                          : "Left \(p.left)" + (p.stayed.isEmpty ? "" : ", after \(p.stayed) as a member") + ".")
                         .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     ForEach(Array(p.signals.enumerated()), id: \.offset) { _, s in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -846,13 +944,13 @@ private struct WinbackOffers: View {
     }
 
     private var caption: String {
-        if let p = picked { return "\(p.name)’s chance of coming back with each offer. The marked one is theirs." }
+        if let p = picked { return "\(p.name)’s chance of \(job == .drifting ? "staying" : "coming back") with each offer. The marked one is theirs." }
         if counts != nil { return "How many of the \(Format.int(Double(people))) get each offer." }
-        return "What a former member can be offered, from your setup."
+        return job == .drifting ? "What a member who has stopped coming in can be offered, from your setup." : "What a former member can be offered, from your setup."
     }
 
     private func under(_ i: Int, _ rung: Rung) -> String {
-        var parts = [rung.cost > 0 ? "Costs you \(Format.price(rung.cost)) when they come back" : "Costs you nothing"]
+        var parts = [rung.cost > 0 ? "Costs you \(Format.price(rung.cost)) \(job == .drifting ? "if they stay" : "when they come back")" : "Costs you nothing"]
         if i == today { parts.append("your usual offer") }
         if rung.cost > limit { parts.append("needs a yes") }
         return parts.joined(separator: " · ")

@@ -139,12 +139,13 @@ public struct GymSetup: Codable, Sendable, Equatable {
         return s
     }
 
-    public static let programIDs = ["intro", "saves", "winback"]
+    public static let programIDs = ["intro", "saves", "winback", "drifting"]
 
     public static let defaultPrograms = [
         ProgramSetup(id: "intro", on: true, today: "fee"),
         ProgramSetup(id: "saves", on: true, today: "none"),
         ProgramSetup(id: "winback", on: false, today: "none"),
+        ProgramSetup(id: "drifting", on: false, today: "none"),
     ]
 
     /// The shares a gym can keep on today's offers. One in two proves a gain with about a third fewer people than
@@ -161,6 +162,12 @@ public struct GymSetup: Codable, Sendable, Equatable {
                         success: "Still a member 14 days later", successNoun: "saved member", successPlural: "saved members",
                         successVerb: "stayed", person: "request", people: "requests", valueLabel: "Value of a saved member",
                         volumeLabel: "next 30 days", mature: 14)
+        case "drifting":
+            ProgramInfo(name: "Drifting members", who: "Members who have stopped coming in",
+                        decides: "Before each list for the front desk",
+                        success: "Still a member 60 days later", successNoun: "kept member", successPlural: "kept members",
+                        successVerb: "stayed", person: "member", people: "members", valueLabel: "Value of a kept member",
+                        volumeLabel: "next list", mature: 60)
         case "winback":
             ProgramInfo(name: "Win-backs", who: "People who left in the last 12 months", decides: "Before each come-back email",
                         success: "Rejoined within 30 days", successNoun: "returning member", successPlural: "returning members",
@@ -183,6 +190,8 @@ public struct GymSetup: Codable, Sendable, Equatable {
         case "saves":
             return [none, Offer("half1", "One month at half price", d / 2), Offer("half2", "Two months at half price", d),
                     Offer("half3", "Three months at half price", 1.5 * d)]
+        case "drifting":
+            return [none, Offer("half1", "One month at half price", d / 2), Offer("m1", "One month free", d)]
         case "winback":
             return [none] + (f > 0 ? [Offer("fee", "Joining fee waived", f), Offer("fee1", "Fee waived + first month free", f + d)]
                                    : [Offer("m1", "First month free", d), Offer("m2", "Two months free", 2 * d)])
@@ -208,10 +217,11 @@ public struct GymSetup: Codable, Sendable, Equatable {
     public var newMemberValue: Double { (joiningFee ?? 0) + (dues ?? 0) * Double(stayMonths) }
 
     /// What one success is worth to the gym.
-    public func value(_ id: String) -> Double { id == "saves" ? (dues ?? 0) * Double(stayMonths) / 2 : newMemberValue }
+    /// A member kept, by a save or on a drifting list, is worth half a usual stay of dues.
+    public func value(_ id: String) -> Double { id == "saves" || id == "drifting" ? (dues ?? 0) * Double(stayMonths) / 2 : newMemberValue }
 
     public func valueNote(_ id: String) -> String {
-        if id == "saves" {
+        if id == "saves" || id == "drifting" {
             let half = Double(stayMonths) / 2
             let months = Format.num(half, half == half.rounded() ? 0 : 1)
             return "About \(months) more months of dues: half a usual stay."

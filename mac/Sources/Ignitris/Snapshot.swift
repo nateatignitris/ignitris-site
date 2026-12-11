@@ -20,7 +20,7 @@ import IgnitrisStore
 enum ScreenShots {
     static let all = ["intro", "welcome", "signin", "overview", "programs", "people", "person", "approvals", "data", "report",
                       "setup1", "setup2", "setup3", "setup4", "places", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb",
-                      "change-offer", "reimport", "overview-popups"] + winbackScenes
+                      "change-offer", "reimport", "overview-popups"] + winbackScenes + driftingScenes
 
     /// A gym's win-backs, in the order they happen. Each scene takes the made-up gym as far as it needs and no
     /// further, so they are drawn in this order. The last one moves the clock on a month: keep them at the end.
@@ -37,6 +37,11 @@ enum ScreenShots {
                                        "winbacks-waiting": 5, "start-out": 5, "own-overview-waiting": 5, "own-report-waiting": 5,
                                        "winbacks-results": 6, "own-overview-early": 6, "own-report-early": 6, "winbacks-next": 7,
                                        "own-overview-next": 7, "own-overview-two": 9, "own-report-two": 9]
+
+    /// A gym's drifting members, in the order they happen, as for win-backs. The last moves the clock on two months.
+    static let driftingScenes = ["drifting-off", "drifting", "drifting-offers", "drifting-desk", "drifting-waiting", "drifting-results"]
+    private static let driftingStage = ["drifting-off": 1, "drifting": 2, "drifting-offers": 3, "drifting-desk": 4,
+                                        "drifting-waiting": 5, "drifting-results": 6]
 
     static func argument(_ name: String) -> String? {
         let a = CommandLine.arguments
@@ -193,6 +198,43 @@ enum ScreenShots {
                 model.toast = nil
                 model.liveScreen = scene.hasPrefix("start") ? .start : scene.hasPrefix("own-overview") ? .overview
                     : scene.hasPrefix("own-report") ? .report : .winbacks
+                view = AnyView(MainHost())
+                wait = 1.2
+            case _ where driftingScenes.contains(scene):
+                if !liveReady {
+                    model.discardSetup()
+                    model.signedIn = true
+                    var s = filledSetup(owner: model.actor)
+                    s.reached = .review
+                    s.step = .review
+                    model.setup = s
+                    model.finishSetup()
+                    liveReady = true
+                }
+                if let live = model.newestLive, model.record?.id != live.id { model.switchTo(live) }
+                let at = driftingStage[scene] ?? 0
+                if model.reimportTable != nil { model.cancelReimport() }
+                if at >= 1, model.members == nil, let url = memberFile(former: true) {
+                    model.chooseMemberFile(url, forSetup: false)
+                    await pause(1.0)
+                    model.confirmReimport()
+                }
+                if at >= 2, model.program(.drifting) == nil { model.turnOn(.drifting) }
+                if at >= 3, model.book(.drifting).rounds.isEmpty { model.makeList(.drifting) }
+                LiveWinbacksView.opensSaving = at == 4
+                if at >= 5, model.book(.drifting).sent.isEmpty, let r = model.book(.drifting).waiting {
+                    model.recordHandOver(r, file: Winback.fileName(r, day: model.today))
+                }
+                if at >= 6, let r = model.book(.drifting).rounds.last, model.book(.drifting).stage(r) == .sent,
+                   let url = memberFile(former: true, back: 1, drifted: true) {
+                    // Two months on, a newer member list: some of them have cancelled.
+                    AppModel.clockShift += 62 * 86_400
+                    model.chooseMemberFile(url, forSetup: false)
+                    await pause(1.0)
+                    model.confirmReimport()
+                }
+                model.toast = nil
+                model.liveScreen = .drifting
                 view = AnyView(MainHost())
                 wait = 1.2
             case "overview-popups":
@@ -479,7 +521,8 @@ enum ScreenShots {
 
     /// A made-up member list. `back` is how many months on it was exported (1 or 2): by then some of the people
     /// who had left are members again — the ones in `returning`, or about one in nine if none are named.
-    private static func memberFile(former: Bool = false, back: Int = 0, big: Bool = false, returning: Set<String>? = nil) -> URL? {
+    /// `drifted`: a later list in which some members who had stopped coming in have cancelled.
+    private static func memberFile(former: Bool = false, back: Int = 0, big: Bool = false, returning: Set<String>? = nil, drifted: Bool = false) -> URL? {
         let first = ["Ava", "Noah", "Mia", "Liam", "Zoe", "Ethan", "Ivy", "Owen", "Nora", "Caleb", "Ruth", "Hugo", "Tess", "Amir", "Lena", "Jude",
                      "Maya", "Reid", "Elsa", "Dean", "Rosa", "Cole", "Faye", "Omar"]
         let last = ["Park", "Murphy", "Silva", "Novak", "Tanaka", "Doyle", "Brennan", "Farah", "Andersen", "Kowalski", "Reyes", "Hale", "Okafor", "Lindgren"]
@@ -497,9 +540,12 @@ enum ScreenShots {
             let joined = listDay.addingTimeInterval(-day * Double(40 + next(900)))
             let gap = [1, 2, 3, 5, 8, 13, 21, 34, 55, 90][next(10)]
             let visit = listDay.addingTimeInterval(-day * Double(gap))
-            let status = next(12) == 0 ? "Suspended" : "Active"
+            var status = next(12) == 0 ? "Suspended" : "Active"
+            // Of those who had stopped coming in, about one in three has since cancelled.
+            let quit = drifted && status == "Active" && gap >= 21 && i % 3 == 1
+            if quit { status = "Expired" }
             lines.append("\(a),\(b),\(a.lowercased()).\(b.lowercased())\(i)@example.com,(415) 555-01\(10 + next(89)),\(next(3) == 0 ? "Old Mill" : "Riverside"),\(status),\(next(4) == 0 ? "Annual" : "Monthly"),\(f.string(from: joined)),\(f.string(from: visit))"
-                         + (former ? ",1000\(1000 + i)," : ""))
+                         + (former ? ",1000\(1000 + i),\(quit ? f.string(from: listDay.addingTimeInterval(day * 30)) : "")" : ""))
         }
         if former {
             // 96 people who left, from a week ago to a year and a half ago. A few can't be asked: no leaving date, or

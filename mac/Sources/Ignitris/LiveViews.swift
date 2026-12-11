@@ -28,6 +28,7 @@ struct LiveMainView: View {
             case .overview: OverviewView(ws: ws)
             case .report: ReportView(ws: ws)
             case .winbacks: LiveWinbacksView(ws: ws)
+            case .drifting: LiveWinbacksView(ws: ws, job: .drifting).id("drifting")
             case .members: LiveMembersView(ws: ws)
             case .setup: LiveSetupView(ws: ws)
             }
@@ -174,7 +175,7 @@ private struct LaunchStep: Identifiable {
             switch p.id {
             case "intro": "new people"
             case "saves": "members who ask to cancel"
-            case "winback": nil
+            case "winback", "drifting": nil
             default: p.people
             }
         }

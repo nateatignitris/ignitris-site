@@ -96,12 +96,20 @@ final class AppModel {
     private(set) var members: MemberRead?
     private(set) var membersStoredAt: Date?
     private(set) var membersSHA: String?
-    /// A gym's come-back lists: each as made, as handed over, and as counted.
-    private(set) var book = WinbackBook()
-    /// Who the newest member list lets the gym ask back next, and who it leaves out.
-    private(set) var winbackPool: WinbackPool?
-    /// The list on screen on the Win-backs page. Nil: the newest.
-    var winbackRound: Int?
+    /// A gym's lists, for each job: each as made, as handed over, and as counted.
+    private(set) var books: [ListJob: WinbackBook] = [:]
+    /// For each job, who the newest member list puts on the next list, and who it leaves out.
+    private(set) var pools: [ListJob: WinbackPool] = [:]
+    /// The list on screen on each job's page. None: the newest.
+    var shownLists: [ListJob: Int] = [:]
+    /// The come-back lists.
+    var book: WinbackBook { book(.winback) }
+    func book(_ job: ListJob) -> WinbackBook { books[job] ?? WinbackBook() }
+    var winbackPool: WinbackPool? { pools[.winback] }
+    var winbackRound: Int? {
+        get { shownLists[.winback] }
+        set { shownLists[.winback] = newValue }
+    }
     /// The open workspace's snapshot exactly as stored. What the screens read is built on it afresh.
     private var stored: Snapshot?
 
@@ -299,24 +307,28 @@ final class AppModel {
         let latest = try store.latestRead(for: rec, source: "members")
         let dec = JSONDecoder()
         let read = try latest.map { try dec.decode(MemberRead.self, from: $0.1) }
-        var book = WinbackBook()
+        var books: [ListJob: WinbackBook] = [:]
         if !rec.isSample {
-            book.rounds = try store.allReads(for: rec, source: Winback.listSource).map { try dec.decode(WinbackRound.self, from: $0.1) }
-            book.numbered = book.rounds.map(\.round).max() ?? 0
-            // A list set aside before it was handed over stays stored, and is no longer one of the gym's lists.
-            let dropped = Set(records.compactMap { r -> Int? in
-                if case .listDropped(_, let n) = r.event { return n }
-                return nil
-            })
-            book.rounds.removeAll { dropped.contains($0.round) }
-            for (_, d) in try store.allReads(for: rec, source: Winback.sentSource) {
-                let s = try dec.decode(WinbackSent.self, from: d)
-                book.sent[s.round] = s
-            }
-            // Oldest first, so the newest count of each list is the one kept.
-            for (_, d) in try store.allReads(for: rec, source: Winback.countSource) {
-                let c = try dec.decode(WinbackCount.self, from: d)
-                book.counts[c.round] = c
+            for job in ListJob.allCases {
+                var book = WinbackBook()
+                book.rounds = try store.allReads(for: rec, source: job.listSource).map { try dec.decode(WinbackRound.self, from: $0.1) }
+                book.numbered = book.rounds.map(\.round).max() ?? 0
+                // A list set aside before it was handed over stays stored, and is no longer one of the gym's lists.
+                let dropped = Set(records.compactMap { r -> Int? in
+                    if case .listDropped(let p, let n) = r.event, p == job.programID { return n }
+                    return nil
+                })
+                book.rounds.removeAll { dropped.contains($0.round) }
+                for (_, d) in try store.allReads(for: rec, source: job.sentSource) {
+                    let s = try dec.decode(WinbackSent.self, from: d)
+                    book.sent[s.round] = s
+                }
+                // Oldest first, so the newest count of each list is the one kept.
+                for (_, d) in try store.allReads(for: rec, source: job.countSource) {
+                    let c = try dec.decode(WinbackCount.self, from: d)
+                    book.counts[c.round] = c
+                }
+                books[job] = book
             }
         }
         self.store = store
@@ -325,8 +337,8 @@ final class AppModel {
         members = read
         membersStoredAt = latest?.0.at
         membersSHA = latest?.0.sha256
-        self.book = book
-        winbackRound = nil
+        self.books = books
+        shownLists = [:]
         build(records)
         ledger = try store.verify(rec)
         allWorkspaces = try store.workspaces()
@@ -340,7 +352,7 @@ final class AppModel {
         guard let rec = record, let snap = stored else { return }
         var ws: Workspace
         if rec.isSample {
-            winbackPool = nil
+            pools = [:]
             ws = Workspace(snapshot: snap, clock: WallClock(dayShift: WallClock.shift(asOf: snap.meta.asOf, now: Date())))
         } else {
             let on = Set(records.compactMap { r -> String? in
@@ -348,9 +360,17 @@ final class AppModel {
                 return nil
             })
             let off = snap.setup?.noWinbackOffers ?? [:]
-            let pool = members.map { Winback.pool($0, today: DateText.iso(now, calendar: WallClock.localCalendar), book: book, offLimits: off) }
-            winbackPool = pool
-            ws = Workspace(snapshot: snap.withWinbacks(book, pool: pool, turnedOn: on, now: now), clock: WallClock(dayShift: rec.dayShift))
+            let today = DateText.iso(now, calendar: WallClock.localCalendar)
+            var made = snap
+            var pools: [ListJob: WinbackPool] = [:]
+            for job in ListJob.allCases {
+                let book = book(job)
+                let pool = members.map { job == .winback ? Winback.pool($0, today: today, book: book, offLimits: off) : Drifting.pool($0, today: today, book: book) }
+                pools[job] = pool
+                made = made.withWinbacks(book, pool: pool, turnedOn: on, now: now, job: job)
+            }
+            self.pools = pools
+            ws = Workspace(snapshot: made, clock: WallClock(dayShift: rec.dayShift))
         }
         ws.replay(records)
         workspace = ws
@@ -359,17 +379,17 @@ final class AppModel {
     /// Shows what was just stored: ledger entries, and with them any of a newer member list, a list just made,
     /// its hand-over, or lists counted.
     func adopt(records: [Recorded], members read: (MemberRead, ReadRecord)? = nil, made: WinbackRound? = nil,
-               dropped: Int? = nil, sent: WinbackSent? = nil, counts: [WinbackCount] = []) throws {
+               dropped: (ListJob, Int)? = nil, sent: (ListJob, WinbackSent)? = nil, counts: [(ListJob, WinbackCount)] = []) throws {
         guard let store, let rec = record else { return }
         if let (m, r) = read {
             members = m
             membersStoredAt = r.at
             membersSHA = r.sha256
         }
-        if let made { book = book.with(made) }
-        if let dropped { book.rounds.removeAll { $0.round == dropped } }
-        if let sent { book.sent[sent.round] = sent }
-        for c in counts { book.counts[c.round] = c }
+        if let made { books[made.kind] = book(made.kind).with(made) }
+        if let (job, round) = dropped { books[job]?.rounds.removeAll { $0.round == round } }
+        if let (job, sent) = sent { books[job]?.sent[sent.round] = sent }
+        for (job, c) in counts { books[job]?.counts[c.round] = c }
         build((workspace?.history ?? []) + records)
         ledger = try store.verify(rec)
     }

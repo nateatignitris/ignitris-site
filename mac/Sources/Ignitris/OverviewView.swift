@@ -1100,8 +1100,9 @@ private struct ProgramColumn: View {
                 .padding(.top, 10)
 
             // The link and the count on one line, or the count under the link in a narrow column.
-            let link = PlainLink(live ? (listed ? "Open Win-backs" : "Open Getting started") : "Open \(prog.name)") {
-                if !live { model.go(.programs, program: prog.id) } else { model.liveScreen = listed ? .winbacks : .start }
+            let drifting = prog.id == Drifting.programID
+            let link = PlainLink(live ? (listed ? "Open \(prog.name)" : "Open Getting started") : "Open \(prog.name)") {
+                if !live { model.go(.programs, program: prog.id) } else { model.liveScreen = !listed ? .start : drifting ? .drifting : .winbacks }
             }
             let count = e.map { Text("\(Format.int($0.nt + $0.nc)) \(prog.people) counted").ov(13).foregroundStyle(Ov.text3).lineLimit(1).fixedSize() }
             ViewThatFits(in: .horizontal) {
@@ -1126,9 +1127,10 @@ private struct ProgramColumn: View {
         guard let e else {
             if live {
                 guard prog.proofs != nil else { return "This program needs daily data from your gym’s system, so it can’t run from member lists yet." }
+                let job = ListJob(program: prog.id) ?? .winback
                 switch standing {
-                case .none: return "No list has gone to the front desk yet. Results start 30 days after the first one does."
-                case .waiting: return "A list is with the front desk. Who came back is counted 30 days after it was handed over."
+                case .none: return "No list has gone to the front desk yet. Results start \(job.rules.window) days after the first one does."
+                case .waiting: return "A list is with the front desk. Who \(job == .drifting ? "stayed" : "came back") is counted \(job.rules.window) days after it was handed over."
                 case .early: return "Too few people so far to tell a real gain from chance. It builds up with every list."
                 case .open, .proven: return ""
                 }

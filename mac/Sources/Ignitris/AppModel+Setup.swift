@@ -4,7 +4,7 @@ import IgnitrisStore
 
 /// The screens of a gym that has set up but has no daily data yet.
 enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
-    case start, overview, winbacks, members, report, setup
+    case start, overview, winbacks, drifting, members, report, setup
     var id: String { rawValue }
 
     var title: String {
@@ -13,6 +13,7 @@ enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
         case .overview: "Overview"
         case .report: "Report"
         case .winbacks: "Win-backs"
+        case .drifting: "Drifting members"
         case .members: "Members"
         case .setup: "Your setup"
         }
@@ -24,6 +25,7 @@ enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
         case .overview: "square.grid.2x2"
         case .report: "chart.bar.doc.horizontal"
         case .winbacks: "arrow.counterclockwise"
+        case .drifting: "hourglass"
         case .members: "person.2"
         case .setup: "list.bullet.rectangle"
         }
@@ -340,21 +342,26 @@ extension AppModel {
             // what it shows about them are stored together: both, or neither.
             var reads: [(source: String, data: Data)] = [("members", data)]
             var events: [Event] = [.membersImported(file: t.fileName, members: mr.members.count, rows: mr.rows, sha256: sha)]
-            var counts: [WinbackCount] = []
-            for r in book.rounds {
-                guard let c = Winback.count(r, book: book, in: mr, sha256: sha) else { continue }
-                let counted = try enc.encode(c)
-                reads.append((Winback.countSource, counted))
-                events.append(.resultsCounted(program: Winback.programID, round: r.round, back: c.back.count, people: r.entries.count,
-                                              final: c.final, sha256: Store.sha256(counted)))
-                counts.append(c)
+            var counts: [(ListJob, WinbackCount)] = []
+            for job in ListJob.allCases {
+                let book = book(job)
+                for r in book.rounds {
+                    guard let c = Winback.count(r, book: book, in: mr, sha256: sha) else { continue }
+                    let counted = try enc.encode(c)
+                    reads.append((job.countSource, counted))
+                    events.append(.resultsCounted(program: job.programID, round: r.round, back: c.back.count, people: r.entries.count,
+                                                  final: c.final, sha256: Store.sha256(counted)))
+                    counts.append((job, c))
+                }
             }
             let (kept, recs) = try store.addReads(reads, events: events, actor: actor, at: now, workspace: rec)
             try adopt(records: recs, members: (mr, kept[0]), counts: counts)
             cancelReimport()
-            let back = counts.reduce(0) { $0 + $1.back.count }
+            let comeBack = counts.filter { $0.0 == .winback }.map(\.1), drift = counts.filter { $0.0 == .drifting }.map(\.1)
+            let back = comeBack.reduce(0) { $0 + $1.back.count }, stayed = drift.reduce(0) { $0 + $1.back.count }
             say("Imported \(mr.countWords) from \(t.fileName)."
-                + (counts.isEmpty ? "" : " \(Format.plural(back, "person", "people")) from your come-back \(counts.count == 1 ? "list" : "lists") \(back == 1 ? "is a member" : "are members") again."))
+                + (comeBack.isEmpty ? "" : " \(Format.plural(back, "person", "people")) from your come-back \(comeBack.count == 1 ? "list" : "lists") \(back == 1 ? "is a member" : "are members") again.")
+                + (drift.isEmpty ? "" : " \(Format.plural(stayed, "person", "people")) on your drifting \(drift.count == 1 ? "list" : "lists") \(stayed == 1 ? "is" : "are") still \(stayed == 1 ? "a member" : "members")."))
         } catch {
             problem = Problem(title: "That list wasn’t imported", message: "Nothing was changed. \(error)")
         }

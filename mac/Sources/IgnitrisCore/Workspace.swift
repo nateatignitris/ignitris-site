@@ -33,7 +33,7 @@ public enum Event: Codable, Sendable, Hashable {
     case membersImported(file: String, members: Int, rows: Int, sha256: String)
     /// A program the gym left off at setup was switched on.
     case programTurnedOn(program: String)
-    /// A come-back list was made and stored: who is on it, who stays on today's offer, and each person's offer.
+    /// A come-back or drifting list was made and stored: who is on it, who stays on today's offer, and each person's offer.
     /// `sha256` is the stored list's fingerprint, so the groups can't be redrawn later.
     case listMade(program: String, round: Int, people: Int, control: Int, sha256: String)
     /// A list was set aside before it was handed over: nobody was written to, and its people can go on the next
@@ -217,18 +217,24 @@ public struct Workspace: Sendable {
         case let .programTurnedOn(programID):
             log(r, program: programID, what: "Switched on \((programs[programID]?.name ?? GymSetup.info(programID).name).lowercased()).")
         case let .listMade(programID, round, people, control, _):
-            log(r, program: programID, what: "Made come-back list \(round): \(Format.plural(people, "former member", "former members")). "
+            let drifting = programID == Drifting.programID
+            log(r, program: programID, what: "Made \(Self.listName(programID)) \(round): "
+                + "\(drifting ? Format.plural(people, "member", "members") : Format.plural(people, "former member", "former members")). "
                 + "\(Format.plural(control, "stays", "stay")) on your usual offer so the gain can be measured.")
         case let .listDropped(programID, round):
-            log(r, program: programID, what: "Set come-back list \(round) aside before it was handed over. Nobody on it was written to, and they can go on the next list.")
+            log(r, program: programID, what: "Set \(Self.listName(programID)) \(round) aside before it was handed over. Nobody on it was written to, and they can go on the next list.")
         case let .listHandedOver(programID, round, people, file, _):
-            log(r, program: programID, what: "Handed over come-back list \(round) as \(file), with the offer for each of \(Format.plural(people, "person", "people")).")
+            log(r, program: programID, what: "Handed over \(Self.listName(programID)) \(round) as \(file), with the offer for each of \(Format.plural(people, "person", "people")).")
         case let .resultsCounted(programID, round, back, people, final, _):
+            let are = programID == Drifting.programID ? "are still members" : "are members again"
             log(r, program: programID, what: final
-                ? "Counted come-back list \(round): \(Format.int(Double(back))) of \(Format.int(Double(people))) are members again. Its result is settled."
-                : "Looked up come-back list \(round) in a newer member list: \(Format.int(Double(back))) of \(Format.int(Double(people))) are members again so far.")
+                ? "Counted \(Self.listName(programID)) \(round): \(Format.int(Double(back))) of \(Format.int(Double(people))) \(are). Its result is settled."
+                : "Looked up \(Self.listName(programID)) \(round) in a newer member list: \(Format.int(Double(back))) of \(Format.int(Double(people))) \(are) so far.")
         }
     }
+
+    /// "come-back list" or "drifting list", for the log.
+    static func listName(_ programID: String) -> String { programID == Drifting.programID ? "drifting list" : "come-back list" }
 
     private mutating func log(_ r: Recorded, program: String?, what: String) {
         state.log.append(LogEntry(id: r.seq, at: r.at, program: program, who: r.actor, what: what))
