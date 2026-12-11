@@ -730,6 +730,27 @@ do {
     check(pool.candidates.first?.member.lastVisit == nil, "a last visit that stands for the leaving day says nothing of whether they were still coming in")
     check(Drifting.pool(r, today: "2026-12-03").former == 3, "and nobody's membership is lost to a shared number")
 
+    // Named for the gym's locations, each file gives its people their location.
+    let named = try MemberTable.combining([("Contacts - downtown.csv", Data(downtown.utf8)), ("uptown_contacts.csv", Data(uptown.utf8))],
+                                          locations: ["Climb Co Downtown", "Climb Co Uptown"],
+                                          now: local("2026-12-03T09:00:00"), calendar: cal).table
+    let rn = named.read(mapping: named.guessMapping(), system: "Rock Gym Pro", now: local("2026-12-03T09:00:00"), calendar: cal)
+    check(rn.members.first { $0.name == "Ana Ruiz" }?.club == "Climb Co Downtown" && rn.members.first { $0.name == "Ben Cole" }?.club == "Climb Co Uptown"
+          && rn.byClub.map(\.count) == [2, 1], "each location's file gives its people that location: \(rn.members.map { "\($0.name) \($0.club)" })")
+    check(MemberTable.location(named: "Contacts Denver.csv", among: ["Movement Boulder", "Movement Denver RiNo"]) == "Movement Denver RiNo"
+          && MemberTable.location(named: "Movement contacts.csv", among: ["Movement Boulder", "Movement Denver RiNo"]) == nil
+          && MemberTable.location(named: "contacts.csv", among: ["Movement Boulder", "Movement Denver RiNo"]) == nil
+          && MemberTable.location(named: "Boulder and Denver.csv", among: ["Movement Boulder", "Movement Denver RiNo"]) == nil
+          && MemberTable.location(named: "Golden.csv", among: ["Golden"]) == "Golden",
+          "a file name points to one location only by that location's own words")
+    // What reading each file found is kept when the files are read as one.
+    let messy = downtown + "\n,,,,,,OK,10/01/2026\n5003,Fay,Lin,fay@example.com,4155550106,OK,31/31/2026\n5003,Fay,Lin,fay@example.com,4155550106,OK,10/03/2026\n"
+    let kept = try MemberTable.combining([("Downtown.csv", Data(messy.utf8)), ("Uptown.csv", Data(uptown.utf8))],
+                                         now: local("2026-12-03T09:00:00"), calendar: cal).table
+    let rk = kept.read(mapping: kept.guessMapping(), system: "Rock Gym Pro", now: local("2026-12-03T09:00:00"), calendar: cal)
+    check(rk.rows == 7 && rk.skippedNoName == 1 && rk.unreadableDates == 1 && rk.merged == 1 && rk.members.count == 5,
+          "rows, nameless rows, unreadable dates and merged rows count across the files: \(rk.rows) \(rk.skippedNoName) \(rk.unreadableDates) \(rk.merged) \(rk.members.count)")
+
     // The same report exported twice, a month apart, chosen together.
     let november = "Name,Email,Status\nAna Ruiz,ana@example.com,Active\nBen Cole,ben@example.com,Active\nCy Hart,cy@example.com,Active\n"
     let december = "Name,Email,Status\nAna Ruiz,ana@example.com,Terminated\nBen Cole,ben@example.com,Active\nCy Hart,cy@example.com,Active\n"

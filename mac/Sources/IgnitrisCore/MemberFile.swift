@@ -325,6 +325,20 @@ public struct MemberTable: Sendable {
     public let rows: [[String]]
     /// Row number of the heading in the file (some exports put a title above it).
     public let headerLine: Int
+    /// For a list made from several files (see `combining`): what reading those files found, which reading the
+    /// list made from them can't see again.
+    public var carried: Carried?
+
+    /// Rows read across the files a combined list was made from, with the rows skipped there for having no name and
+    /// the dates there that couldn't be read.
+    public struct Carried: Codable, Sendable, Equatable {
+        public var rows: Int
+        public var skippedNoName: Int
+        public var unreadableDates: Int
+        public init(rows: Int, skippedNoName: Int, unreadableDates: Int) {
+            self.rows = rows; self.skippedNoName = skippedNoName; self.unreadableDates = unreadableDates
+        }
+    }
 
     public init(fileName: String, data: Data) throws {
         guard !data.isEmpty else { throw ImportError("This file is empty.") }
@@ -504,7 +518,8 @@ public struct MemberTable: Sendable {
         // Kept apart from the leaving column's own heading, which the next import looks up as it is.
         if !moreEnds.isEmpty { columns[MemberRead.endedAlso] = moreEnds.map { headers[$0.column] }.joined(separator: " or ") }
         return MemberRead(file: fileName, readAt: DateText.isoTime(now, calendar: calendar), system: system, columns: columns,
-                          rows: rows.count, skippedNoName: noName, unreadableDates: badDates, members: Self.onePerPerson(members))
+                          rows: carried?.rows ?? rows.count, skippedNoName: noName + (carried?.skippedNoName ?? 0),
+                          unreadableDates: badDates + (carried?.unreadableDates ?? 0), members: Self.onePerPerson(members))
     }
 
     /// Some systems give a row for each membership, so one person can be on several rows: an old membership that
@@ -557,7 +572,11 @@ public struct MemberTable: Sendable {
     /// days in a list of memberships. Each file is read with the columns Ignitris finds in it, and the people in all
     /// of them are written out as one plain table, which is read like any other file. Rows that are plainly one
     /// person then become one member, standing as the files together say.
-    public static func combining(_ files: [(name: String, data: Data)], now: Date, calendar: Calendar = WallClock.localCalendar) throws -> (table: MemberTable, data: Data) {
+    ///
+    /// A file with no location column (Rock Gym Pro's, run at each location) takes its location from its own name,
+    /// where that names one of the gym's `locations` and no other.
+    public static func combining(_ files: [(name: String, data: Data)], locations: [String] = [], now: Date,
+                                 calendar: Calendar = WallClock.localCalendar) throws -> (table: MemberTable, data: Data) {
         guard files.count > 1 else { throw ImportError("Choose two or more files to read together.") }
         var tables: [MemberTable] = [], reads: [MemberRead] = []
         for f in files {
@@ -602,7 +621,9 @@ public struct MemberTable: Sendable {
         let anyEnded = reads.contains(where: hasEnded)
         var out = [["Name", "Email", "Phone", "Location", "Status", "Membership", "Joined", "Last Visit"] + (anyEnded ? ["Ended"] : []) + ["Member ID"]]
         for (i, read) in reads.enumerated() {
-            for m in read.members {
+            let place = read.columns[MemberField.club.rawValue] == nil ? location(named: files[i].name, among: locations) : nil
+            for var m in read.members {
+                if m.club.isEmpty, let place { m.club = place }
                 // A status the file gave stands as it is; one taken from a leaving date is worked out again from the
                 // date each time the list is read, so a leaving still to come counts once its day has passed.
                 let status = hasStatus(read) ? words[m.status] ?? ""
@@ -614,7 +635,26 @@ public struct MemberTable: Sendable {
         }
         let text = out.map { $0.map(CSV.quoted).joined(separator: ",") }.joined(separator: "\n") + "\n"
         let data = Data(text.utf8)
-        return (try MemberTable(fileName: files.map(\.name).joined(separator: " + "), data: data), data)
+        var table = try MemberTable(fileName: files.map(\.name).joined(separator: " + "), data: data)
+        table.carried = Carried(rows: reads.reduce(0) { $0 + $1.rows }, skippedNoName: reads.reduce(0) { $0 + $1.skippedNoName },
+                                unreadableDates: reads.reduce(0) { $0 + $1.unreadableDates })
+        return (table, data)
+    }
+
+    /// The one location a file's name points to: the location whose own words (those not shared by every location,
+    /// like the gym's name) appear most in the file name. "Contacts - Denver.csv" is Denver RiNo among Movement
+    /// Boulder and Movement Denver RiNo. Nil when no location's words are there, or two match equally.
+    public static func location(named fileName: String, among locations: [String]) -> String? {
+        func words(_ s: String) -> Set<String> {
+            Set(s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 1 })
+        }
+        let file = words((fileName as NSString).deletingPathExtension)
+        let each = locations.map(words)
+        let shared = locations.count > 1 ? each.dropFirst().reduce(each.first ?? []) { $0.intersection($1) } : []
+        let scored = locations.indices.map { (i: $0, score: each[$0].subtracting(shared).intersection(file).count) }
+        guard let best = scored.max(by: { $0.score < $1.score }), best.score > 0,
+              scored.filter({ $0.score == best.score }).count == 1 else { return nil }
+        return locations[best.i]
     }
 
     public static func status(_ raw: String) -> MemberStatus {

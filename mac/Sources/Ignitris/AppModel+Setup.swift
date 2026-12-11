@@ -89,6 +89,7 @@ extension AppModel {
                 s.step = .gym
                 s.reached = .review
                 s.importFile = nil
+                s.importCarried = nil
                 s.mapping = [:]
                 s.textsConsent = false
                 s.easyCancel = false
@@ -99,7 +100,8 @@ extension AppModel {
             }
         }
         if setupTable == nil, let name = setup?.importFile {
-            if let data = SetupDrafts.loadFile(), let t = try? MemberTable(fileName: name, data: data) {
+            if let data = SetupDrafts.loadFile(), var t = try? MemberTable(fileName: name, data: data) {
+                t.carried = setup?.importCarried
                 setupTable = t
                 refreshSetupPreview()
             } else {
@@ -180,12 +182,14 @@ extension AppModel {
         }
         readingFile = true
         let chosen = files
+        // A file with no location column can be named for one of the gym's locations.
+        let places = forSetup ? setup?.locations ?? [] : workspace?.meta.clubs ?? []
         Task {
             let result = await Task.detached(priority: .userInitiated) {
                 let files = chosen
                 return Result { () -> (MemberTable, Data) in
                     if files.count == 1 { return (try MemberTable(fileName: files[0].name, data: files[0].data), files[0].data) }
-                    let both = try MemberTable.combining(files, now: Date())
+                    let both = try MemberTable.combining(files, locations: places, now: Date())
                     return (both.table, both.data)
                 }
             }.value
@@ -200,6 +204,7 @@ extension AppModel {
                 }
                 setupTable = t
                 setup?.importFile = t.fileName
+                setup?.importCarried = t.carried
                 setup?.setMapping(t.guessMapping())
                 refreshSetupPreview()
                 orb(.reading, next: .found, at: .setup)
@@ -240,6 +245,7 @@ extension AppModel {
         setupTable = nil
         setupPreview = nil
         setup?.importFile = nil
+        setup?.importCarried = nil
         setup?.mapping = [:]
         SetupDrafts.removeFile()
     }

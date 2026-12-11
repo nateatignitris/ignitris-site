@@ -71,7 +71,7 @@ public enum MemberSystem: String, CaseIterable, Codable, Sendable, Identifiable 
         case .arketa: "In Arketa, export Client’s Last Visit and All Subscriptions, with Client ID and Email ticked. Choose both files together."
         case .glofox: "In Glofox, export the Lost members report for a custom period from your opening day, and the Members report. Choose both files together."
         case .zenPlanner: "In Zen Planner, make a People report with Status, Signup Date and Last Att. Date ticked and the default filters removed, then export it as CSV."
-        case .rockGymPro: "In Rock Gym Pro, run a Customer Query for Customer Type MEMBER with no status limit, then save a Contact List Report as CSV. With more than one location, do this at each and choose the files together."
+        case .rockGymPro: "In Rock Gym Pro, run a Customer Query for Customer Type MEMBER with no status limit, then save a Contact List Report as CSV. With more than one location, do this at each, put the location’s name in each file’s name (like Contacts Denver.csv), and choose the files together."
         case .redpoint: "In Redpoint HQ, export the membership tenure report (Insights, Reports, Standard Reports, Contracts) as a CSV or Excel file."
         case .other: "In \(named), export your member list with former members too, as a CSV or Excel file."
         case .clubAutomation: "In \(name), export your member list with former members too, as a CSV or Excel file."
@@ -176,6 +176,8 @@ public struct GymSetup: Codable, Sendable, Equatable {
     public var siteNumber: String { siteID.filter { !$0.isWhitespace } }
     /// The name of the member file brought in, if any. The file itself is kept beside the draft.
     public var importFile: String?
+    /// For a member list read from several files: what reading those files found (see `MemberTable.carried`).
+    public var importCarried: MemberTable.Carried?
     /// Ignitris field (raw value) → column number in the file.
     public var mapping: [String: Int] = [:]
 
