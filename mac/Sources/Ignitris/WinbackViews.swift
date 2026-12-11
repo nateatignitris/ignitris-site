@@ -502,9 +502,9 @@ struct LiveWinbacksView: View {
             if let c = book.counts[r.round] {
                 if drifting {
                     let gone = n - c.back.count
-                    title = gone == 0 ? "All \(n) are still members so far" : "\(gone) of \(n) \(gone == 1 ? "has" : "have") left so far"
+                    title = gone == 0 ? "All \(Format.int(Double(n))) are still members so far" : "\(Format.int(Double(gone))) of \(Format.int(Double(n))) \(gone == 1 ? "has" : "have") left so far"
                 } else {
-                    title = "\(c.back.count) of \(n) \(c.back.count == 1 ? "is a member" : "are members") again so far"
+                    title = "\(Format.int(Double(c.back.count))) of \(Format.int(Double(n))) \(c.back.count == 1 ? "is a member" : "are members") again so far"
                 }
                 sub = "Going by the member list brought in \(WinbackWords.day(c.countedDay)). The result settles with a member list imported on or after \(WinbackWords.day(settles))"
                     + (drifting ? ", \(window) days after the list was saved: whoever is still a member then stayed." : ".")
@@ -522,9 +522,10 @@ struct LiveWinbacksView: View {
             state = "Settled \(WinbackWords.day(c?.countedDay ?? ""))"
             let backs = facts.back[0] + facts.back[1]
             let verb = drifting ? "stayed" : "came back"
-            title = "\(backs) of \(n) \(verb)"
+            title = "\(Format.int(Double(backs))) of \(Format.int(Double(n))) \(verb)"
             func rate(_ a: Int, _ b: Int) -> String { b > 0 ? " (\(WinbackWords.rate(a, of: b)))" : "" }
-            sub = "With the offers Ignitris chose, \(facts.back[0]) of \(facts.ignitris) \(verb)\(rate(facts.back[0], facts.ignitris)). On your usual offer, \(facts.back[1]) of \(facts.control) did\(rate(facts.back[1], facts.control))."
+            func k(_ n: Int) -> String { Format.int(Double(n)) }
+            sub = "With the offers Ignitris chose, \(k(facts.back[0])) of \(k(facts.ignitris)) \(verb)\(rate(facts.back[0], facts.ignitris)). On your usual offer, \(k(facts.back[1])) of \(k(facts.control)) did\(rate(facts.back[1], facts.control))."
             quiet = Act(title: "Save the File Again…") { model.saveWinbackFileAgain(r) }
             if canAsk > 0, book.waiting == nil {
                 go = Act(title: "Make the Next List") { model.makeList(job) }
@@ -770,8 +771,8 @@ private struct WinbackCell: View {
                                 detail: drifting ? "Too few people have left to tell yet. Nothing is owed." : "Too few people back to tell yet. Nothing is owed.")
             }
             return [Number(label: verb.upperFirst, value: Format.int(Double(facts.back[0] + facts.back[1])), detail: "Of \(Format.plural(facts.people, "person", "people")) on list \(r.round)."),
-                    Number(label: "With Ignitris’s offers", value: rate(facts.back[0], facts.ignitris), detail: "\(facts.back[0]) of \(facts.ignitris) \(verb)."),
-                    Number(label: "On your usual offer", value: rate(facts.back[1], facts.control), detail: "\(facts.back[1]) of \(facts.control) \(verb)."),
+                    Number(label: "With Ignitris’s offers", value: rate(facts.back[0], facts.ignitris), detail: "\(Format.int(Double(facts.back[0]))) of \(Format.int(Double(facts.ignitris))) \(verb)."),
+                    Number(label: "On your usual offer", value: rate(facts.back[1], facts.control), detail: "\(Format.int(Double(facts.back[1]))) of \(Format.int(Double(facts.control))) \(verb)."),
                     proven]
         }
     }

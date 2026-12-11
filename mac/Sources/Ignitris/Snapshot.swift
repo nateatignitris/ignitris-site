@@ -489,7 +489,7 @@ enum ScreenShots {
     private static func filledSetup(owner: String) -> GymSetup {
         var s = GymSetup.blank(owner: owner)
         s.business = "Riverside Strength"
-        s.locations = ["Riverside", "Old Mill"]
+        s.locations = places
         // The same count as the made-up member list below, so the pictures never show two totals.
         s.members = 184
         s.dues = 59
@@ -500,6 +500,17 @@ enum ScreenShots {
         s.textsConsent = true
         s.easyCancel = true
         return s
+    }
+
+    /// The made-up gym's locations: two, or as many as `--locations` asks for (up to ten), for a group's pictures.
+    private static let places: [String] = {
+        let all = ["Riverside", "Old Mill", "Eastgate", "Harbor Point", "Cedar Park", "Oak Hill", "Kingsway", "Brookside", "Lakeview", "Fairview"]
+        return Array(all.prefix(min(10, max(2, Int(argument("--locations") ?? "") ?? 2))))
+    }()
+
+    /// A location for the made-up person drawn `draw` (0, 1 or 2), the same as ever for two locations.
+    private static func place(_ draw: Int, _ i: Int) -> String {
+        places.count == 2 ? (draw == 0 ? "Old Mill" : "Riverside") : places[(draw * 7 + i) % places.count]
     }
 
     /// The day the made-up lists are written from: fixed for a run, so a later list has the same people in it.
@@ -547,7 +558,7 @@ enum ScreenShots {
             // Of those who had stopped coming in, about one in three has since cancelled.
             let quit = drifted && status == "Active" && gap >= 21 && i % 3 == 1
             if quit { status = "Expired" }
-            lines.append("\(a),\(b),\(a.lowercased()).\(b.lowercased())\(i)@example.com,(415) 555-01\(10 + next(89)),\(next(3) == 0 ? "Old Mill" : "Riverside"),\(status),\(next(4) == 0 ? "Annual" : "Monthly"),\(f.string(from: joined)),\(f.string(from: visit))"
+            lines.append("\(a),\(b),\(a.lowercased()).\(b.lowercased())\(i)@example.com,(415) 555-01\(10 + next(89)),\(place(next(3), i)),\(status),\(next(4) == 0 ? "Annual" : "Monthly"),\(f.string(from: joined)),\(f.string(from: visit))"
                          + (former ? ",1000\(1000 + i),\(quit ? f.string(from: listDay.addingTimeInterval(day * 30)) : "")" : ""))
         }
         if former {
@@ -561,7 +572,7 @@ enum ScreenShots {
                 let joined = left.addingTimeInterval(-day * Double(stayed))
                 let idle = [0, 1, 3, 6, 12, 25, 45, 80][next(8)]
                 let visit = left.addingTimeInterval(-day * Double(min(idle, stayed)))
-                let club = next(3) == 0 ? "Old Mill" : "Riverside", plan = next(4) == 0 ? "Annual" : "Monthly"
+                let club = place(next(3), i), plan = next(4) == 0 ? "Annual" : "Monthly"
                 // Drawn in the order they always were, so the small gym's people stay who they are.
                 let hasPhone = next(5) != 0
                 let roll = hasPhone ? next(89) : 0
