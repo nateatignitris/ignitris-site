@@ -627,7 +627,11 @@ winbacks: do {
 
     // Who a person is, from one list to the next.
     let ava = ImportedMember(id: 7, name: "Ava  Párk", email: " Ava.Park@Example.com ", phone: "+1 (415) 555-0134", number: "MB-0042")
-    check(Identity.keys(ava) == ["#mb0042", "e:ava.park@example.com|avapark", "p:4155550134|avapark"], "known by number, email and phone: \(Identity.keys(ava))")
+    check(Identity.keys(ava) == ["#mb0042", "e:ava.park@example.com|avapark", "p:4155550134|avapark", "e:ava.park@example.com|~avapark", "p:4155550134|~avapark"],
+          "known by number, email and phone, in either name order: \(Identity.keys(ava))")
+    var flipped = ava
+    flipped.name = "Park, Ava"; flipped.number = nil
+    check(!Set(Identity.keys(ava)).isDisjoint(with: Identity.keys(flipped)), "\"Park, Ava\" in one export is Ava Park in another")
     check(Identity.keys(ImportedMember(id: 1, name: "No Contact")).isEmpty, "with no number, email or phone there is no way to know someone again")
 
     // A gym with a joining fee: no offer, fee waived ($50), fee waived and a month free ($90). Over $60 needs a yes.
@@ -713,7 +717,7 @@ winbacks: do {
     check(tried > 0 && Double(tried) / Double(ig1.count) < Winback.tryingShare && Set(ig1.map(\.given)) == [0, 1, 2], "some get another offer, so every offer is tried: \(tried) of \(ig1.count)")
     check(r1.entries.filter { r1.needsYes($0) }.allSatisfy { $0.given == 2 && !$0.control } && r1.entries.contains { r1.needsYes($0) }, "only offers over the limit need a yes")
     check(r1.entries.filter { r1.needsYes($0) }.allSatisfy { r1.fallback($0) == 1 }, "without a yes, the best offer under the limit goes out")
-    check(r1.entries.first { $0.name == "Phone Only" }.map { $0.email.isEmpty && $0.keys.count == 1 } == true, "someone with only a phone is on the list too")
+    check(r1.entries.first { $0.name == "Phone Only" }.map { $0.email.isEmpty && $0.keys.allSatisfy { $0.hasPrefix("p:") } } == true, "someone with only a phone is on the list too")
 
     // A month's limit: the list is made to fit it.
     var book0 = WinbackBook()

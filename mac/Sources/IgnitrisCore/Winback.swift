@@ -81,16 +81,22 @@ public enum Identity {
         return String(String.UnicodeScalarView(digits.suffix(10)))
     }
 
+    /// The name's words in alphabetical order, so "Ruiz, Ana" from one export and "Ana Ruiz" from another are one name.
+    static func anyOrder(_ s: String) -> String {
+        s.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map { fold(String($0)) }.filter { !$0.isEmpty }.sorted().joined()
+    }
+
     /// Every way this person can be recognised, surest first. Empty when the list gives no way at all.
+    /// The keys that ignore the name's word order come last: lists made before they existed still match on the others.
     public static func keys(_ m: ImportedMember) -> [String] {
-        let name = fold(m.name)
-        var out: [String] = []
+        let name = fold(m.name), loose = "~" + anyOrder(m.name)
+        var out: [String] = [], more: [String] = []
         if let n = m.number.map(fold), !n.isEmpty { out.append("#\(n)") }
         let email = m.email.trimmed.lowercased()
-        if !email.isEmpty { out.append("e:\(email)|\(name)") }
+        if !email.isEmpty { out.append("e:\(email)|\(name)"); more.append("e:\(email)|\(loose)") }
         let p = phone(m.phone)
-        if p.count >= 7 { out.append("p:\(p)|\(name)") }
-        return out
+        if p.count >= 7 { out.append("p:\(p)|\(name)"); more.append("p:\(p)|\(loose)") }
+        return out + more
     }
 }
 
