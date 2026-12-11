@@ -147,7 +147,9 @@ public struct GymSetup: Codable, Sendable, Equatable {
         ProgramSetup(id: "winback", on: false, today: "none"),
     ]
 
-    public static let controlChoices = [10, 15, 20, 25, 30]
+    /// The shares a gym can keep on today's offers. One in two proves a gain with about a third fewer people than
+    /// one in five; the share is set once, before the first list, so every list is split the same way.
+    public static let controlChoices = [10, 15, 20, 25, 30, 50]
 
     // MARK: Programs and offers
 

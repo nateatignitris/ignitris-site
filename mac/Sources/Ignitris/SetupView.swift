@@ -1493,7 +1493,7 @@ struct OffersStep: View {
                      help: "These people are the comparison group. They are chosen at random and keep getting what you offer today.") {
                 let share = Segments(options: GymSetup.controlChoices.map { ($0, "\($0)%") }, selection: s.control)
                     .accessibilityLabel("Share kept on your usual offer")
-                let why = Text("A bigger share proves the result sooner. A smaller one gives Ignitris’s offers to more people. Ignitris is paid 20% of the extra money it proves, and nothing if there is none.")
+                let why = Text("A bigger share proves the result sooner: keeping half needs about a third fewer people than keeping one in five. A smaller one gives Ignitris’s offers to more people. Ignitris is paid 20% of the extra money it proves, and nothing if there is none.")
                     .textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 if width >= 640 * scale {
                     HStack(alignment: .center, spacing: 20) { share; why }

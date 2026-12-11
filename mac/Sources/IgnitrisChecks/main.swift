@@ -562,6 +562,14 @@ winbacks: do {
     check(r1.entries.map(\.id) == (1...n1).map { "w1-\($0)" } && Set(r1.entries.map(\.name)).count == n1, "each person once, numbered in name order")
     check(r1.controls == Int((0.2 * Double(n1)).rounded()), "exactly a fifth stay on today's offer: \(r1.controls) of \(n1)")
     check(r1.entries.filter(\.control).allSatisfy { $0.given == 0 && !$0.trying }, "the comparison group gets what the gym gives today")
+    // A gym that keeps one in two proves a gain with about a third fewer people (1/(0.5*0.5) = 4 against
+    // 1/(0.8*0.2) = 6.25 for the same spread), at the price of fewer people getting Ignitris's offers.
+    var halfProg = prog; halfProg.controlShare = 0.5
+    let half = Winback.make(from: list1, sha256: sha1, program: halfProg, approvalOver: 60, dues: 40, seed: "gym-1", now: now, calendar: cal)
+    check(half.controls == Int((0.5 * Double(n1)).rounded()) && half.controlShare == 0.5 && half.entries.count == n1,
+          "a gym that keeps one in two keeps half of each list: \(half.controls) of \(n1)")
+    check(GymSetup.controlChoices.contains(50) && GymSetup.controlChoices.contains(GymSetup().control) && GymSetup().control == 20,
+          "setup offers one in two, and one in five stays the usual choice")
     check(again.entries == r1.entries, "the same list, made again, is the same to the letter")
     check(Set(other.entries.filter(\.control).map(\.name)) != Set(r1.entries.filter(\.control).map(\.name)), "another gym's shuffle picks other people")
     let ig1 = r1.entries.filter { !$0.control }
