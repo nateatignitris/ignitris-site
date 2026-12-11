@@ -1647,6 +1647,13 @@ private struct ReportPageTwo: View {
                         }
                     }
                     .frame(width: 226, alignment: .topLeading)
+                } else if listed, let intro, let clubs = intro.byClub, clubs.count > 1 {
+                    VStack(alignment: .leading, spacing: 0) {
+                        heading("\(site.upperFirst) by \(site)")
+                        para("Each \(site)’s own comparison. Fewer people make a wider range, so one \(site) is seldom proven on its own.")
+                        locations(intro, clubs)
+                    }
+                    .frame(width: 226, alignment: .topLeading)
                 }
             }
 
@@ -1712,6 +1719,43 @@ private struct ReportPageTwo: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(name).paperCaption(Ink.muted, size: 6.4).fixedSize().frame(width: 132, alignment: .leading)
             Text(code).font(.ig(6.6, mono: true)).foregroundStyle(Ink.muted).lineLimit(1)
+        }
+    }
+
+    private let site = "location"
+
+    /// A gym's own result at each location: who did what in each group, and the gain per person with its likely
+    /// range once both groups there are large enough to tell anything.
+    private func locations(_ prog: Program, _ clubs: [ClubTotals]) -> some View {
+        let verb = prog.id == Drifting.programID ? "stayed" : "back"
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text(site.upperFirst).paperCaption()
+                Spacer(minLength: 6)
+                Text("Gain per \(prog.person)").paperCaption().fixedSize()
+            }
+            .padding(.bottom, 4)
+            Rectangle().fill(Ink.text.opacity(0.55)).frame(height: 0.75)
+            ForEach(clubs, id: \.club) { c in
+                let e = prog.estimate(club: c)
+                let told = Winback.enough(n: c.n, s: c.s) && e != nil
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(c.club).fontWeight(.medium).lineLimit(1)
+                        Spacer(minLength: 6)
+                        if let e, told {
+                            Text("\(Format.usdSigned(e.lo)) to \(Format.usdSigned(e.hi))").foregroundStyle(e.lo > 0 ? Ink.green : Ink.text).fixedSize()
+                        } else {
+                            Text("Too few to tell").foregroundStyle(Ink.muted).fixedSize()
+                        }
+                    }
+                    .font(.ig(8.8)).monospacedDigit()
+                    Text("Ignitris \(Format.int(c.s[0])) of \(Format.int(c.n[0])) \(verb) · usual \(Format.int(c.s[1])) of \(Format.int(c.n[1]))")
+                        .font(.ig(7.8)).monospacedDigit().foregroundStyle(Ink.muted).lineLimit(1)
+                }
+                .padding(.vertical, 3.6)
+                Rectangle().fill(Ink.rule).frame(height: 0.75)
+            }
         }
     }
 
