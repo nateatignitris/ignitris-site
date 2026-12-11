@@ -682,12 +682,18 @@ public enum Winback {
             let stage = book.stage(r)
             let back = book.back(r)
             out.people += r.entries.count
+            // On a drifting list `back` is who stayed, known only once the result settles; who has left shows at
+            // the first newer member list.
+            let drifting = r.kind == .drifting
+            let counted = book.counts[r.round] != nil
             for e in r.entries {
+                let isBack = back.contains(e.id) && (!drifting || stage == .settled)
+                let isGone = drifting ? counted && !back.contains(e.id) : stage == .settled && !back.contains(e.id)
                 if e.control {
                     out.kept += 1
-                    if back.contains(e.id) { out.keptBack += 1 }
+                    if isBack { out.keptBack += 1 }
                 } else if stage != .made {
-                    if back.contains(e.id) { out.back += 1 } else if stage == .settled { out.notBack += 1 } else { out.asked += 1 }
+                    if isBack { out.back += 1 } else if isGone { out.notBack += 1 } else { out.asked += 1 }
                 }
             }
             if let sent = book.sent[r.round] { out.lastSent = max(out.lastSent ?? "", sent.sentDay) }

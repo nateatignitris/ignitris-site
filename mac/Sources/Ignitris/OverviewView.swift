@@ -19,6 +19,18 @@ struct OverviewView: View {
 
     private var prog: Program? { ws.lead }
 
+    /// A gym's own lists: one panel for each job that is switched on, come-back lists when none is.
+    @ViewBuilder private var lists: some View {
+        let on = ListJob.allCases.filter { ws.programs[$0.programID] != nil }
+        let jobs = on.isEmpty ? [ListJob.winback] : on
+        VStack(alignment: .leading, spacing: 28) {
+            ForEach(Array(jobs.enumerated()), id: \.element) { i, job in
+                if i > 0 { PlainRule() }
+                ListsBlock(ws: ws, job: job)
+            }
+        }
+    }
+
     var body: some View {
         GeometryReader { geo in
             let inner = max(min(geo.size.width, PageSize.widest) - PageSize.side * 2, 320)
@@ -40,7 +52,7 @@ struct OverviewView: View {
                                 ImpactBlock(ws: ws, all: all, range: range)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                 Group {
-                                    if live { ListsBlock(ws: ws) } else { OffersBlock(ws: ws, day: $day) }
+                                    if live { lists } else { OffersBlock(ws: ws, day: $day) }
                                 }
                                 .frame(width: column).frame(maxHeight: .infinity, alignment: .topLeading)
                             }
@@ -49,7 +61,7 @@ struct OverviewView: View {
                             VStack(alignment: .leading, spacing: 32) {
                                 ImpactBlock(ws: ws, all: all, range: range)
                                 PlainRule()
-                                if live { ListsBlock(ws: ws) } else { OffersBlock(ws: ws, day: $day) }
+                                if live { lists } else { OffersBlock(ws: ws, day: $day) }
                             }
                         }
                     }
@@ -669,8 +681,12 @@ private struct ListsBlock: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
     let ws: Workspace
+    var job: ListJob = .winback
 
-    private var lists: ListsSummary { ws.programs[Winback.programID]?.lists ?? ListsSummary() }
+    private var lists: ListsSummary { ws.programs[job.programID]?.lists ?? ListsSummary() }
+    private var drifting: Bool { job == .drifting }
+    private var screen: LiveScreen { drifting ? .drifting : .winbacks }
+    private var open: String { drifting ? "Open Drifting members" : "Open Win-backs" }
 
     /// Everyone on a list, in the order things happen to them.
     private func rows(_ l: ListsSummary) -> [FlowRow] {
@@ -682,8 +698,8 @@ private struct ListsBlock: View {
             if rest > 0 { out.append(FlowRow(id: "scheduled", title: "Ready to hand over", count: rest)) }
         }
         if l.asked > 0 { out.append(FlowRow(id: "delivered", title: "With the front desk", count: l.asked)) }
-        if l.back > 0 || l.settled > 0 { out.append(FlowRow(id: "back", title: "Back as members", count: l.back)) }
-        if l.notBack > 0 { out.append(FlowRow(id: "lost", title: "Not back", count: l.notBack)) }
+        if l.back > 0 || l.settled > 0 { out.append(FlowRow(id: "back", title: drifting ? "Stayed" : "Back as members", count: l.back)) }
+        if l.notBack > 0 { out.append(FlowRow(id: "lost", title: drifting ? "Have left" : "Not back", count: l.notBack)) }
         if l.kept > 0 { out.append(FlowRow(id: "kept", title: "Kept for comparison", count: l.kept)) }
         return out
     }
@@ -693,7 +709,7 @@ private struct ListsBlock: View {
         let list = rows(l)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Text("Come-back lists").ov(14, .semibold).foregroundStyle(Ov.text)
+                Text(drifting ? "Drifting lists" : "Come-back lists").ov(14, .semibold).foregroundStyle(Ov.text)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if l.made > 0 { Text(Format.plural(l.made, "list", "lists")).ov(13).foregroundStyle(Ov.text3) }
@@ -709,7 +725,7 @@ private struct ListsBlock: View {
                     Text(l.made == 1 ? "people on your list" : "people on your lists").ov(13).foregroundStyle(Ov.text3).lineLimit(1)
                 }
                 .padding(.top, 8)
-                CountedList(rows: list, color: { Self.color($0.id) }, help: { _ in "Open Win-backs" }, open: { _ in model.liveScreen = .winbacks })
+                CountedList(rows: list, color: { Self.color($0.id) }, help: { _ in open }, open: { _ in model.liveScreen = screen })
                     .padding(.top, 22)
             }
 
@@ -724,7 +740,7 @@ private struct ListsBlock: View {
             .frame(minHeight: 42 * min(scale, 1.2))
             .accessibilityElement(children: .combine)
             HStack(spacing: 14) {
-                Button(next.button) { model.liveScreen = .winbacks }
+                Button(next.button) { model.liveScreen = screen }
                     .buttonStyle(OvButtonStyle(primary: next.primary))
                 Spacer(minLength: 0)
             }
@@ -737,20 +753,28 @@ private struct ListsBlock: View {
         if l.canAsk > 0 {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("\(l.canAsk)").ov(26).foregroundStyle(Ov.text)
-                Text(l.canAsk == 1 ? "person can be asked back" : "people can be asked back").ov(13).foregroundStyle(Ov.text3)
+                Text(drifting ? (l.canAsk == 1 ? "member has stopped coming in" : "members have stopped coming in")
+                              : l.canAsk == 1 ? "person can be asked back" : "people can be asked back").ov(13).foregroundStyle(Ov.text3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 8)
         } else {
             Text("No lists yet").ov(26).foregroundStyle(Ov.text).padding(.top, 8)
         }
-        Text(model.winbackProgram == nil
+        Text(drifting ? driftingNote(l) : model.winbackProgram == nil
              ? "Win-backs are not switched on yet. Once they are, Ignitris makes a list of former members to ask back from your member list."
              : l.canAsk > 0 ? "A list picks who to ask, keeps some on your usual offer so the gain can be measured, and chooses an offer for everyone else."
                             : "Nobody in your newest member list can be asked back today. People can be asked from 30 days after they leave.")
             .ov(14).foregroundStyle(Ov.text2).lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 6)
+    }
+
+    private func driftingNote(_ l: ListsSummary) -> String {
+        model.program(.drifting) == nil
+            ? "Drifting members are not switched on yet. Once they are, Ignitris lists members who have stopped coming in from your member list."
+            : l.canAsk > 0 ? "A list picks who to reach, keeps some on your usual offer so the gain can be measured, and chooses what to offer everyone else."
+                           : "Nobody in your newest member list has stopped coming in. Members are listed after a month without a visit, or two weeks when new."
     }
 
     private struct Next {
@@ -762,21 +786,21 @@ private struct ListsBlock: View {
         if let c = l.toCheck {
             let yes = min(ws.pendingApprovals, c.people - c.kept)
             return Next(label: "Next step", value: "Check list \(c.round)",
-                        button: yes > 0 ? "Review \(Format.plural(yes, "Offer", "Offers"))" : "Open Win-backs", primary: true)
+                        button: yes > 0 ? "Review \(Format.plural(yes, "Offer", "Offers"))" : open, primary: true)
         }
         if let w = l.waiting {
             let ready = w.settles <= model.today
             return Next(label: ready ? "Ready to count" : "Result can be counted from",
-                        value: ready ? "Bring in a newer member list" : WinbackWords.day(w.settles), button: "Open Win-backs", primary: false)
+                        value: ready ? "Bring in a newer member list" : WinbackWords.day(w.settles), button: open, primary: false)
         }
-        if model.winbackProgram == nil {
-            return Next(label: "Next step", value: "Switch on win-backs", button: "Open Win-backs", primary: true)
+        if model.program(job) == nil {
+            return Next(label: "Next step", value: drifting ? "Switch on drifting members" : "Switch on win-backs", button: open, primary: true)
         }
         if l.made == 0, l.canAsk > 0 {
             return Next(label: "Next step", value: "Make your first list", button: "Make a list", primary: true)
         }
-        return Next(label: "Can be asked back now", value: Format.plural(l.canAsk, "person", "people"),
-                    button: l.canAsk > 0 ? "Make a list" : "Open Win-backs", primary: false)
+        return Next(label: drifting ? "Stopped coming in now" : "Can be asked back now", value: Format.plural(l.canAsk, "person", "people"),
+                    button: l.canAsk > 0 ? "Make a list" : open, primary: false)
     }
 
     /// One colour for each place a person can stand: amber waits for a person, as on every screen, and green is
@@ -801,6 +825,10 @@ private struct ListsBlock: View {
     let today: String
 
     private var lists: ListsSummary { prog?.lists ?? ListsSummary() }
+    private var drifting: Bool { prog?.id == Drifting.programID }
+    /// Days a list is with the front desk before its result can be counted.
+    private var days: Int { (prog.flatMap { ListJob(program: $0.id) } ?? .winback).rules.window }
+    private var counts: String { drifting ? "counts who stayed" : "counts who came back" }
 
     func headline(_ s: Standing) -> String {
         switch s {
@@ -818,19 +846,24 @@ private struct ListsBlock: View {
         switch s {
         case .none:
             if prog == nil { return "Results show here once win-backs are on and your first list has been with the front desk for 30 days." }
-            if let c = l.toCheck { return "List \(c.round) is ready to check. Results start 30 days after it goes to the front desk, when a newer member list shows who came back." }
-            return "Results start 30 days after your first list goes to the front desk, when a newer member list shows who came back."
+            let shows = drifting ? "who stayed" : "who came back"
+            if let c = l.toCheck { return "List \(c.round) is ready to check. Results start \(days) days after it goes to the front desk, when a newer member list shows \(shows)." }
+            return "Results start \(days) days after your first list goes to the front desk, when a newer member list shows \(shows)."
         case .waiting:
             guard let w = l.waiting else { return "" }
             let out = "\(l.out == 1 ? "Your list" : "List \(w.round)") went to the front desk on \(WinbackWords.day(w.sent))."
-            let soFar = w.backSoFar.map { " \(Format.plural($0, "person is", "people are")) a member again so far." } ?? ""
+            let soFar = w.backSoFar.map {
+                drifting ? " \(Format.plural(w.people - $0, "person has", "people have")) left so far." : " \(Format.plural($0, "person is", "people are")) a member again so far."
+            } ?? ""
             return w.settles <= today
-                ? "\(out) It has had its 30 days: bring in a member list exported today and Ignitris counts who came back.\(soFar)"
-                : "\(out) Bring in a member list exported on or after \(WinbackWords.day(w.settles)) and Ignitris counts who came back.\(soFar)"
+                ? "\(out) It has had its \(days) days: bring in a member list exported today and Ignitris \(counts).\(soFar)"
+                : "\(out) Bring in a member list exported on or after \(WinbackWords.day(w.settles)) and Ignitris \(counts).\(soFar)"
         case .early:
             guard let e = prog.flatMap({ ws.estimate($0) }) else { return "" }
             let need = prog.flatMap { ws.peopleNeeded($0) }.map { " At this rate it takes about \(Format.int(Double($0))) people on your lists." } ?? " It builds up with every list."
-            return "\(Self.of(e.ignitris)) Ignitris chose an offer for \(e.ignitris.successes == 1 ? "is a member" : "are members") again, and \(Self.of(e.control)) kept on your usual offer. That is too few people to tell a real gain from chance, so nothing is owed.\(need)"
+            let are = drifting ? (e.ignitris.successes == 1 ? "is still a member" : "are still members")
+                               : (e.ignitris.successes == 1 ? "is a member again" : "are members again")
+            return "\(Self.of(e.ignitris)) Ignitris chose an offer for \(are), and \(Self.of(e.control)) kept on your usual offer. That is too few people to tell a real gain from chance, so nothing is owed.\(need)"
         case .open:
             return "The likely range still includes zero, so nothing is owed."
         case .proven:
@@ -849,14 +882,15 @@ private struct ListsBlock: View {
             // Nothing to count yet, so the foot of the card says how a result comes about.
             return [(label: "First", value: "Make a list"),
                     (label: "Then", value: "Hand it to the front desk"),
-                    (label: "30 days later", value: "Count who came back")]
+                    (label: "\(days) days later", value: drifting ? "Count who stayed" : "Count who came back")]
         case .waiting:
-            return [(label: "Asked back", value: Format.plural(l.asked + l.back, "person", "people")),
+            return [(label: drifting ? "Reached" : "Asked back", value: Format.plural(l.asked + l.back + (drifting ? l.notBack : 0), "person", "people")),
                     (label: "Kept for comparison", value: Format.plural(l.kept, "person", "people"))]
         case .early, .open, .proven:
             guard let e = prog.flatMap({ ws.estimate($0) }) else { return [] }
-            return [("Back, with an offer from Ignitris", "\(Format.int(e.ignitris.successes)) of \(Format.int(e.ignitris.n))"),
-                    ("Back, on your usual offer", "\(Format.int(e.control.successes)) of \(Format.int(e.control.n))")]
+            let word = drifting ? "Stayed" : "Back"
+            return [("\(word), with an offer from Ignitris", "\(Format.int(e.ignitris.successes)) of \(Format.int(e.ignitris.n))"),
+                    ("\(word), on your usual offer", "\(Format.int(e.control.successes)) of \(Format.int(e.control.n))")]
                 + (l.lastCounted.map { [("Counted", WinbackWords.day($0))] } ?? [])
         }
     }

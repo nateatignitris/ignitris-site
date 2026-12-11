@@ -1252,20 +1252,23 @@ private struct ReportPageOne: View {
     /// The counts on a gym's first page before there is a gain: who was asked and when, then who came back.
     private func counts(_ p: Program?, _ standing: Standing) -> [PaperMetric] {
         guard let p, let l = p.lists else { return [] }
+        let drifting = p.id == Drifting.programID
         switch standing {
         case .waiting:
             guard let w = l.waiting else { return [] }
-            return [PaperMetric(label: "Asked back", value: Format.int(Double(l.asked + l.back)), detail: ["\(p.people) Ignitris", "chose an offer for"]),
+            return [PaperMetric(label: drifting ? "Reached" : "Asked back", value: Format.int(Double(l.asked + l.back + (drifting ? l.notBack : 0))),
+                                detail: ["\(p.people) Ignitris", "chose an offer for"]),
                     PaperMetric(label: "Kept for comparison", value: Format.int(Double(l.kept)), detail: ["\(p.people) on", "your usual offer"]),
                     PaperMetric(label: "Handed over", value: WinbackWords.day(w.sent), detail: ["to the front desk"]),
                     PaperMetric(label: "Can be counted", value: WinbackWords.day(w.settles), detail: ["from a member list", "exported that day or later"])]
         case .early:
             guard let e = ws.estimate(p) else { return [] }
             let need = ws.peopleNeeded(p)
-            return [PaperMetric(label: "Back, offer from Ignitris", value: "\(Format.int(e.ignitris.successes)) of \(Format.int(e.nt))",
-                                detail: ["\(WinbackWords.rate(Int(e.ignitris.successes), of: Int(e.nt))) are members again"]),
-                    PaperMetric(label: "Back, on your usual offer", value: "\(Format.int(e.control.successes)) of \(Format.int(e.nc))",
-                                detail: ["\(WinbackWords.rate(Int(e.control.successes), of: Int(e.nc))) are members again"]),
+            let word = drifting ? "Stayed" : "Back", are = drifting ? "are still members" : "are members again"
+            return [PaperMetric(label: "\(word), offer from Ignitris", value: "\(Format.int(e.ignitris.successes)) of \(Format.int(e.nt))",
+                                detail: ["\(WinbackWords.rate(Int(e.ignitris.successes), of: Int(e.nt))) \(are)"]),
+                    PaperMetric(label: "\(word), on your usual offer", value: "\(Format.int(e.control.successes)) of \(Format.int(e.nc))",
+                                detail: ["\(WinbackWords.rate(Int(e.control.successes), of: Int(e.nc))) \(are)"]),
                     PaperMetric(label: "People needed", value: need.map { "About \(Format.int(Double($0)))" } ?? "More",
                                 detail: ["on the lists, at this rate", "\(Format.int(e.nt + e.nc)) counted so far"]),
                     PaperMetric(label: "Ignitris fee to date", value: Format.usd(0), detail: ["Nothing is owed until", "a gain is proven"])]
@@ -1596,10 +1599,13 @@ private struct ReportPageTwo: View {
         let intro = ws.lead ?? (sample ? nil : ws.snapshot.setup?.program(Winback.programID))
         let e = intro.flatMap { ws.estimate($0) }
         let listed = !sample
+        let drifting = intro?.id == Drifting.programID
         PageFrame(ws: ws, number: 2, sample: sample) {
             Text("How it is measured").paperCaption(Ink.text, size: 7.6)
             Text(listed ? "A fair comparison, list by list" : "A fair comparison, every day").font(.ig(17, .medium)).padding(.top, 12)
-            para(listed
+            para(listed && drifting
+                 ? "Everyone on a drifting list is put at random in one of two groups. Ignitris chooses an offer for one group; the other stays on your usual offer. Sixty days after a list goes to the front desk, a newer member list shows who is still a member. The difference between the two groups estimates what Ignitris added."
+                 : listed
                  ? "Everyone on a come-back list is put at random in one of two groups. Ignitris chooses an offer for one group; the other stays on your usual offer. Thirty days after a list goes to the front desk, a newer member list shows who is a member again. The difference between the two groups estimates what Ignitris added."
                  : "Each \(intro?.person ?? "person") is assigned at random to Ignitris or to the existing offer rule. We compare the average net value per person after the outcome window closes. The difference estimates what Ignitris added.")
                 .padding(.top, 6)
@@ -1611,7 +1617,7 @@ private struct ReportPageTwo: View {
                 VStack(alignment: .leading, spacing: 0) {
                     heading("What counts")
                     if listed {
-                        para("Each \(intro?.person ?? "person") counts as the value of a \(intro?.successNoun ?? "success") minus the cost of their offer, or as nothing if they did not come back. Only lists whose 30 days have passed are counted, so nothing still in play moves the result.")
+                        para("Each \(intro?.person ?? "person") counts as the value of a \(intro?.successNoun ?? "success") minus the cost of their offer, or as nothing if they \(drifting ? "left" : "did not come back"). Only lists whose \(drifting ? 60 : 30) days have passed are counted, so nothing still in play moves the result.")
                         para("The likely range is the estimated gain plus or minus about three standard errors, and more while the groups are small. A test looked at once would use two; this result is worked out again with every member list, and a range checked that often has to be wider to stay honest. Ignitris calls a result proven only when both groups are large enough to tell a gain from chance and the whole range is above zero. If Ignitris added nothing, the chance of that ever happening, however many lists there are, is about 1 in 40.")
                     } else {
                         para("Each \(intro?.person ?? "person") counts as the value of a \(intro?.successNoun ?? "success") minus the cost of their offer, or as nothing if they did not become one. Only people whose deadline has passed are counted, so nothing still in play moves the result.")

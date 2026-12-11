@@ -879,11 +879,18 @@ winbacks: do {
         }
         check(!c1.final && c1.back.count == dn - leaverNames.count && c1.back.contains(d1.entries[1].id), "30 days on, not settled: \(c1.back.count) still members")
         dbook.counts[1] = c1
+        let early = Winback.summary(dbook, pool: nil)
+        let goneEarly = d1.entries.filter { !$0.control && !c1.back.contains($0.id) }.count
+        check(early.back == 0 && early.notBack == goneEarly && early.asked == dn - d1.controls - goneEarly && early.keptBack == 0,
+              "before a drifting list settles, nobody has stayed yet, and who has left already shows: \(early.notBack)")
         guard let c2 = Winback.count(d1, book: dbook, in: membersOn("2027-02-08T08:00:00", leavers: leaverNames.union([lateLeaver])), sha256: "c") else {
             check(false, "and looked up again"); break drifting
         }
         check(c2.final && c2.back.count == dn - leaverNames.count - 1 && !c2.back.contains(d1.entries[1].id), "60 days on, settled: someone who left since did not stay")
         dbook.counts[1] = c2
+        let late = Winback.summary(dbook, pool: nil)
+        check(late.back + late.notBack == dn - d1.controls && late.back == d1.entries.filter { !$0.control && c2.back.contains($0.id) }.count && late.settled == 1,
+              "once settled, everyone Ignitris chose for stayed or left")
         let dt = Winback.totals(d1, book: dbook)
         check(dt.n[0] + dt.n[1] == Double(dn) && dt.s[0] + dt.s[1] == Double(c2.back.count) && dt.mature, "the totals count who stayed")
         if let dp = Winback.proof(dbook, value: 240) {
