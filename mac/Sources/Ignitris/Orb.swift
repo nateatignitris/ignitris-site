@@ -1,51 +1,48 @@
 import SwiftUI
 import AppKit
 
-// The Ignitris character, drawn. At rest it is the logo: a blue disc with two tall oval eyes cut out of it, so
-// whatever is behind shows through. While it moves it gains detail (outlines, shading, a mouth) and returns to
-// the plain logo when it stops.
+// The Ignitris character. At rest it is the logo: a blue disc with two tall oval eyes cut out, so the background
+// shows through. In motion it gains detail (outlines, shading, mouth) and returns to the plain logo when it stops.
 //
-// Two ways of drawing, which meet exactly at rest:
-//  • Live: the logo, looking where it is told and blinking, worked out every frame from a few numbers.
-//  • Acts: the approved animations (Wake up, Worried…), drawn frame by frame in Tools/orb and packed into
-//    Resources/Brand/orb.bin. Every frame is the exact shapes from the approved videos, so they look the same here
-//    at any size.
+// Two renderers that coincide exactly at rest:
+//  • Live: the logo with gaze and blink, computed per frame from a few parameters.
+//  • Clips: the approved animations, baked frame by frame in Tools/orb into Resources/Brand/orb.bin. Frames are the
+//    exact vector shapes from the approved videos, so they hold up at any size.
 
-/// One of the approved animations.
 enum OrbClip: String, CaseIterable, Sendable {
-    /// The opening: a ring fills round it while the app loads.
+    /// Launch: a progress ring fills while the app loads.
     case charges
-    /// Coming back to the Mac: quick and bright, no yawn.
+    /// Wake from sleep: quick, no yawn.
     case wake
     case lookAround = "look-around", delighted, worried, surprised
     case fallsAsleep = "falls-asleep", asleep, launch
-    /// Signing in: leans toward the Touch ID key and waits.
+    /// Sign-in: leans toward the Touch ID key and waits.
     case touchID = "touch-id"
-    /// A member file being read: the eyes hop along the lines.
+    /// Reading a member file: eyes track along the lines.
     case reading
-    /// Members found in the file: a little gasp of pleasure.
+    /// Members found in the file.
     case found
-    /// Setup finished: hops, happy arches, confetti.
+    /// Setup finished: hops, confetti.
     case celebrate
-    /// An offer approved: a small nod.
+    /// Offer approved: small nod.
     case gotIt = "got-it"
-    /// Approve all, or a report saved: chin up, eyes shut, a half smile.
+    /// Approve all, or report saved.
     case proud
-    /// An offer declined: softly sympathetic.
+    /// Offer declined.
     case understand
-    /// A change saved: one firm blink.
+    /// Change saved: one firm blink.
     case noted
-    /// The first click animation, a quick shake. Kept for the sheet; clicks now play `laugh`.
+    /// Original click reaction. Kept for the orb sheet; clicks now play `laugh`.
     case giggle
-    /// Clicked: squints shut, bounces with a laugh, sparkles, and settles back.
+    /// Click reaction.
     case laugh
-    /// The audit trail doesn't add up: a slow side-eye.
+    /// Audit trail inconsistency: slow side-eye.
     case suspicious
-    /// Locking: a wink.
+    /// Lock: wink.
     case goodbye
 }
 
-/// An animation playing since `start`. `from` skips into it; `then` follows it, round and round.
+/// A clip playing since `start`. `from` offsets into it; `then` loops after it.
 struct OrbAct: Equatable {
     var clip: OrbClip
     var start: Date = .now
@@ -53,41 +50,41 @@ struct OrbAct: Equatable {
     var then: OrbClip? = nil
 }
 
-/// A request to play an animation once, for views that are handed one (a failed sign in, say).
+/// One-shot clip request for views that receive one (e.g. a failed sign-in).
 struct OrbCue: Equatable {
     let clip: OrbClip
-    /// Seconds into the clip to start from.
+    /// Start offset in seconds.
     var from: Double = 0
-    /// Played once after it.
+    /// Played once afterwards.
     var next: OrbClip? = nil
-    /// Which character plays it; any that is showing when nil.
+    /// Target character; nil plays on whichever is visible.
     var spot: BrandSpot? = nil
     var at = Date.now
     let id = UUID()
 }
 
-// MARK: The packed frames
+// MARK: Packed frames
 
 struct OrbLayer {
     let path: CGPath
     let color: Color
-    /// The face: the blue, then the shading, faded in by the frame's detail.
+    /// Draw the face: fill, then shading weighted by `detail`.
     let face: Bool
 }
 
 struct OrbFrame {
-    /// 0 the plain logo … 1 full detail.
+    /// 0 = plain logo, 1 = full detail.
     let detail: Double
-    /// The disc's bounds, in the drawing's units, for the shading.
+    /// Disc bounds in drawing units, for the shading.
     let disc: CGRect
     let layers: [OrbLayer]
 }
 
 enum OrbLibrary {
-    /// Drawings a second (120: one for every refresh of a ProMotion screen).
+    /// 120: one per ProMotion refresh.
     static var fps: Double { packed.fps }
 
-    /// Every clip's frames. Read once, the first time the character moves.
+    /// All clips' frames; decoded lazily on first use.
     static var clips: [OrbClip: [OrbFrame]] { packed.clips }
 
     nonisolated(unsafe) private static let packed: (fps: Double, clips: [OrbClip: [OrbFrame]]) = {
@@ -103,7 +100,7 @@ enum OrbLibrary {
             return d
         }
         #if DEBUG
-        // A development build runs from .build, beside the sources.
+        // Development builds run from .build next to the sources.
         let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         return try? Data(contentsOf: mac.appendingPathComponent("Resources/Brand/orb.bin"))
         #else
@@ -111,7 +108,7 @@ enum OrbLibrary {
         #endif
     }
 
-    /// The format is written up in Tools/orb/bake.py.
+    /// Format documented in Tools/orb/bake.py.
     private static func decode(_ b: [UInt8]) -> (fps: Double, clips: [OrbClip: [OrbFrame]])? {
         var r = Reader(b: b)
         guard b.count > 7, b[0] == 0x4F, b[1] == 0x52, b[2] == 0x42, b[3] == 0x32 else { return nil }
@@ -148,9 +145,8 @@ enum OrbLibrary {
                             path.closeSubpath()
                         }
                     }
-                    // White ink drawn round the disc (the opening's ring and its track, a sparkle, a Z) is the page's
-                    // ink: white in the dark look, near-black in the light one, where white on white could not be seen.
-                    // White inside the disc stays white.
+                    // White strokes outside the disc (launch ring and track, sparkles, Z) use the page ink so they stay visible in
+                    // light mode. White inside the disc stays white.
                     let disc = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0).insetBy(dx: -1, dy: -1)
                     let pageInk = kind != 0 && red > 0.9 && green > 0.9 && blue > 0.9 && !disc.contains(path.boundingBoxOfPath)
                     layers.append(OrbLayer(path: path, color: pageInk ? Color.fg.opacity(alpha) : Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha), face: kind == 0))
@@ -183,8 +179,8 @@ enum OrbLibrary {
 
 // MARK: Drawing
 
-/// The character at `size` (the disc's width). Its drawings reach past the disc (a Z, a speed line), so nothing
-/// clips them. `gaze` is where it looks, each axis −1…1; `blinkAt` starts a blink; `act` plays an animation.
+/// The character at `size` (disc width). Strokes extend past the disc (Z, speed lines) and are not clipped. `gaze`
+/// is −1…1 per axis; `blinkAt` starts a blink; `act` plays a clip.
 struct OrbView: View {
     var size: CGFloat
     var gaze: CGSize = .zero
@@ -193,15 +189,13 @@ struct OrbView: View {
     var blinkAt: Date? = nil
 
     var body: some View {
-        // Drawn to fill whatever square it is given, not a fixed size, so when it flies from one page to the next
-        // (the opening's big character to the sign-in page's smaller one) it is one character shrinking on the way,
-        // not a big one fading out as a small one fades in.
+        // Fills the proposed square rather than a fixed size, so a matched-geometry transition between pages scales one
+        // character instead of cross-fading two.
         GeometryReader { g in
             let side = min(g.size.width, g.size.height)
             ZStack {
                 if glow > 0 {
-                    // A halo round the disc only. Inside the disc it is cut away, so the eyes, which are holes,
-                    // show the page behind and not a blue haze (pale blue eyes, in the light look).
+                    // Halo masked to outside the disc, so the cut-out eyes show the page rather than blue haze.
                     Circle().fill(MarkShape.blue).frame(width: side, height: side).blur(radius: side * 0.28).opacity(glow * 0.5)
                         .mask {
                             Rectangle().padding(-side)
@@ -235,7 +229,7 @@ private struct OrbCanvas: View, Animatable {
         TimelineView(.animation(paused: act == nil && blinkAt == nil)) { tl in
             Canvas { ctx, canvas in
                 var c = ctx
-                // The drawing's units: the disc is centred at 80, 80 with a radius of 50.
+                // Drawing units: disc centred at (80, 80), radius 50.
                 c.translateBy(x: canvas.width / 2, y: canvas.height / 2)
                 c.scaleBy(x: size / 100, y: size / 100)
                 c.translateBy(x: -80, y: -80)
@@ -261,7 +255,7 @@ enum Orb {
         .init(color: Color(red: 0, green: 0x62 / 255, blue: 0xD8 / 255), location: 1),
     ])
 
-    /// The packed frame showing at `date`, or nil when nothing is playing (or it has finished).
+    /// Packed frame at `date`; nil when nothing is playing or the clip has ended.
     static func frame(_ act: OrbAct?, at date: Date) -> OrbFrame? {
         guard let act else { return nil }
         var t = date.timeIntervalSince(act.start) + act.from
@@ -295,13 +289,13 @@ enum Orb {
 
     // MARK: Live
 
-    /// Lids, as heights across the eye in units of its half-height: left end, middle, right end. Open, they are
-    /// parked as arches just outside the eye, so a closing lid comes down already shaped like the eye's top.
+    /// Lid heights across the eye at left end, middle, right end, in eye half-heights. Open lids park as arches just
+    /// outside the eye, so a closing lid already matches the eye's top curve.
     private struct Lids {
         var ul = -0.35, uc = -1.15, ur = -0.35, ll = 0.35, lc = 1.15, lr = 0.35
         var wf = 0.95, ct = 2.6
-        /// How softly a lid meets the oval, in the eye's half-heights: none while the lids are parked, so the logo
-        /// stays a true oval, and rounder as they close, as in the animations.
+        /// Lid-to-oval corner softness in eye half-heights: zero while parked so the logo stays a true oval, rounder
+        /// as the lids close, matching the clips.
         var soft = 0.0
     }
 
@@ -309,8 +303,8 @@ enum Orb {
         var cx: Double, cy: Double, rx: Double, ry: Double, rot: Double
     }
 
-    /// The logo, looking at `gx`, `gy`, and `blink` seconds into a blink (nil for none). This matches the first
-    /// and last frame of every packed animation exactly.
+    /// The logo with gaze (`gx`, `gy`) and blink phase in seconds (nil for none). Matches the first and last frame of
+    /// every packed clip exactly.
     static func drawLive(gx: Double, gy: Double, blink: Double?, in ctx: GraphicsContext) {
         let (l, r) = eyes(gx: max(-1, min(1, gx)), gy: max(-1, min(1, gy)))
         var face = Path(ellipseIn: CGRect(x: 30, y: 30, width: 100, height: 100))
@@ -324,8 +318,8 @@ enum Orb {
         if !lines.isEmpty { ctx.fill(lines, with: .color(ink)) }
     }
 
-    /// The eyes at rest are 16.75 wide and 29.3 tall (half-widths), 23 either side of the middle. Looking aside,
-    /// they roll round the sphere: the far eye narrows and tilts, the near one narrows a little.
+    /// Rest eyes: half-widths 16.75 × 29.3, centred ±23. Gaze rotates them around the sphere: the far eye narrows and
+    /// tilts, the near one narrows slightly.
     private static func eyes(gx: Double, gy: Double) -> (Eye, Eye) {
         func mix(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }
         var l = Eye(cx: 57, cy: 80, rx: 16.75, ry: 29.3, rot: 0)
@@ -354,10 +348,10 @@ enum Orb {
         return t * t * (3 - 2 * t)
     }
 
-    /// A blink, as in the animations: the lids meet a little below the middle in 6 frames, stay 2, and open in 9,
-    /// the ends trailing so the eye opens from its middle, as an almond.
+    /// Blink timing from the clips: lids meet slightly below centre over 6 frames, hold 2, open over 9, ends lagging
+    /// so the eye opens from the middle.
     private static func blinkLids(_ s: Double, ry: Double) -> Lids {
-        // In sixtieths of a second, as the animations' timings are written.
+        // Clip timings are specified at 60 fps.
         let f = s * 60
         let open = Lids()
         var shut = Lids()
@@ -379,7 +373,7 @@ enum Orb {
         return open
     }
 
-    /// The larger of two heights, with the corner where they cross rounded over a width of `k`.
+    /// Smooth max of two heights, blended over width `k`.
     private static func smoothMax(_ a: Double, _ b: Double, _ k: Double) -> Double {
         guard k > 1e-6 else { return max(a, b) }
         let h = max(k - abs(a - b), 0) / k
@@ -394,15 +388,15 @@ enum Orb {
 
     nonisolated(unsafe) private static let inner = Path(ellipseIn: CGRect(x: 80 - 46.6, y: 80 - 46.6, width: 93.2, height: 93.2)).cgPath
 
-    /// One eye: the hole between its lids (inside the oval, and inside the disc's rim), and, while it is nearly
-    /// shut, the line where the lids meet.
+    /// One eye: the aperture between the lids (clipped to the oval and the disc rim) and, when nearly shut, the lid
+    /// seam.
     private static func eye(_ e: Eye, _ k: Lids) -> (Path?, Path?) {
         let place = CGAffineTransform(translationX: e.cx, y: e.cy).rotated(by: e.rot * .pi / 180)
         let n = 120
         var top: [CGPoint] = [], bottom: [CGPoint] = []
         var gmax = 0.0
         for i in 0...n {
-            // Closer together towards the ends, where the oval turns fastest.
+            // Cosine spacing: denser near the ends where curvature is highest.
             let u = -cos(Double.pi * Double(i) / Double(n))
             let half = sqrt(max(0, 1 - u * u))
             let a = smoothMax(lidY(k.ul, k.uc, k.ur, u), -half, k.soft)
@@ -434,7 +428,7 @@ enum Orb {
         return (hole, line)
     }
 
-    /// A brush stroke along a curve: full width in the middle, narrowing to round tips.
+    /// Tapered brush stroke along a quadratic: full width mid-curve, round tips.
     private static func brush(from a: CGPoint, via c: CGPoint, to b: CGPoint, width: Double, ends: Double) -> Path {
         let n = 48
         var pts: [CGPoint] = []

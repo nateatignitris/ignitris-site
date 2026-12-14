@@ -1,20 +1,19 @@
 import Foundation
 
-// State rules on gym offers, as Ignitris reads the statutes. No lawyer has confirmed this reading; where it is
-// unsure, it offers less.
+// State-level constraints on personalized gym offers. Our own reading of the statutes, not legal review;
+// ambiguity resolves toward offering less.
 //
-// - Washington, Texas, Kentucky and New Hampshire require a health club's discounts to be written and open to every
-//   prospective member (RCW 19.142.020, Tex. Occ. Code 702.402, KRS 367.920, N.H. RSA 358-I:7). Whether someone who
-//   used to be a member counts as a prospective member is open in the first three, so Ignitris chooses no come-back
-//   offers at locations there. New Hampshire's rule covers only people who were never members.
-// - New York requires a set sentence beside any price set by an algorithm from a person's data (GBL 349-a, since
-//   10 November 2025). A come-back offer Ignitris chose for one person at a New York location carries it.
+// - WA, TX, KY, NH require health-club discounts to be written and available to every prospective member
+//   (RCW 19.142.020, Tex. Occ. Code 702.402, KRS 367.920, N.H. RSA 358-I:7). Whether former members count as
+//   prospective is unsettled in WA/TX/KY, so win-back offers are disabled there. NH's rule covers never-members only.
+// - NY GBL 349-a (effective 2025-11-10) mandates a disclosure beside any algorithmic personalized price; NY
+//   win-back offers carry it.
 //
-// A location's state comes from the address it was picked with in setup. One typed by hand has none, and no rule
-// can be applied to it: the app says so.
+// State is derived from the setup place-picker address. Hand-typed locations have no state and get no rules;
+// the UI flags them.
 
 public enum StateRules {
-    /// The states and DC by their postal codes.
+    /// USPS code to name, 50 states plus DC.
     public static let names: [String: String] = [
         "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado",
         "CT": "Connecticut", "DE": "Delaware", "DC": "District of Columbia", "FL": "Florida", "GA": "Georgia",
@@ -27,18 +26,17 @@ public enum StateRules {
         "VA": "Virginia", "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming",
     ]
 
-    /// Where a gym's discounts must be open to everyone, and a former member may count as anyone who might join:
-    /// Ignitris chooses no come-back offers there.
+    /// States where win-back offers are disabled; see header.
     public static let noWinbackOffers: Set<String> = ["WA", "TX", "KY"]
 
-    /// The sentence a state requires beside an offer chosen from a person's data.
+    /// Mandatory disclosure text for algorithmic personalized prices.
     public static let notices: [String: String] = ["NY": "THIS PRICE WAS SET BY AN ALGORITHM USING YOUR PERSONAL DATA"]
 
-    /// The state in an American address written the usual way: "955 Harbor Way, Vancouver, WA", "…, WA 98660,
-    /// United States" or "…, Seattle, Washington". Nil when there is none to be sure of.
+    /// Extracts the state from "…, Vancouver, WA", "…, WA 98660, United States" or "…, Seattle, Washington".
+    /// Nil when ambiguous.
     public static func state(in address: String) -> String? {
         let parts = address.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        // The first part is the street; the state is the last part that names one.
+        // Skip the street; scan from the end so a trailing country doesn't shadow the state.
         for part in parts.dropFirst().reversed() {
             var words = part.split(whereSeparator: \.isWhitespace).map(String.init)
             if let last = words.last, last.range(of: #"^\d{5}(-\d{4})?$"#, options: .regularExpression) != nil { words.removeLast() }
@@ -59,25 +57,25 @@ public enum StateRules {
 }
 
 public extension GymSetup {
-    /// The state a location is in, from the address it was picked with. Nil for one typed by hand.
+    /// Nil for hand-typed locations.
     func state(of location: String) -> String? {
         places?[location].flatMap { StateRules.state(in: $0.address) }
     }
 
-    /// Locations where Ignitris chooses no come-back offers, by lower-case name, with the state each is in.
+    /// Lower-cased location name to state code, for locations with win-back disabled.
     var noWinbackOffers: [String: String] {
         var out: [String: String] = [:]
         for l in locations { if let s = state(of: l), StateRules.noWinbackOffers.contains(s) { out[l.lowercased()] = s } }
         return out
     }
 
-    /// The sentence each location's state requires beside an offer chosen for one person, by lower-case name.
+    /// Lower-cased location name to required disclosure.
     var offerNotices: [String: String] {
         var out: [String: String] = [:]
         for l in locations { if let s = state(of: l), let n = StateRules.notices[s] { out[l.lowercased()] = n } }
         return out
     }
 
-    /// Locations whose state isn't known, so no state's rules can be applied to them.
+    /// Locations with no known state, so no rules apply.
     var locationsWithoutState: [String] { locations.filter { state(of: $0) == nil } }
 }

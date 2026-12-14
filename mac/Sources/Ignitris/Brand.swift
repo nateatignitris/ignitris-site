@@ -1,14 +1,13 @@
 import SwiftUI
 import IgnitrisCore
 
-// The Ignitris character: a blue circle with two white eyes. Far away it reads as one eye; close up it is a face.
-// It opens the app, looks around, and then follows the pointer on the sign-in page.
+// The Ignitris character: a blue disc with two eyes. Plays the launch sequence, then tracks the pointer on sign-in.
 
-/// Where a screen keeps the character. When the screen changes, one character flies from the old spot to the new
-/// one (RootView draws it), and each screen's own character shows only once it has landed.
+/// Per-screen anchor for the character. On screen change RootView flies one instance between anchors; each screen's
+/// own instance appears only after it lands.
 enum BrandSpot: Hashable {
     case intro, welcome, signIn, topBar, setup
-    /// Not a place: while the character is flying, no screen shows its own.
+    /// Mid-flight: no screen shows its own instance.
     case inFlight
 }
 
@@ -24,7 +23,7 @@ private struct BrandOnlyKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The one spot whose character may show; nil shows them all (screens drawn on their own, as in snapshots).
+    /// The only anchor allowed to show; nil shows all (standalone renders such as snapshots).
     var brandOnly: BrandSpot? {
         get { self[BrandOnlyKey.self] }
         set { self[BrandOnlyKey.self] = newValue }
@@ -32,7 +31,7 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Marks this as a screen's place for the character, so it can fly here and from here.
+    /// Registers this view as a character anchor for flight transitions.
     @ViewBuilder func brandSpot(_ spot: BrandSpot?) -> some View {
         if let spot { modifier(BrandSpotMark(spot: spot)) } else { self }
     }
@@ -43,20 +42,19 @@ private struct BrandSpotMark: ViewModifier {
     @Environment(\.brandOnly) private var only
     func body(content: Content) -> some View {
         content
-            // Shown and hidden at once, never faded: the flying character is standing in for it.
+            // Toggled instantly, not faded: the flying instance stands in for it.
             .opacity(only == nil || only == spot ? 1 : 0)
             .animation(nil, value: only)
             .anchorPreference(key: BrandSpotKey.self, value: .bounds) { [spot: $0] }
     }
 }
 
-/// The logo, see-through eyes and all. `gaze` is where the eyes look, each axis −1…1. `act` plays one of the
-/// approved animations; `blinkAt` starts a blink. `spot` marks it as a screen's place for the character, so it flies
-/// between screens.
+/// The logo with cut-out eyes. `gaze` is −1…1 per axis; `act` plays a clip; `blinkAt` starts a blink; `spot`
+/// registers it as an anchor for flight transitions.
 struct EyesMark: View {
     var size: CGFloat
     var gaze: CGSize = .zero
-    /// How much blue light the mark gives off, 0…1.
+    /// Glow intensity, 0…1.
     var glow: Double = 0.5
     var act: OrbAct? = nil
     var blinkAt: Date? = nil
@@ -70,16 +68,14 @@ struct EyesMark: View {
     }
 }
 
-/// The mark's shape, measured from the logo file: a flat blue disc with two tall oval eyes, all as fractions of
-/// the disc's width. Every drawing of the character uses these, so the opening, sign in and the top bar match.
-/// The approved artwork of the mark (Resources/Brand/ignitris-mark.png): a blue disc with the eyes left clear.
-/// Wherever the mark is still it is this picture over a white circle; the drawing is only for frames that move.
+/// Approved mark artwork (Resources/Brand/ignitris-mark.png), eyes transparent. Used for every static frame over a
+/// white circle; the vector drawing is only used while animating.
 enum MarkArt {
     static let image: NSImage? = {
         if let u = Bundle.main.url(forResource: "ignitris-mark", withExtension: "png", subdirectory: "Brand"),
            let i = NSImage(contentsOf: u) { return i }
         #if DEBUG
-        // A development build runs from .build, beside the sources.
+        // Development builds run from .build next to the sources.
         let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         return NSImage(contentsOf: mac.appendingPathComponent("Resources/Brand/ignitris-mark.png"))
         #else
@@ -88,8 +84,8 @@ enum MarkArt {
     }()
 }
 
-/// The approved artwork at `size`. Its eyes are clear: whatever it sits on shows through them, so on white paper
-/// they read white and on a toned page they take the page's tone. Falls back to the drawing if the picture is missing.
+/// Approved artwork at `size`. Eyes are transparent so they take the background's tone. Falls back to the vector
+/// drawing if the PNG is missing.
 struct MarkArtwork: View {
     let size: CGFloat
     var body: some View {
@@ -117,13 +113,13 @@ enum MarkShape {
     static let blue = Color(fixed: 0x007BFF)
     static let eyeWidth: CGFloat = 0.335
     static let eyeHeight: CGFloat = 0.586
-    /// From one eye's centre to the other's is twice this.
+    /// Half the centre-to-centre eye distance, as a fraction of disc width.
     static let eyeCentre: CGFloat = 0.23
     static var eyeGap: CGFloat { eyeCentre * 2 - eyeWidth }
 }
 
-/// The mark, alive: it blinks and glances now and then, looks about once in a while, and follows the pointer
-/// when one is given. `pointer` is in the coordinate space named `space`. A new `cue` plays that animation once.
+/// Idle mark: periodic blinks, glances and look-arounds; tracks `pointer` (in coordinate space `space`) when given.
+/// A new `cue` plays once.
 struct LivingEyes: View {
     var size: CGFloat
     var pointer: CGPoint? = nil
@@ -141,8 +137,7 @@ struct LivingEyes: View {
             let look = pointer.map { p in
                 CGSize(width: max(-1, min(1, (p.x - f.midX) / 340)), height: max(-1, min(1, (p.y - f.midY) / 280)))
             } ?? idle
-            // While another character is flying in to take its place it looks straight ahead, as that one does;
-            // once it is showing, its eyes turn to the pointer.
+            // Looks straight ahead while another instance is flying in, matching it; tracks the pointer once visible.
             let showing = spot == nil || only == nil || only == spot
             OrbView(size: size, gaze: player.act == nil && !player.settling && showing ? look : .zero, glow: 0.7, act: player.act, blinkAt: player.blinkAt)
                 .onChange(of: abs(look.width) + abs(look.height) > 0.06, initial: true) { _, away in player.looking = away && showing }
@@ -165,7 +160,7 @@ struct LivingEyes: View {
                 if reduceMotion || Double.random(in: 0...1) < 0.6 {
                     player.blink()
                 } else if pointer == nil && quiet > 6 && Bool.random() {
-                    // Now and then, when no one is pointing, it has a proper look round.
+                    // Occasional full look-around when there's no pointer.
                     quiet = 0
                     player.play(.lookAround)
                 } else {
@@ -178,8 +173,7 @@ struct LivingEyes: View {
     }
 }
 
-/// Plays the app's cues (an offer approved, setup finished…) on this character, once it is the one showing: a cue
-/// sent while the character is still flying in waits for it to land.
+/// Plays app cues (approval, setup finished…) once this instance is visible; cues sent mid-flight wait for landing.
 private struct PlaysCues: ViewModifier {
     let player: OrbPlayer
     let spot: BrandSpot?
@@ -198,7 +192,7 @@ private struct PlaysCues: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: model.orbCue) { _, c in take(c) }
-            // A cue sent as this page came in (locking, setup finished) is this character's to play.
+            // A cue sent as the page appeared (lock, setup finished) belongs to this instance.
             .onAppear {
                 if let c = model.orbCue, Date.now.timeIntervalSince(c.at) < 1 { take(c) }
             }
@@ -207,7 +201,7 @@ private struct PlaysCues: ViewModifier {
                 waiting = nil
                 guard Date.now.timeIntervalSince(c.at) < 4 else { return }
                 Task { @MainActor in
-                    // A breath after landing, so the character arrives before it reacts.
+                    // Short delay so the character lands before reacting.
                     try? await Task.sleep(for: .seconds(0.15))
                     player.play(c)
                 }
@@ -215,7 +209,7 @@ private struct PlaysCues: ViewModifier {
     }
 }
 
-/// Click the character and it laughs. The drawing itself lets clicks through, so a round target sits over it.
+/// Click plays `laugh`. The drawing passes hits through, so a circular hit target sits on top.
 private struct Giggles: ViewModifier {
     let player: OrbPlayer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -244,7 +238,7 @@ extension View {
     }
 }
 
-/// The small character beside the setup steps. It reads the member file when one is chosen.
+/// Setup-step mark; plays `reading` when a member file is chosen.
 struct SetupMark: View {
     var size: CGFloat
     @State private var player = OrbPlayer()
@@ -255,19 +249,18 @@ struct SetupMark: View {
     }
 }
 
-/// Plays the character's animations and blinks, one at a time, and says when each is over.
+/// Serializes clips and blinks and reports when each ends.
 @MainActor @Observable
 final class OrbPlayer {
     private(set) var act: OrbAct?
     private(set) var blinkAt: Date?
-    /// The eyes are gliding back to the middle before an animation starts.
+    /// Eyes are recentering before a clip starts.
     private(set) var settling = false
-    /// The live eyes are looking somewhere other than straight ahead. Every animation starts looking ahead, so the
-    /// eyes glide there first instead of jumping.
+    /// Live gaze is off-centre. Clips start centred, so the eyes glide back first instead of jumping.
     var looking = false
     private var token = 0
 
-    /// Plays `clip`, from `from` seconds in, then `then` round and round if given. Calls `done` when it ends.
+    /// Plays `clip` from `from`, then loops `then` if given. `done` fires at the end.
     func play(_ clip: OrbClip, from: Double = 0, then: OrbClip? = nil, done: (() -> Void)? = nil) {
         if looking && act == nil && from == 0 {
             token += 1
@@ -298,7 +291,7 @@ final class OrbPlayer {
         }
     }
 
-    /// Plays a cue: from where it says, then its next clip once, if it has one.
+    /// Plays a cue from its offset, then its follow-up clip once.
     func play(_ cue: OrbCue) {
         play(cue.clip, from: cue.from) { [weak self] in
             if let n = cue.next { self?.play(n) }
@@ -318,8 +311,7 @@ final class OrbPlayer {
     }
 }
 
-/// The mark in the top bar. It stays the still logo while someone is working; after a few minutes with no one at
-/// the Mac it falls asleep, and wakes when they come back.
+/// Top-bar mark: static while the user is active, sleeps after a few idle minutes, wakes on return.
 struct TopBarMark: View {
     var size: CGFloat
     @Environment(AppModel.self) private var model
@@ -348,7 +340,7 @@ struct TopBarMark: View {
     }
 }
 
-/// The character worried, once, a moment after it appears; then the still logo.
+/// Plays `worried` once shortly after appearing, then rests.
 struct WorriedMark: View {
     var size: CGFloat
     @State private var player = OrbPlayer()
@@ -364,11 +356,10 @@ struct WorriedMark: View {
     }
 }
 
-// MARK: Opening
+// MARK: Launch
 
-/// Plays once when Ignitris opens, while the app gets ready: a ring fills round the character, its eyes riding round
-/// with it; it stalls, it pushes, the ring closes and it hops. Then it flies to the page that follows. It can't be
-/// skipped.
+/// Launch sequence while the app loads: a ring fills around the character, stalls, closes, and it hops, then flies
+/// to the next page. Not skippable.
 struct IntroView: View {
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -379,7 +370,7 @@ struct IntroView: View {
     var body: some View {
         ZStack {
             ConsoleGround(kind: .glass, glow: false, grid: 0)
-            // Light, not colour: the only blue on the screen is the character itself.
+            // Neutral light only; the character is the sole blue on screen.
             RadialGradient(colors: [Color.fg.opacity(0.06), Color.fg.opacity(0.018), .clear], center: .center, startRadius: 0, endRadius: 360)
                 .frame(width: 720, height: 720)
                 .opacity(shown ? 1 : 0)
@@ -401,7 +392,7 @@ struct IntroView: View {
             finish()
             return
         }
-        // The frames are read off the main thread first (a fraction of a second), so nothing stutters.
+        // Decode frames off the main thread first so playback doesn't stutter.
         _ = await Task.detached(priority: .userInitiated) { OrbLibrary.clips.count }.value
         let length = OrbLibrary.duration(.charges)
         player.play(.charges)
@@ -417,13 +408,11 @@ struct IntroView: View {
     }
 }
 
-/// A faint ring round the character on the way in (sign in, welcome, a problem with the data), so those screens
-/// read as one piece with the opening.
+/// Faint ring around the character on entry screens (sign-in, welcome, data failure), tying them to the launch.
 struct ScopeRing: View {
-    /// The size of the eyes it goes round.
+    /// Diameter of the enclosed mark.
     var size: CGFloat
     var body: some View {
-        // A single faint hairline round the mark. The approved look has no ticks or moving arcs.
         Circle().stroke(Color.fg.opacity(0.1), lineWidth: 1)
             .frame(width: size * 1.5, height: size * 1.5)
             .allowsHitTesting(false)
@@ -433,7 +422,7 @@ struct ScopeRing: View {
 
 // MARK: Sign in
 
-/// How the person proves it is them when Ignitris opens.
+/// Local authentication method offered on open.
 enum SignInMethod {
     case touchID, password, open
 
@@ -453,8 +442,8 @@ enum SignInMethod {
     }
 }
 
-/// The door into a gym's data: a pane of frosted glass with the eyes, the gym and one button. Ignitris asks for the
-/// Mac's Touch ID or password, so someone else at the front desk can't open it. The eyes follow the pointer.
+/// Sign-in card: mark, gym name, one button. Requires Touch ID or the Mac password so others at the front desk
+/// can't open the data. Eyes track the pointer.
 struct SignInView: View {
     @Environment(AppModel.self) private var model
     @State private var pointer: CGPoint?
@@ -470,12 +459,11 @@ struct SignInView: View {
                 VStack(spacing: 0) {
                     LivingEyes(size: 88, pointer: pointer, spot: .signIn, cue: cue)
                         .background { ScopeRing(size: 88).opacity(shown ? 1 : 0) }
-                        // The ring stands 22 points past the eyes: 24 from the card's edge to the ring, as at the
-                        // sides and the foot.
+                        // Ring sits 22pt outside the eyes, giving a 24pt inset to match the sides and foot.
                         .padding(.top, 46)
                     VStack(spacing: 8) {
                         Text(greeting).eyebrow(Theme.muted)
-                        // The size of the title on the screen shown when the data won't open: the two are one pair.
+                        // Same title size as the data-failure screen; the two are a pair.
                         Text(model.firstName.map { "Welcome back, \($0)" } ?? "Welcome back")
                             .textStyle(.pageTitle).foregroundStyle(Theme.text)
                             .lineLimit(1).minimumScaleFactor(0.6)
@@ -487,9 +475,8 @@ struct SignInView: View {
                     .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 8)
                     VStack(spacing: 12) {
                         workspaceCard
-                        // The stepper's main button, as wide as the gym above it. Touch ID and the lock stand
-                        // before the words, as marks of what will be asked; plain Sign In goes on, so its chevron
-                        // follows the words, as on Continue.
+                        // Stepper primary button, matching the gym name's width. Touch ID/lock icons lead; plain Sign In takes a trailing
+                        // chevron like Continue.
                         Button { model.signIn() } label: {
                             HStack(spacing: 8) {
                                 if method != .open { Glyph(method.icon, size: 15) }
@@ -514,9 +501,7 @@ struct SignInView: View {
                 }
                 .frame(width: 460)
                 .background {
-                    // The same card as Gym setup and the screen shown when the data won't open: its fill, its
-                    // hairline and its soft shadow. (It was a pane of frosted glass, the same grey as the page
-                    // behind it, under a heavy shadow.)
+                    // Same card treatment as Gym setup and the data-failure screen.
                     RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).fill(Theme.card)
                         .shadow(color: Color.shade.opacity(0.22), radius: 28, y: 14)
                         .opacity(shown ? 1 : 0)
@@ -539,7 +524,6 @@ struct SignInView: View {
             }
         }
         .onAppear { withAnimation(.easeOut(duration: 0.55).delay(0.3)) { shown = true } }
-        // It didn't work: the character is worried with you.
         .onChange(of: model.signInMessage) { _, m in if m != nil { cue = OrbCue(clip: .worried) } }
     }
 
@@ -559,7 +543,7 @@ struct SignInView: View {
             Spacer(minLength: 8)
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
-        // A choice card from the stepper kit, with the button's corners under it.
+        // Stepper choice-card fill under the button's corners.
         .background(StepLook.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(StepLook.fieldEdge, lineWidth: 1))
     }

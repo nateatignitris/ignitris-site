@@ -1,14 +1,13 @@
 import SwiftUI
 import IgnitrisCore
 
-// The decision desk before the send time.
-//  • The title and one sentence, with a ring on the right that fills as today's offers over the limit are decided.
-//  • The four lists as pill tabs, and the one thing to do next as a white pill.
-//  • The bench: one wide card that draws what the list holds. The offers stand as slabs, as tall as what they
-//    cost. One is lit (the offer most of the rows are on, or the offer of the person picked); a hairline runs from
-//    it to the dollars at stake; and the people are counted location by location. Pick a row and the bench shows
-//    that person instead, with the decision to make. In a short window it folds down to a band.
-//  • The list, on the app's one list (ConsoleList): the same headings, rows, keys and VoiceOver as People.
+// Approvals: decisions on over-limit offers before the send time.
+//  • Header with a progress ring for today's over-limit offers decided.
+//  • Status tabs, plus the primary action.
+//  • Bench: offers drawn as slabs scaled by cost, one highlighted (the modal offer, or the selected row's), with
+//    dollars at stake and a per-location count. With a selection it shows that person and the decision. Collapses
+//    to a band in short windows.
+//  • ConsoleList with the same headers, keys and VoiceOver behaviour as People.
 
 struct ApprovalsView: View {
     @Environment(AppModel.self) private var model
@@ -17,7 +16,7 @@ struct ApprovalsView: View {
     let ws: Workspace
     @State private var confirmAll = false
     @State private var selection: ActionRow.ID?
-    /// Highest chance first, until a column heading is clicked.
+    /// Default: highest chance first.
     @State private var sort = [KeyPathComparator(\ApprovalLine.chance, order: .reverse)]
     @State private var listing = ApprovalListing()
 
@@ -28,15 +27,13 @@ struct ApprovalsView: View {
 
     var body: some View {
         let filter = model.approvalsFilter
-        // Worked out once for this data, this tab and this order: a click or an arrow key changes who is picked,
-        // not what is listed.
+        // Recomputed only when data, tab or sort change; selection changes reuse the same rows.
         listing.bring(ws: ws, data: "\(model.record?.id ?? "")/\(model.record?.snapshotSHA256 ?? "")", filter: filter, sort: sort)
         let desk = listing.desk
         let picked = selection.flatMap { listing.line($0) }
         return GeometryReader { geo in
-            // The page fills the window, with the tallest bench that still leaves the list a few rows. When large
-            // text in a small window leaves no room even for the band, the page scrolls and the list keeps a
-            // useful height.
+            // Fill the window with the tallest bench that still leaves the list a few rows. If even the band doesn't fit
+            // (large text, small window), the page scrolls and the list keeps a usable height.
             ViewThatFits(in: .vertical) {
                 page(.tall, in: geo.size, filter: filter, desk: desk, picked: picked)
                 page(.low, in: geo.size, filter: filter, desk: desk, picked: picked)
@@ -46,9 +43,9 @@ struct ApprovalsView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
-        // minWidth/minHeight 0: wrapped text here must never set the window's minimum size (see ConsoleShell).
+        // Zero minimums: wrapped text must never set the window's minimum size (see ConsoleShell).
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-        // A person picked on one tab is never carried to the next.
+        // Selection never carries across tabs.
         .onChange(of: filter) { selection = nil }
         .confirmationDialog("Approve all \(desk.pending) offers?", isPresented: $confirmAll, titleVisibility: .visible) {
             Button("Approve All \(desk.pending)") { model.approveAll() }
@@ -58,7 +55,7 @@ struct ApprovalsView: View {
         }
         #if DEBUG
         .onAppear {
-            // `--approvals-pick 3` opens the fourth row in a snapshot, where nobody can click.
+            // `--approvals-pick 3` selects row index 3 in snapshots.
             if AppModel.isSnapshot, selection == nil, let i = CommandLine.arguments.firstIndex(of: "--approvals-pick"),
                let n = CommandLine.arguments[safe: i + 1].flatMap({ Int($0) }), let line = listing.lines[safe: n] {
                 selection = line.id
@@ -67,11 +64,11 @@ struct ApprovalsView: View {
         #endif
     }
 
-    /// The whole page with one cut of the bench. `scrolls` is the page inside a scroll view: nothing stretches.
+    /// Page at a given bench cut. With `scrolls`, the page is inside a scroll view and nothing stretches.
     private func page(_ cut: Bench.Cut, in size: CGSize, filter: ActionStatus, desk: Desk, picked: ApprovalLine?, scrolls: Bool = false) -> some View {
         let lines = listing.lines
         let room = size.width - 56
-        // The fewest rows the list may show before the bench gives up height for it.
+        // Minimum visible list rows before the bench yields height.
         let rows: CGFloat = cut == .tall ? 3.4 : cut == .low ? 3 : 2.4
         let least = scrolls ? 300 * scale : rows * (40 + 18 * scale) + 28 + 14 * scale
         return VStack(alignment: .leading, spacing: 14) {
@@ -94,8 +91,8 @@ struct ApprovalsView: View {
 
     // MARK: The controls
 
-    /// The four lists as pill tabs, and on the right what can be done with the one on show. When they do not fit on
-    /// one line the exports step back to plain words, and then the buttons drop to a line of their own.
+    /// Status tabs and actions for the current tab. When space runs out, exports collapse to text links, then the
+    /// buttons wrap to their own line.
     private func controls(_ desk: Desk, filter: ActionStatus, deciding: Bool) -> some View {
         @Bindable var model = model
         let tabs = Segments(options: ActionStatus.allCases.map { s in (s, "\(s.label) · \(desk.counts[s] ?? 0)") },
@@ -119,7 +116,7 @@ struct ApprovalsView: View {
         .controlSize(.large)
     }
 
-    /// One white button at a time: with a waiting person open on the bench it is their Approve, and this one steps back.
+    /// Only one primary button: with a waiting person open on the bench, their Approve takes it and this demotes.
     @ViewBuilder private func actions(_ pending: Int, filter: ActionStatus, deciding: Bool, plain: Bool) -> some View {
         if filter == .approval && pending > 0 {
             Button("Approve All \(pending)…") { confirmAll = true }
@@ -136,8 +133,7 @@ struct ApprovalsView: View {
 
     // MARK: The list
 
-    /// The rows on the app's one list. A fact that has no room for a column of its own folds under another;
-    /// nothing is dropped.
+    /// List rows. Columns that don't fit fold under others; nothing is dropped.
     private func ledger(_ lines: [ApprovalLine], filter: ActionStatus, desk: Desk) -> some View {
         let model = model
         return ConsoleList(lines, columns: columns(filter, scale), selection: $selection, sort: $sort,
@@ -174,19 +170,17 @@ struct ApprovalsView: View {
         }
     }
 
-    /// The same columns for as long as a tab is on show: approving a row never changes them. Only the waiting list
-    /// has a decision to make on the row.
+    /// Columns are fixed per tab so approving a row never reshuffles them. Only the waiting tab has a decision column.
     private func columns(_ filter: ActionStatus, _ s: CGFloat) -> [ConsoleColumn<ApprovalLine, DeskColumn>] {
         let waiting = filter == .approval
         var out: [ConsoleColumn<ApprovalLine, DeskColumn>] = [
-            // The offer has no widest: whatever the others leave is its, so the last column always ends at the
-            // card's inset however wide the window.
+            // Offer column has no max, so the last column always ends at the card inset.
             ConsoleColumn(.person, "Person", width: .flexible(min: 150 * s, max: 280 * s), sort: KeyPathComparator(\.name)),
             ConsoleColumn(.place, model.vertical.site.upperFirst, width: .flexible(min: 98 * s, max: 136 * s, weight: 0.5),
                           sort: KeyPathComparator(\.club), foldsInto: .person, foldOrder: 1),
             ConsoleColumn(.offer, "Offer", width: .flexible(min: 168 * s), sort: KeyPathComparator(\.cost),
                           foldsInto: .person, foldOrder: 2),
-            // The waiting list sets a second chance under the first: room for its few words.
+            // Waiting tab shows a second chance line; widen the minimum for it.
             ConsoleColumn(.chance, "Chance", width: .flexible(min: waiting ? 98 * s : 40 * s + 33, max: 40 * s + 136, weight: 2),
                           sort: KeyPathComparator(\.chance, order: .reverse), foldsInto: .person, foldOrder: 3),
             ConsoleColumn(.goes, Dest.heading(filter), width: .fixed(126 * s + 26), sort: KeyPathComparator(\.goes),
@@ -207,12 +201,11 @@ private enum DeskColumn: Hashable { case person, place, offer, chance, goes, dec
 
 // MARK: What the desk knows
 
-/// The day's actions, counted.
+/// Today's action counts.
 private struct Desk {
     var counts: [ActionStatus: Int] = [:]
-    /// Offers that needed a yes today, decided or not.
+    /// Offers that required approval today, decided or not.
     var needing = 0
-    /// Offers still waiting.
     var pending = 0
 
     init(_ all: [ActionRow]) {
@@ -226,9 +219,9 @@ private struct Desk {
     var decided: Int { needing - pending }
 }
 
-/// One row of the list, with the values its columns sort by.
+/// List row with its sort keys.
 private struct ApprovalLine: Identifiable {
-    /// The offer that goes out when a waiting one is declined or nobody decides, and the person's chance with it.
+    /// Fallback offer when a waiting one is declined or left undecided, and the chance with it.
     struct Instead {
         let step: Int
         let label: String
@@ -271,7 +264,7 @@ private struct ApprovalLine: Identifiable {
         verdict = r.status == .approval ? nil : Verdict(r)
     }
 
-    /// What VoiceOver reads for a row: every fact with its name, whichever columns are showing.
+    /// VoiceOver label with every field, regardless of which columns are visible.
     static func spoken(_ l: ApprovalLine) -> String {
         var out = "\(l.name). \(l.club). \(l.program): \(l.offer), \(Format.price(l.cost)). Chance \(Format.pct(l.chance / 100, 0))."
         if let i = l.instead {
@@ -284,7 +277,7 @@ private struct ApprovalLine: Identifiable {
     }
 }
 
-/// What someone decided about a row, if anyone has.
+/// Who decided on a row and what, if anyone.
 private struct Verdict {
     let text: String
     let approved: Bool
@@ -302,9 +295,9 @@ private struct Verdict {
     }
 }
 
-/// How an offer reaches the person.
+/// Delivery channel.
 private enum Dest {
-    /// `done` is an offer already given: a call that was on the list has been made.
+    /// `done`: already delivered (e.g. a listed call has been made).
     static func label(_ d: String, done: Bool = false) -> String {
         if done, d == "call" { return "On a call" }
         return ["text": "Text at \(Format.sendTime)", "email": "Email at \(Format.sendTime)", "desk": "At the desk", "phone": "On the phone",
@@ -313,19 +306,18 @@ private enum Dest {
     static func icon(_ d: String) -> String {
         ["text": "message", "email": "envelope", "desk": "storefront", "phone": "phone", "call": "phone.arrow.up.right"][d] ?? "paperplane"
     }
-    /// The same, as a sentence for the bench.
     static func sentence(_ d: String, done: Bool) -> String {
         if done, d == "call" { return "Offered on a call" }
         return ["text": "Goes out by text at \(Format.sendTime)", "email": "Goes out by email at \(Format.sendTime)", "desk": "Shown at the front desk",
                 "phone": "Offered on the phone", "call": "On the call list, by \(Format.callBy)"][d] ?? d.upperFirst
     }
-    /// A few words for a count: "24 by text".
+    /// Count phrase, e.g. "24 by text".
     static func way(_ d: String) -> String {
         ["text": "by text", "email": "by email", "desk": "at the desk", "phone": "on the phone", "call": "to call"][d] ?? d
     }
     static let order = ["text", "email", "desk", "phone", "call"]
 
-    /// The heading of the column on each tab.
+    /// Column header for each tab.
     static func heading(_ s: ActionStatus) -> String {
         switch s {
         case .approval, .scheduled: "Goes out"
@@ -335,7 +327,7 @@ private enum Dest {
     }
 }
 
-/// The rows on show, counted for the bench: by offer, by location and by how they go out.
+/// Visible rows aggregated for the bench: by offer, location and channel.
 private struct Tally {
     struct Place: Identifiable {
         let name: String
@@ -349,14 +341,12 @@ private struct Tally {
     }
 
     var count = 0
-    /// The offers on show add up to this.
     var total = 0.0
     var groups: [OfferGroup] = []
-    /// Most people first; the same count in name order.
+    /// Descending by count, ties by name.
     var places: [Place] = []
     var ways: [Way] = []
-    /// The dearest offer of any program on show: every slab is drawn against it, so a dollar is as tall in one
-    /// program as in the next.
+    /// Most expensive offer across visible programs. All slabs scale against it so height is comparable across programs.
     var dearest = 1.0
 
     init() {}
@@ -375,20 +365,20 @@ private struct Tally {
         dearest = max(groups.flatMap { $0.program.rungs.map(\.cost) }.max() ?? 1, 1)
     }
 
-    /// Every row is on one offer of one program: the bench can then speak about that one slab.
+    /// Set when every row is on the same offer of the same program.
     var single: (group: OfferGroup, step: Int)? {
         guard groups.count == 1, let g = groups.first, let k = g.lit, g.counts[k] == count else { return nil }
         return (g, k)
     }
 }
 
-/// One program's offers and how many of the rows on show sit on each.
+/// A program's offers with the visible row count on each.
 private struct OfferGroup: Identifiable {
     let program: Program
     var counts: [Int]
-    /// For rows that wait for a yes: the offer each falls back to if nobody decides.
+    /// For waiting rows: the fallback offer index per row.
     var instead: [Int]
-    /// The step to light: the offer most of the rows are on. Only one group has one.
+    /// Highlighted step (the modal offer). At most one group has one.
     var lit: Int? = nil
     var id: String { program.id }
 
@@ -407,7 +397,7 @@ private struct OfferGroup: Identifiable {
             }
             groups.append(g)
         }
-        // One lit step on the whole bench: the offer with the most people on it.
+        // One highlight across the whole bench: the offer with the most people.
         var best: (group: Int, step: Int, n: Int)? = nil
         for (i, g) in groups.enumerated() {
             for (k, n) in g.counts.enumerated() where n > (best?.n ?? 0) { best = (i, k, n) }
@@ -417,10 +407,8 @@ private struct OfferGroup: Identifiable {
     }
 }
 
-/// The rows of the list and what the bench draws from them, kept from one pass of the screen to the next. Reading
-/// the day's actions, filtering, sorting and counting is work in proportion to the number of rows; it is done when
-/// the data, the tab or the order change, and never because a different row was picked. The list is handed the
-/// same array until then.
+/// Cached rows and bench tally. Reading actions, filtering, sorting and counting is O(n) in rows, so it runs only
+/// on data, tab or sort changes; selection changes hand the list the same array.
 @MainActor
 private final class ApprovalListing {
     private var stamp: String?
@@ -430,13 +418,12 @@ private final class ApprovalListing {
     private var unsorted: [ApprovalLine] = []
     private var index: [String: Int] = [:]
     private(set) var desk = Desk([])
-    /// The rows on show, in the list's order.
     private(set) var lines: [ApprovalLine] = []
     private(set) var tally = Tally()
 
     nonisolated init() {}
 
-    /// `data` names the gym's data; every change made to it adds to the workspace's history.
+    /// `data` identifies the dataset revision (record id + snapshot hash).
     func bring(ws: Workspace, data: String, filter: ActionStatus, sort: [KeyPathComparator<ApprovalLine>]) {
         let stamp = "\(data)/\(ws.history.count)/\(ws.snapshot.actions.count)/\(ws.clock.dayShift)"
         let fresh = stamp != self.stamp
@@ -463,7 +450,7 @@ private final class ApprovalListing {
 
 // MARK: The header
 
-/// The page's title and lede, set like every other page, with the day's progress in the corner.
+/// Standard page header with the day's progress trailing.
 private struct DeskHeader: View {
     let lede: String
     let desk: Desk
@@ -476,7 +463,7 @@ private struct DeskHeader: View {
     }
 }
 
-/// "3 of 29 decided" as a ring that fills as the decisions are made, on a small flat card like every other.
+/// "3 of 29 decided" as a filling ring.
 private struct DecidedChip: View {
     let decided: Int
     let total: Int
@@ -509,7 +496,7 @@ private struct DecidedChip: View {
 private struct PersonCell: View {
     let name: String
     let contact: String
-    /// Nothing is folded under the name, so the contact has its line.
+    /// Nothing folded under the name, so the contact line shows.
     let alone: Bool
 
     var body: some View {
@@ -517,8 +504,7 @@ private struct PersonCell: View {
             Initials(name: name, size: 28, round: true).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).textStyle(.bodyStrong).foregroundStyle(Theme.text).lineLimit(2)
-                // With the location and the offer under the name, the contact gives up its line. It is still on the
-                // bench when the row is picked, and in what VoiceOver reads.
+                // Contact drops out once location and offer fold under the name; it's still on the bench and in the VoiceOver label.
                 if alone { Text(contact).textStyle(.small).foregroundStyle(Theme.muted).lineLimit(1) }
             }
         }
@@ -526,7 +512,7 @@ private struct PersonCell: View {
     }
 }
 
-/// The offer, with its program and price under it.
+/// Offer with program and price beneath.
 private struct OfferCell: View {
     let label: String
     let program: String
@@ -547,8 +533,7 @@ private struct OfferCell: View {
     }
 }
 
-/// The chance as a number and a bar. On a row that waits for a yes, the chance with the offer that goes out
-/// instead is set under it: what a no would cost.
+/// Chance as number and bar. Waiting rows also show the fallback offer's chance: the cost of a decline.
 private struct ChanceCell: View {
     let chance: Double
     let instead: ApprovalLine.Instead?
@@ -558,14 +543,14 @@ private struct ChanceCell: View {
 
     var body: some View {
         if folded {
-            // Under the name there is no room for a bar: the number, with its name.
+            // Folded under the name: no room for the bar, so show the number only.
             Text("\(Format.pct(chance / 100, 0)) chance").textStyle(.label).foregroundStyle(Theme.text).lineLimit(1)
         } else {
             VStack(alignment: .leading, spacing: 3) {
-                // The number keeps its width; the bar takes what is left of the column.
+                // Number has fixed width; the bar takes the remainder.
                 ChanceLine(value: chance, width: width)
                 if let instead {
-                    // Starts on the same edge as the number above it and the heading above that.
+                    // Aligned to the number and header above.
                     Text("\(Format.pct(instead.chance / 100, 0)) with \(Format.price(instead.cost))")
                     .textStyle(.small).foregroundStyle(Theme.muted)
                     .lineLimit(1).fixedSize()
@@ -576,7 +561,7 @@ private struct ChanceCell: View {
     }
 }
 
-/// How the offer reaches the person and, where someone has decided on it, who and what.
+/// Delivery channel, plus who decided and what.
 private struct GoesCell: View {
     let dest: String
     let done: Bool
@@ -599,8 +584,7 @@ private struct GoesCell: View {
                     Text(Dest.label(dest, done: done)).textStyle(.label).foregroundStyle(Theme.text.opacity(0.9))
                 }
                 if let verdict {
-                    // Words alone, in the status colour. Where a long name is short of room it gives way whole
-                    // (it is in the tip, and on the bench when the row is picked).
+                    // Text only, in the status colour. A long name drops out entirely when short of room; it's in the tooltip and on the bench.
                     ViewThatFits(in: .horizontal) {
                         words(verdict)
                         Text(verdict.approved ? "Approved" : "Declined").textStyle(.small)
@@ -618,17 +602,16 @@ private struct GoesCell: View {
     }
 }
 
-/// The decision on a waiting row. Quiet on purpose: a column of white buttons would be the brightest thing on the
-/// page. The same two actions are in the row's menu, for the right mouse button and for VoiceOver.
+/// Decision buttons on a waiting row, deliberately quiet so a column of them doesn't dominate the page. Also in
+/// the context menu (right-click and VoiceOver).
 private struct DecisionCell: View {
-    /// The width of the column.
     let width: CGFloat
     let approve: () -> Void
     let decline: () -> Void
 
     var body: some View {
-        // Approve starts under the heading and the word Decline ends on the card's inset, where every row of the
-        // list ends. (The plain button keeps 2 points of room round its word: taken back here.)
+        // Approve aligns under the header; Decline ends at the card inset like every row. Offsets the plain button's
+        // built-in 2 pt inset.
         HStack(spacing: 0) {
             Button("Approve", action: approve).buttonStyle(.secondaryAction)
             Spacer(minLength: 11)
@@ -642,14 +625,14 @@ private struct DecisionCell: View {
 
 // MARK: The bench
 
-/// The picture of what the list holds, or of the one row picked.
+/// Visualises the visible rows, or the selected row.
 private struct Bench: View {
     enum Cut {
-        /// The full drawing with every caption.
+        /// Full diagram with all captions.
         case tall
-        /// A lower drawing: the offers keep their prices and lose their names.
+        /// Shorter: offers keep prices, drop names.
         case low
-        /// One line: the figure, with the offers drawn small beside it.
+        /// Single line: the figure, with small slabs beside it.
         case band
     }
 
@@ -660,12 +643,11 @@ private struct Bench: View {
     let tally: Tally
     let picked: ApprovalLine?
     let cut: Cut
-    /// The width of the card.
     let width: CGFloat
     let close: () -> Void
     let open: (ActionRow) -> Void
 
-    /// A tall window gives the drawing more of its height.
+    /// Bench height for a cut; taller windows give the diagram more.
     static func height(_ cut: Cut, page: CGFloat, scale: CGFloat) -> CGFloat {
         let k = min(scale, 1.25)
         return cut == .tall ? min(max((page - 250 * scale) * 0.46, 246 * k), 336 * k) : 198 * k
@@ -681,8 +663,8 @@ private struct Bench: View {
 
     // MARK: Wide
 
-    /// Three panels ruled off like a drawing sheet: the offers, the figure they add up to, and the locations. With
-    /// a row picked the last two become the person and the decision. The third gives way in a narrower window.
+    /// Three ruled panels: offers, their total, locations. With a selection the last two become person and decision.
+    /// The third drops in narrower windows.
     private var wide: some View {
         let aside = min(max(width * 0.245, 236), 300) * min(scale, 1.2)
         let third = min(max(width * 0.21, 204), 280) * min(scale, 1.15)
@@ -695,7 +677,7 @@ private struct Bench: View {
                        caption: plan.caption, hint: plan.hint, sheet: (18, pad))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.vertical, pad)
-            // The rule the hairline from the lit slab runs to: the same hairline, top to bottom, as the next one.
+            // Divider the highlight leader runs to; same hairline as the next divider.
             Rectangle().fill(Theme.line).frame(width: 1)
             Group {
                 if let picked {
@@ -728,7 +710,7 @@ private struct Bench: View {
 
     // MARK: Band
 
-    /// The bench in one line, for a window with no height to spare.
+    /// One-line bench for windows with no spare height.
     private var band: some View {
         HStack(spacing: 14) {
             ZStack {
@@ -764,7 +746,7 @@ private struct Bench: View {
 
     // MARK: What it says
 
-    /// What the drawing shows: every program on show, or the one program of the person picked.
+    /// Diagram model: every visible program, or the selected person's program.
     private var plan: BenchPlan {
         let limit = ws.meta.approvalOver
         if let line = picked {
@@ -796,7 +778,7 @@ private struct Bench: View {
                 return BenchStep(label: r.label, cost: r.cost, look: k == g.lit ? .lit : empty ? .wire : .solid,
                                  waits: filter == .approval && r.cost > limit, notes: notes, quiet: empty)
             }
-            // The arrow back to the offer that goes out instead, when every waiting row falls back to the same one.
+            // Fallback arrow, when every waiting row falls back to the same offer.
             var fallback: (Int, Int)? = nil
             if filter == .approval, let lit = g.lit, let to = g.instead.firstIndex(where: { $0 > 0 }),
                g.instead.filter({ $0 > 0 }).count == 1, to != lit, g.counts.filter({ $0 > 0 }).count == 1 {
@@ -811,7 +793,7 @@ private struct Bench: View {
                                    : "Taller costs more. Under each: what it costs and how many people.")
     }
 
-    /// The symbol on the lit slab: what is happening to the offers on show.
+    /// Symbol on the highlighted slab describing what's happening to the visible offers.
     private var glyph: String {
         switch picked?.row.status ?? filter {
         case .approval: "hourglass"
@@ -821,7 +803,7 @@ private struct Bench: View {
         }
     }
 
-    /// The figure beside the drawing, tab by tab.
+    /// Figure beside the diagram, per tab.
     private var brief: Brief {
         let over = Format.usd(ws.meta.approvalOver)
         let people = Format.plural(tally.count, "person", "people")
@@ -854,7 +836,7 @@ private struct Bench: View {
         }
     }
 
-    /// What happens to this person's offer, in one or two plain sentences.
+    /// One or two sentences on what happens to this person's offer.
     private func sentence(_ line: ApprovalLine) -> String {
         let row = line.row
         if row.status == .approval {
@@ -870,10 +852,10 @@ private struct Bench: View {
     }
 }
 
-/// What the bench draws, and the words that go with the drawing.
+/// Diagram model plus its captions.
 private struct BenchPlan {
     var groups: [BenchGroup]
-    /// The words beside the drawing are about the lit slab alone, so a hairline joins the two.
+    /// Captions describe the highlighted slab only, so a leader joins them.
     var pointed: Bool
     var caption: String
     var hint: String
@@ -896,10 +878,10 @@ private struct BenchStep {
     var label: String
     var cost: Double
     var look: IsoLook = .solid
-    /// Costs more than the limit, and waits for a yes.
+    /// Over the limit and awaiting approval.
     var waits = false
     var notes: [BenchNote] = []
-    /// Nothing on show sits on this step.
+    /// No visible rows on this step.
     var quiet = false
 }
 
@@ -907,26 +889,24 @@ private struct BenchGroup: Identifiable {
     let id: String
     var name: String
     var steps: [BenchStep]
-    /// An arrow from the offer that waits back to the one that goes out instead.
+    /// Arrow from the waiting offer back to its fallback.
     var fallback: (from: Int, to: Int)? = nil
     var lit: Int? { steps.firstIndex { $0.look == .lit } }
 }
 
-/// Where the slabs stand across the width of the drawing. The drawing and the captions under it both read this.
+/// Horizontal slab positions, shared by the diagram and its captions.
 private struct BenchRow {
     struct Slot: Identifiable {
         let group: Int
         let step: Int
-        /// The middle of the slot.
+        /// Slot centre.
         let x: CGFloat
         var id: Int { group * 100 + step }
     }
     let slots: [Slot]
-    /// The width of one slot.
     let pitch: CGFloat
-    /// The gap between two programs.
     let gap: CGFloat
-    /// Where each program starts.
+    /// Leading x of each program.
     let starts: [CGFloat]
 
     init(_ groups: [BenchGroup], width: CGFloat, run: CGFloat) {
@@ -947,23 +927,21 @@ private struct BenchRow {
     }
 }
 
-/// The offers as slabs on the bench, each as tall as what it costs, with its price, its name and a note or two
-/// under it. One slab is lit. The offers over the limit stand under a dashed bracket; a dashed arrow runs under
-/// the floor from the offer that waits to the one that goes out instead; and, when asked, a hairline runs from the
-/// lit slab to the right-hand edge, where its caption stands.
+/// Offers as cost-scaled slabs with price, name and notes. One is highlighted. Over-limit offers sit under a
+/// dashed bracket; a dashed arrow under the floor runs from a waiting offer to its fallback; optionally a leader
+/// runs from the highlight to the trailing caption.
 private struct OfferBench: View {
     let groups: [BenchGroup]
-    /// The cost that stands at full height.
+    /// Cost drawn at full height.
     let top: Double
     var limitLabel: String
     var leader = false
-    /// Offer names under the slabs.
+    /// Show offer names under slabs.
     var names = true
     var glyph: String? = nil
     var caption: String
     var hint: String
-    /// How far the card's corner is up and to the left of the drawing. Set to rule the drawing sheet's grid under
-    /// the slabs, out to that corner.
+    /// Offset of the card corner from the diagram's origin; when set, the sheet grid is ruled under the slabs out to it.
     var sheet: (leading: CGFloat, top: CGFloat)? = nil
     @Environment(\.textScale) private var scale
 
@@ -973,8 +951,7 @@ private struct OfferBench: View {
             VStack(alignment: .leading, spacing: 2) {
                 Canvas { ctx, size in draw(&ctx, size, row) }
                     .background {
-                        // Under the slabs only. Behind the prices and the figures beside the drawing, one of its
-                        // crosses could land after a number and read as part of it ("$100+").
+                        // Grid only under the slabs: a cross landing after a price would read as part of it ("$100+").
                         if let sheet {
                             DrawingGrid(pitch: 44, strength: 0.9)
                                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 15, style: .continuous))
@@ -989,7 +966,7 @@ private struct OfferBench: View {
         .accessibilityLabel(spoken)
     }
 
-    /// The caption in the corner, over the low end of the drawing where nothing stands tall.
+    /// Corner caption, placed over the low end of the diagram.
     @ViewBuilder private func title(_ row: BenchRow) -> some View {
         if groups.count > 1 {
             ZStack(alignment: .topLeading) {
@@ -1013,7 +990,7 @@ private struct OfferBench: View {
                 Text(hint).textStyle(.small).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // No wider than the two low slabs it stands over.
+            // No wider than the two low slabs beneath it.
             .frame(maxWidth: max(row.pitch * 2 - 8, 150), alignment: .leading)
         }
     }
@@ -1042,7 +1019,7 @@ private struct OfferBench: View {
                 .frame(width: row.pitch)
             }
         }
-        // Rigid, so a bench that is short of room never squeezes the prices small.
+        // Rigid so a cramped bench never shrinks the prices.
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -1056,7 +1033,7 @@ private struct OfferBench: View {
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize, _ row: BenchRow) {
         guard !row.slots.isEmpty else { return }
         let bracketed = groups.contains { $0.steps.contains(where: \.waits) }
-        // Room above for the bracket and its words; room below for the arrow under the floor and the lit slab's light.
+        // Headroom for the bracket and its label; footroom for the fallback arrow and the highlight glow.
         let head: CGFloat = bracketed ? 13 + 13 * scale : 10
         let foot: CGFloat = groups.contains { $0.fallback != nil } ? 21 : 13
         let avail = max(size.height - head - foot, 24)
@@ -1066,7 +1043,7 @@ private struct OfferBench: View {
         func tall(_ cost: Double) -> CGFloat { 5 + CGFloat(min(max(cost, 0) / max(top, 1), 1)) * (room - 5) }
         func centre(_ slot: BenchRow.Slot) -> CGPoint { CGPoint(x: slot.x, y: base) }
 
-        // The floor: a pad under each slab and a dashed line joining the slabs of a program.
+        // Floor: a pad per slab and a dashed line joining a program's slabs.
         var pads = Path(), link = Path()
         for slot in row.slots {
             pads.addPath(Iso.footprint(side: side * 1.24, corner: side * 0.26, at: centre(slot)))
@@ -1077,8 +1054,7 @@ private struct OfferBench: View {
         ctx.stroke(pads, with: .color(Color.fg.opacity(0.08)), lineWidth: 1)
         ctx.stroke(link, with: .color(Color.fg.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
 
-        // The slabs, left to right. The hairline from the lit one is laid down before the slabs to its right, so
-        // it passes behind them.
+        // Left to right. The highlight's leader is drawn before the slabs to its right so it passes behind them.
         for slot in row.slots {
             let step = groups[slot.group].steps[slot.step]
             let h = tall(step.cost)
@@ -1094,8 +1070,7 @@ private struct OfferBench: View {
 
         for (g, group) in groups.enumerated() {
             let mine = row.slots.filter { $0.group == g }
-            // The bracket over the offers that wait for a yes, with its words on the same line to its left
-            // (above it when there is no room there).
+            // Bracket over waiting offers, label inline to its left (above when there's no room).
             let waiting = mine.filter { group.steps[$0.step].waits }
             if let a = waiting.first, let b = waiting.last {
                 let x0 = a.x - side * Iso.cx, x1 = b.x + side * Iso.cx, y = head - 8
@@ -1108,7 +1083,7 @@ private struct OfferBench: View {
                 let x = min(max((x0 + x1) / 2, tw / 2 + 2), size.width - tw / 2 - 2)
                 ctx.draw(words, at: CGPoint(x: x, y: y - 3), anchor: .bottom)
             }
-            // The arrow under the floor.
+            // Fallback arrow under the floor.
             if let f = group.fallback, let from = mine[safe: f.from], let to = mine[safe: f.to] {
                 let y = base + side * 1.24 * Iso.cy + 3
                 var path = Path()
@@ -1128,14 +1103,14 @@ private struct OfferBench: View {
 
 // MARK: Beside the drawing, with nothing picked
 
-/// The figure the offers on show add up to, as large as its panel allows.
+/// Total of the visible offers, sized to the panel.
 private struct Figure: View {
     let brief: Brief
     let ways: [Tally.Way]
-    /// A tall bench has room for the largest numeral.
+    /// Tall bench: room for the largest numeral.
     let roomy: Bool
-    /// The room across. Each version is laid out at this width and judged by its height alone: judged both ways,
-    /// a note that wraps counts as too wide, and every version with the note was passed over.
+    /// Available width. Variants are laid out at this width and judged on height only; judging on both rejected
+    /// every variant whose note wraps.
     let width: CGFloat
 
     var body: some View {
@@ -1153,7 +1128,7 @@ private struct Figure: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(brief.caption).eyebrow(Theme.text.opacity(0.86)).fixedSize()
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // A very long amount shrinks to the column rather than running out of it.
+                // Long amounts scale down to fit rather than overflow.
                 Numeral(brief.value, style: style)
                 if let unit = brief.unit { Text(unit).textStyle(.body).foregroundStyle(Theme.muted).fixedSize() }
             }
@@ -1187,14 +1162,14 @@ private struct Figure: View {
     }
 }
 
-/// The people on show, location by location: a bar for each, one block per person while the counts are small.
-/// Every location that fits is shown; any that do not are added up on a last line.
+/// Visible people by location: one bar each, one block per person at small counts. Locations that don't fit are
+/// summed on a final line.
 private struct PlacePanel: View {
     let title: String
     let places: [Tally.Place]
     let site: String
     let sites: String
-    /// Every location with its number, when they can be shown on a map.
+    /// Locations with counts, when mappable.
     var map: [MapPlace]? = nil
     @Environment(\.textScale) private var scale
 
@@ -1204,8 +1179,7 @@ private struct PlacePanel: View {
                 EyebrowTick()
                 Text(title).eyebrow(Theme.text.opacity(0.86)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
-                // The button is taller than the caption. It takes no more room than the caption does, so the caption
-                // stays on the line of the two captions to its left and is not pushed 3 points down.
+                // Negative padding so the taller button doesn't push the caption 3 pt off the shared baseline.
                 if let map { MapButton(title: title, places: map).padding(.vertical, -4) }
             }
             GeometryReader { geo in
@@ -1242,7 +1216,7 @@ private struct PlacePanel: View {
     }
 }
 
-/// A bar filled to n of top. Up to eight, it is one block per person.
+/// Bar filled to n of top; one block per person up to eight.
 private struct UnitBar: View {
     let n: Int
     let top: Int
@@ -1273,13 +1247,13 @@ private struct UnitBar: View {
 
 // MARK: Beside the drawing, with a row picked
 
-/// Who the person is and their chance. In a window with no third panel it also carries the decision.
+/// Person and chance. Carries the decision too when there's no third panel.
 private struct PersonCallout: View {
     @Environment(AppModel.self) private var model
     let line: ApprovalLine
-    /// What happens to the offer, when this panel has to say it.
+    /// Outcome sentence, when this panel has to show it.
     let sentence: String?
-    /// Whether the buttons are here, not in a panel of their own.
+    /// Buttons live here rather than in their own panel.
     let decide: Bool
     let close: () -> Void
     let open: (ActionRow) -> Void
@@ -1347,7 +1321,7 @@ private struct PersonCallout: View {
     }
 }
 
-/// The decision on the person picked: what will happen, the two buttons, and the way to their full file.
+/// Decision for the selected person: outcome, buttons, link to their file.
 private struct DecisionPanel: View {
     let line: ApprovalLine
     let sentence: String
@@ -1389,8 +1363,8 @@ private struct DecisionPanel: View {
     }
 }
 
-/// Approve and Decline for a row that waits, and the way to the person's full file. With a waiting person on the
-/// bench, their Approve is the page's one white button.
+/// Approve/Decline for a waiting row, plus a link to the file. With a waiting person on the bench, their Approve
+/// is the page's primary button.
 private struct DecideButtons: View {
     @Environment(AppModel.self) private var model
     let line: ApprovalLine
@@ -1430,8 +1404,7 @@ private struct CloseButton: View {
                 .frame(width: 24, height: 24)
                 .background(Color.fg.opacity(0.06), in: Circle())
                 .overlay(Circle().strokeBorder(Theme.line))
-                // Drawn at 24, clicked at 40: the click area reaches 8 points past the circle on every side
-                // without moving anything around it.
+                // 24 pt visual, 40 pt hit target, without affecting layout.
                 .padding(8)
                 .contentShape(Rectangle())
                 .padding(-8)
@@ -1443,7 +1416,7 @@ private struct CloseButton: View {
     }
 }
 
-/// The person picked, in the band: who, their chance and offer, and the decision.
+/// Selected person in band mode: identity, chance, offer, decision.
 private struct PersonBand: View {
     @Environment(AppModel.self) private var model
     let line: ApprovalLine
@@ -1473,11 +1446,11 @@ private struct PersonBand: View {
 
 // MARK: Nothing to show
 
-/// An empty bench: three places for a slab, the middle one filled in.
+/// Empty bench placeholder: three slab slots, the middle filled.
 private struct EmptyDesk: View {
     let title: String
     let detail: String
-    /// Everything has a decision, as against nothing being here at all.
+    /// True when everything is decided, as opposed to there being nothing at all.
     let done: Bool
 
     var body: some View {

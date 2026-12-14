@@ -3,8 +3,8 @@ import AppKit
 import UniformTypeIdentifiers
 import IgnitrisCore
 
-// A result as a picture to send to the team or post: the number, its week, its line, on a dark card that looks
-// like the app. Made on this Mac; nothing is posted until the person chooses where it goes.
+// Shareable result image: headline figure, weekly change and sparkline on a dark card. Rendered locally; nothing is
+// sent until the user picks a destination.
 
 struct ShareFigures {
     let gym: String
@@ -16,7 +16,7 @@ struct ShareFigures {
 
     @MainActor
     static func impact(_ ws: Workspace) -> ShareFigures? {
-        // Never a result from too few people for its range to mean anything.
+        // Suppress results whose sample is too small for the interval to be meaningful.
         guard let prog = ws.lead, ws.standing(prog).hasResult, let e = ws.estimate(prog) else { return nil }
         let series = ws.series(prog).map(\.estimate.total)
         let week = series.count > 8 ? series[series.count - 1] - series[series.count - 8] : nil
@@ -28,13 +28,13 @@ struct ShareFigures {
     }
 }
 
-/// The card itself, 600 × 338 (16:9), drawn the same on screen and in the picture.
+/// 600 × 338 (16:9) card, rendered identically on screen and in the image.
 struct ShareCardView: View {
     let f: ShareFigures
 
     var body: some View {
         ZStack {
-            // A hatched ground behind the card, as in the reference.
+            // Hatched backdrop behind the card.
             Canvas { ctx, size in
                 ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(fixed: 0x0E0F12)))
                 var x: CGFloat = -size.height
@@ -99,7 +99,7 @@ enum ShareRender {
     }
 }
 
-/// The share button: opens the card with ways to send it.
+/// Share button; opens the card with share destinations.
 struct ShareResultButton: View {
     @Environment(AppModel.self) private var model
     let figures: ShareFigures

@@ -4,19 +4,19 @@ import IgnitrisCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// Set once the window is up. Files opened before then wait here.
+    /// Set once the window exists; files opened earlier are queued until then.
     var model: AppModel? { didSet { takeFiles() } }
     private var opened: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        // Starts looking for new versions, when this build has an update feed.
+        // Starts update checks when this build has a feed configured.
         _ = Updates.shared
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    /// A member list opened with Ignitris from Finder, or dropped on its Dock icon.
+    /// Member list opened from Finder or dropped on the Dock icon.
     func application(_ application: NSApplication, open urls: [URL]) {
         opened += urls
         takeFiles()
@@ -45,7 +45,6 @@ struct IgnitrisApp: App {
                 .preferredColorScheme(model.appearance.scheme)
                 .background(Theme.page)
                 .task {
-                    // Zinc, dark or light: the person's choice, or the Mac's.
                     NSApp.appearance = model.appearance.nsAppearance
                     delegate.model = model
                     if case .loading = model.phase { model.load() }
@@ -53,7 +52,7 @@ struct IgnitrisApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1360, height: 880)
-        // The window is sized by the person, never by its content: a long table must scroll, not stretch the window.
+        // Window size is user-controlled, never content-driven: long tables scroll rather than stretch the window.
         .windowResizability(.contentMinSize)
         .commands { IgnitrisCommands(model: model) }
 
@@ -131,7 +130,7 @@ struct IgnitrisCommands: Commands {
                         .disabled(!model.showsResults || model.workspace == nil || model.setup != nil || model.locked)
                 }
             } else {
-                // A gym's own pages, in the order of its sidebar.
+                // Imported-gym pages, in sidebar order.
                 ForEach(Array(LiveScreen.allCases.enumerated()), id: \.element) { i, s in
                     Button(s.title) { model.liveScreen = s }
                         .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
@@ -142,11 +141,11 @@ struct IgnitrisCommands: Commands {
     }
 }
 
-// Register the bundled fonts before any GUI, PDF export or debug snapshot creates text.
+// Register bundled fonts before any GUI, PDF export or snapshot creates text.
 Typeface.register()
 
-// `Ignitris --export-report <file.pdf>` writes the report and quits without opening a window, for scripts and
-// checks. Under the sandbox the file has to be inside the app's container (its tmp folder works).
+// `Ignitris --export-report <file.pdf>` writes the report and exits without a window. Sandboxed, the path must be
+// inside the app container (its tmp folder works).
 if let i = CommandLine.arguments.firstIndex(of: "--export-report") {
     let args = CommandLine.arguments
     let out = i + 1 < args.count ? URL(fileURLWithPath: args[i + 1])
@@ -162,8 +161,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--export-report") {
 }
 
 #if DEBUG
-// `Ignitris --places-check "planet fitness"` runs the place search of setup against Apple Maps and prints how fast
-// each answer came (development builds only; see PlaceSearch.swift). It opens no window and no data.
+// `Ignitris --places-check "planet fitness"` benchmarks setup's place search against Apple Maps (dev builds only;
+// see PlaceSearch.swift). No window, no data.
 if let text = ScreenShots.argument("--places-check") {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
@@ -176,7 +175,7 @@ if let text = ScreenShots.argument("--places-check") {
 #endif
 
 #if DEBUG
-// `Ignitris --snapshot <folder>` draws every screen into PNGs and quits (development builds only; see Snapshot.swift).
+// `Ignitris --snapshot <folder>` renders every screen to PNG and exits (dev builds only; see Snapshot.swift).
 if let folder = ScreenShots.argument("--snapshot") {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)

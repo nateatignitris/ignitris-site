@@ -4,48 +4,46 @@ import UniformTypeIdentifiers
 import IgnitrisCore
 import IgnitrisStore
 
-// A gym's come-back lists: switching win-backs on, making a list from the newest member list, saving it for the
-// front desk, and setting one aside. Who came back is counted when a newer member list is imported (see
-// confirmReimport). Everything here is stored whole beside the ledger entry that names it, in one step.
+// Win-back lists: enabling the program, generating a list from the newest member list, exporting it for the front
+// desk, and discarding one. Returns are scored on reimport (see confirmReimport). Every write stores its payload
+// and the ledger entry referencing it in one transaction.
 
 extension AppModel {
-    /// Today, as a plain date.
+    /// Today as an ISO date in the gym's local calendar.
     var today: String { DateText.iso(now, calendar: WallClock.localCalendar) }
 
-    /// The gym's win-back program, once it is on.
+    /// The win-back program once enabled.
     var winbackProgram: Program? { program(.winback) }
-    /// The program the gym's answers describe, to show before it is switched on.
+    /// Program described by the setup answers, shown before it's enabled.
     var winbackPlan: Program? { plan(.winback) }
-    /// The list the Win-backs page shows.
     var shownRound: WinbackRound? { shownRound(.winback) }
-    /// What is left of this month's limit on come-back offers. Nil: the gym set none.
+    /// Remaining monthly win-back offer budget; nil if the gym set no cap.
     var winbackBudgetLeft: Double? { budgetLeft(.winback) }
     func turnOnWinbacks() { turnOn(.winback) }
     func makeWinbackList() { makeList(.winback) }
     func dropWinbackList() { dropList(.winback) }
     func handOverWinbacks() { handOver(.winback) }
 
-    /// A job's program, once it is on.
     func program(_ job: ListJob) -> Program? { isSample ? nil : workspace?.programs[job.programID] }
-    /// The program the gym's answers describe, to show before it is switched on.
+    /// Program described by the setup answers, shown before it's enabled.
     func plan(_ job: ListJob) -> Program? { program(job) ?? workspace?.snapshot.setup?.program(job.programID) }
     func pool(_ job: ListJob) -> WinbackPool? { pools[job] }
 
-    /// The list a job's page shows: the one picked, else the one not yet handed over, else the newest.
+    /// Selected list, else the one not yet handed over, else the newest.
     func shownRound(_ job: ListJob) -> WinbackRound? {
         let book = book(job)
         if let n = shownLists[job], let r = book.rounds.first(where: { $0.round == n }) { return r }
         return book.waiting ?? book.rounds.last
     }
 
-    /// The sentence each location's state requires beside an offer chosen for one person (see StateRules).
+    /// Per-location disclosure text required beside an individually chosen offer (see StateRules).
     var offerNotices: [String: String] { workspace?.snapshot.setup?.offerNotices ?? [:] }
 
-    /// The sentences a list's file carries. New York's rule spares a price below a member's own, so a drifting
-    /// list, which goes to members, carries none.
+    /// Disclosure text for a list's export. New York exempts prices below a member's current rate, so drifting lists
+    /// (sent to current members) carry none.
     func notices(for r: WinbackRound) -> [String: String] { r.kind == .drifting ? [:] : offerNotices }
 
-    /// What is left of this month's limit on a job's offers. Nil: the gym set none.
+    /// Remaining monthly offer budget for a job; nil if the gym set no cap.
     func budgetLeft(_ job: ListJob) -> Double? {
         guard let limit = workspace?.meta.budgets?[job.programID], limit > 0 else { return nil }
         return max(0, limit - Winback.spentThisMonth(book(job), today: today))
@@ -65,14 +63,13 @@ extension AppModel {
         }
     }
 
-    /// How many on a job's next list the shuffle will keep on the gym's usual offer.
+    /// Size of the randomized holdout on the job's next list.
     func heldBack(_ job: ListJob) -> Int {
         guard let pool = pool(job), let prog = program(job), let rec = record else { return 0 }
         return Winback.heldBack(pool, share: prog.controlShare, seed: rec.id)
     }
 
-    /// Makes a job's next list from the newest member list and stores it. From here on who is on it, who stays
-    /// on today's offer and each person's offer are fixed.
+    /// Generates and stores the job's next list. Membership, holdout assignment and offers are fixed from this point.
     func makeList(_ job: ListJob) {
         let book = book(job)
         guard let store, let rec = record, let ws = workspace, let prog = program(job), let read = members, let sha = membersSHA,
@@ -98,7 +95,7 @@ extension AppModel {
         }
     }
 
-    /// Sets a job's list aside before it is handed over. Nobody on it was written to, so they can go on the next one.
+    /// Discards a list before hand-over. Nobody on it was contacted, so they remain eligible for the next one.
     func dropList(_ job: ListJob) {
         guard let store, let rec = record, let r = book(job).waiting else { return }
         do {
@@ -111,8 +108,8 @@ extension AppModel {
         }
     }
 
-    /// What each person on a list not yet handed over would be given right now, and the decisions made on the
-    /// offers that need a yes. An offer nobody decided goes out as the best one under the limit.
+    /// Effective offer per person on a list not yet handed over, plus approval decisions. Undecided offers fall back to
+    /// the best one under the limit.
     func finalOffers(_ r: WinbackRound) -> (given: [String: Int], decided: [String: Bool]) {
         var given: [String: Int] = [:], decided: [String: Bool] = [:]
         guard let ws = workspace else { return (given, decided) }
@@ -124,7 +121,7 @@ extension AppModel {
         return (given, decided)
     }
 
-    /// Asks where to save the list's file, saves it, and records the hand-over.
+    /// Prompts for a save location, writes the export, and records the hand-over.
     func handOver(_ job: ListJob) {
         guard let r = book(job).waiting else { return }
         let offers = finalOffers(r)
@@ -140,7 +137,7 @@ extension AppModel {
         }
     }
 
-    /// Records that a list went to the front desk, with what each person was given. Results are counted from here.
+    /// Records the hand-over with each person's offer. Scoring starts from this point.
     @discardableResult
     func recordHandOver(_ r: WinbackRound, file: String) -> Bool {
         guard let store, let rec = record, book(r.kind).sent[r.round] == nil else { return false }
@@ -165,7 +162,7 @@ extension AppModel {
         }
     }
 
-    /// Saves the file of a list already handed over once more, exactly as it went out. Nothing is recorded.
+    /// Rewrites an already handed-over list's export byte-for-byte. Records nothing.
     func saveWinbackFileAgain(_ r: WinbackRound) {
         guard let sent = book(r.kind).sent[r.round], let url = Self.askWhereToSave(sent.file) else { return }
         do {

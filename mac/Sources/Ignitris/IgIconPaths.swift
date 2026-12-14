@@ -1,7 +1,7 @@
 import CoreGraphics
 
-// Generated from .claude/ui-board/icons/icons.js (the board's icon sheet). Edit there, then regenerate.
-// Each icon is drawn on a 24-point grid: d is the outline, f the shape that fills in softly when selected.
+// Generated from .claude/ui-board/icons/icons.js. Edit there and regenerate.
+// 24pt grid: `d` is the outline, `f` the selected-state fill.
 extension IgIcon {
     nonisolated static let paths: [String: (d: String, f: String?, dot: (CGFloat, CGFloat, CGFloat)?)] = [
         "overview": (d: "M5.07 17.5A8 8 0 1 1 18.93 17.5 M12 13.5l3.6-3.9 M8.2 20.5h7.6", f: "M5.07 17.5A8 8 0 1 1 18.93 17.5Z", dot: (12, 13.5, 1.5)),

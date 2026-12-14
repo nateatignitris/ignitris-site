@@ -4,48 +4,45 @@ import UniformTypeIdentifiers
 import IgnitrisCore
 import IgnitrisStore
 
-// The frame of every workspace, in the plain look: a white page, a named menu down the left, search and the person
-// across the top, and the screen under it. No card boxes, no gradients: hairlines and space keep things apart, so
-// the numbers are what is seen. One blue: the logo's, for the one button that matters, for links and for where you are.
+// Workspace chrome: page, labelled sidebar, top bar with search and account, detail below. No card boxes or
+// gradients; hairlines and spacing separate content. One blue (the logo's) for primary actions, links and selection.
 
-/// The colours of the plain look.
+/// Palette for the plain style.
 enum Ov {
-    /// The page. The menu and the top area are the same paper.
+    /// Page background; sidebar and top bar share it.
     static let page = Color(dark: 0x101114, light: 0xFFFFFF)
     static let ground = [page, page, page]
     static let rail = page
     static let bar = page
-    /// A hairline between parts of a page.
     static let hair = Color(dark: 0x23262C, light: 0xE8EBEF)
     static let rule = hair
-    /// The edge of a control, and the foot of a chart: one step stronger than a hairline.
+    /// Control borders and chart baselines; one step above a hairline.
     static let strong = Color(dark: 0x343840, light: 0xD5DAE2)
-    /// Titles and figures.
     static let text = Color(dark: 0xF2F3F5, light: 0x1A1F2C)
-    /// Sentences.
+    /// Body text.
     static let text2 = Color(dark: 0xD3D7DE, light: 0x353C4E)
-    /// Second-level words: what a figure is, when it was counted.
+    /// Secondary text: metric labels, timestamps.
     static let text3 = Color(dark: 0x9AA1AD, light: 0x677084)
-    /// Marks on a scale. Still readable: nothing a person needs is fainter than this.
+    /// Axis marks. Contrast floor: nothing the user needs is fainter.
     static let faint = Color(dark: 0x8B929E, light: 0x6F7889)
     static let soft = text2
-    /// The fill of a search box, and of a row under the pointer.
+    /// Search field fill and row hover.
     static let field = Color(dark: 0x1A1C21, light: 0xF4F5F7)
     static let control = Color(dark: 0x15171B, light: 0xFFFFFF)
     static let controlHover = Color(dark: 0x1C1F25, light: 0xF6F7F9)
     static let controlEdge = strong
     static let controlEdgeHover = Color(dark: 0x4A505B, light: 0xB9C0CC)
-    /// The line of a chart, and a bar filled to a share.
+    /// Chart lines and share bars.
     static let accent = Color(dark: 0x3D94FF, light: 0x0A72F5)
-    /// The logo's blue, for the one button that matters. White words sit on it in both looks.
+    /// Logo blue for the primary action; white text in both modes.
     static let blue = Color(fixed: 0x0A72F5)
     static let blueHover = Color(fixed: 0x0864D9)
-    /// A link, and the page you are on.
+    /// Links and current selection.
     static let link = Color(dark: 0x6FB0FF, light: 0x0B62D6)
     static let panelEdge = [hair, hair, hair]
     static let tile = field
     static let tileEdge = hair
-    /// What was a card: the page itself.
+    /// Cards collapse into the page.
     static let card = page
 
     static func stage(_ s: Stage) -> Color {
@@ -57,7 +54,7 @@ enum Ov {
         }
     }
 
-    /// The four places an offer can stand today, in the order they are listed: waiting, scheduled, sent, call list.
+    /// Offer states in list order: waiting, scheduled, sent, call list.
     static let waiting = Color(dark: 0xF2B13C, light: 0xF0A020)
     static let scheduled = accent
     static let sent = Color(dark: 0x46C087, light: 0x2FA66A)
@@ -65,7 +62,7 @@ enum Ov {
     static let kept = Color(dark: 0x5E6470, light: 0xB4BBC7)
 }
 
-/// The tone of a small badge: good news, a plain fact, or nothing to say yet.
+/// Badge tone: positive, neutral, or empty.
 enum BadgeTone {
     case good, info, quiet
 
@@ -93,7 +90,7 @@ enum BadgeTone {
     }
 }
 
-/// A word or a count in a small tinted box: "Proven", "+$299 this week", "27".
+/// Small tinted badge: "Proven", "+$299 this week", "27".
 struct PlainBadge: View {
     let text: String
     var tone: BadgeTone = .quiet
@@ -106,13 +103,12 @@ struct PlainBadge: View {
     }
 }
 
-/// A hairline across the page.
 struct PlainRule: View {
     var color: Color = Ov.hair
     var body: some View { Rectangle().fill(color).frame(height: 1) }
 }
 
-/// Words that lead somewhere, in the link blue. Underlined under the pointer.
+/// Link-blue text, underlined on hover.
 struct PlainLink: View {
     let title: String
     let action: () -> Void
@@ -122,7 +118,7 @@ struct PlainLink: View {
         Button(action: action) {
             Text(title).ov(14, .medium).foregroundStyle(Ov.link).underline(hover, color: Ov.link.opacity(0.6))
                 .lineLimit(1).fixedSize()
-                // A few points of air all round, so the words are easy to hit without moving anything.
+                // Expand the hit area without affecting layout.
                 .padding(.vertical, 5).contentShape(Rectangle()).padding(.vertical, -5)
         }
         .buttonStyle(.plain)
@@ -145,25 +141,25 @@ private struct OvFont: ViewModifier {
 }
 
 extension View {
-    /// Type in the plain look: one family, normal spacing. Titles are small and semibold, figures regular.
-    /// Grows with View › Bigger Text.
+    /// Plain-style font: single family, default tracking. Titles small semibold, figures regular. Scales with
+    /// View › Bigger Text.
     func ov(_ size: CGFloat, _ weight: Font.Weight = .regular, tracking: CGFloat = 0, mono: Bool = false) -> some View {
         modifier(OvFont(size: size, weight: weight, tracking: tracking, mono: mono))
     }
 
-    /// A small control: the page's own colour with a plain edge. A shade darker under the pointer.
+    /// Small control: page colour, plain border, darker on hover.
     func ovControl(hover: Bool, radius: CGFloat = 7) -> some View {
         background(hover ? Ov.controlHover : Ov.control, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(hover ? Ov.controlEdgeHover : Ov.controlEdge))
     }
 
-    /// A box inside a popover: a faint fill, no edge.
+    /// Popover inset box: faint fill, no border.
     func ovBox(radius: CGFloat = 9) -> some View {
         background(Ov.field, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }
 
-/// The frame for the sample gym and for results: the menu of screens and the top area.
+/// Chrome for the sample and results screens.
 struct OverviewShell<Detail: View>: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
@@ -184,9 +180,8 @@ struct OverviewShell<Detail: View>: View {
     }
 }
 
-/// The one frame every workspace screen sits in, for the sample gym, results and a gym that has just set up: the
-/// menu of screens down the left with the gym at its head, and across the top search and the person.
-/// `status` is a short reading in the top area, such as how far along a new gym is.
+/// Shared workspace chrome (sample, results, newly set-up gym): sidebar headed by the gym, top bar with search and
+/// account. `status` is a short top-bar readout, e.g. setup progress.
 struct AppFrame<Status: View, Detail: View>: View {
     @Environment(AppModel.self) private var model
     let workspace: String
@@ -203,8 +198,8 @@ struct AppFrame<Status: View, Detail: View>: View {
             VStack(spacing: 0) {
                 TopBar { status }
                 detail
-                    // minWidth/minHeight 0: a screen's wrapped text must never set the window's minimum size. If it
-                    // does, the minimum changes with the width, the window re-lays out, and macOS 26 draws it blank.
+                    // minWidth/minHeight 0 is required: if wrapped text sets the window minimum, the minimum varies with width, the
+                    // window re-lays out, and macOS 26 renders it blank.
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                     .overlay(alignment: .bottom) { ToastView(text: model.toast, undo: model.toastUndo == nil ? nil : { model.undoFromToast() }) }
             }
@@ -216,10 +211,9 @@ struct AppFrame<Status: View, Detail: View>: View {
     }
 }
 
-// MARK: The menu
+// MARK: Sidebar
 
-/// The screens by name, down the left: the gym at the head, Settings at the foot. The page you are on is the one
-/// in blue. Nothing is an icon alone.
+/// Sidebar: gym at the head, Settings at the foot, current page in blue. Every item is labelled, never icon-only.
 private struct SideMenu: View {
     @Environment(\.textScale) private var scale
     let workspace: String
@@ -230,10 +224,10 @@ private struct SideMenu: View {
     var body: some View {
         let s = min(scale, 1.4)
         VStack(alignment: .leading, spacing: 0) {
-            // The window's close, minimise and zoom buttons sit in this strip.
+            // Traffic-light inset.
             Color.clear.frame(height: 42)
             HStack(spacing: 10) {
-                // The mark alone: no wordmark beside it.
+                // Mark only, no wordmark.
                 TopBarMark(size: 22)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Ignitris")
@@ -261,7 +255,7 @@ private struct SideMenu: View {
                 .padding(.bottom, 14)
         }
         .padding(.horizontal, 12)
-        // Grows with the text, so no page's name is cut short at the largest size.
+        // Widens with text size so no page name truncates at the largest setting.
         .frame(width: 232 + (s - 1) * 110)
         .frame(maxHeight: .infinity)
         .background(Ov.page.ignoresSafeArea())
@@ -269,7 +263,6 @@ private struct SideMenu: View {
     }
 }
 
-/// One page in the menu: our icon and the page's name beside it.
 private struct MenuRow: View {
     @Environment(\.textScale) private var scale
     let symbol: String
@@ -286,7 +279,7 @@ private struct MenuRow: View {
             Text(title).ov(14, on ? .medium : .regular).lineLimit(1)
                 .foregroundStyle(on ? Ov.link : hover ? Ov.text : Ov.text2)
             Spacer(minLength: 6)
-            // Waiting for a yes: counted, in a plain grey box.
+            // Pending-approval count.
             if count > 0 { PlainBadge("\(count)") }
         }
         .padding(.leading, 10).padding(.trailing, 8)
@@ -297,7 +290,7 @@ private struct MenuRow: View {
     }
 }
 
-// MARK: The top area
+// MARK: Top bar
 
 private struct TopBar<Status: View>: View {
     @Environment(AppModel.self) private var model
@@ -305,7 +298,7 @@ private struct TopBar<Status: View>: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            // Search starts on the page's own left edge.
+            // Search aligns with the page's leading edge.
             if model.showsResults { SpotPill() }
             Spacer(minLength: 12)
             status
@@ -316,7 +309,7 @@ private struct TopBar<Status: View>: View {
     }
 }
 
-/// The open gym, at the head of the menu. Click it to switch gym or set one up.
+/// Current gym at the sidebar's head; click to switch or set one up.
 private struct GymMenu: View {
     @Environment(AppModel.self) private var model
     let workspace: String
@@ -356,7 +349,7 @@ private struct GymMenu: View {
     }
 }
 
-/// The person using Ignitris: their name and picture. Click it for the picture, the team, the audit trail and Lock.
+/// Current user's name and avatar; menu holds photo, team, audit trail and Lock.
 private struct AccountMenu: View {
     @Environment(AppModel.self) private var model
     @State private var hover = false
@@ -397,7 +390,7 @@ private struct AccountMenu: View {
     }
 }
 
-/// A person's picture. Until they choose a photo it is their initials on a plain grey round.
+/// User photo, or initials on a grey circle until one is chosen.
 private struct Avatar: View {
     let photo: NSImage?
     let name: String
@@ -418,7 +411,7 @@ private struct Avatar: View {
     }
 }
 
-/// The person's chosen photo, kept as a small picture beside the data.
+/// User photo stored as a small thumbnail beside the data.
 @MainActor
 enum ProfilePhoto {
     static var url: URL { AppModel.dataDirectory.appendingPathComponent("Profile photo.png") }
@@ -427,7 +420,7 @@ enum ProfilePhoto {
 
     static func remove() { try? FileManager.default.removeItem(at: url) }
 
-    /// Asks for a picture, squares it, makes it small and keeps it. Returns nil if none was chosen or it couldn't be read.
+    /// Prompts for an image, crops square, downsamples and stores it. Nil if cancelled or unreadable.
     static func choose() -> NSImage? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]

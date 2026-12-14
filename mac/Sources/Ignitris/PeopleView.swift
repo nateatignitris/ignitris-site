@@ -1,9 +1,8 @@
 import SwiftUI
 import IgnitrisCore
 
-// People: everyone in play. On the left the list, on the right a fixed panel. With nobody picked the panel is
-// "the scope", a plot of everyone: how likely each person is with no offer against how likely with theirs. With a
-// person picked it is their file: who they are, where they sit on the scope, their offer, why, and what happened.
+// People: list plus a fixed side panel. With no selection the panel shows the scope (baseline vs. offer chance
+// for everyone); with a selection it shows that person's file.
 
 struct PersonRow: Identifiable {
     let id: String
@@ -28,14 +27,13 @@ struct PeopleView: View {
     var body: some View {
         @Bindable var model = model
         let filter = model.peopleFilter
-        // Worked out once for this data, these filters and this order: a click or an arrow key changes who is
-        // picked, not who is listed.
+        // Recomputed only when data, filters or sort change; selection changes reuse the same rows.
         listing.bring(ws: ws, data: "\(model.record?.id ?? "")/\(model.record?.snapshotSHA256 ?? "")", filter: filter, sort: sort)
         let everyone = listing.everyone
         let rows = listing.rows
         let selected = model.personID.flatMap { ws.people[$0] }
         return GeometryReader { geo in
-            // About 1240 points of window. Narrower than that, the panel only shows once someone is picked.
+            // Below ~1240 pt of window the panel appears only with a selection.
             let wide = geo.size.width >= 1000
             let panel: CGFloat = wide ? min(400, max(368, geo.size.width * 0.335)) : 348
             HStack(alignment: .top, spacing: 16) {
@@ -47,7 +45,7 @@ struct PeopleView: View {
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
 
-                // A plain side panel. (SwiftUI's .inspector mislays this screen on macOS 26.)
+                // Plain side panel; .inspector mislays this screen on macOS 26.
                 if wide || selected != nil {
                     Group {
                         if let p = selected {
@@ -63,13 +61,11 @@ struct PeopleView: View {
                     .transition(.opacity)
                 }
             }
-            // The same margins as every other page: 28 either side, 24 above.
             .padding(.horizontal, PageSize.side).padding(.top, PageSize.top).padding(.bottom, 16)
             .animation(reduceMotion || AppModel.isSnapshot ? nil : .easeOut(duration: 0.18), value: selected?.id)
         }
     }
 
-    /// Everyone in the workspace, as rows.
     fileprivate static func everyone(in ws: Workspace) -> [PersonRow] {
         ws.snapshot.people.compactMap { p -> PersonRow? in
             guard let prog = ws.programs[p.program] else { return nil }
@@ -93,24 +89,23 @@ struct PeopleView: View {
     }
 }
 
-/// The rows of the list, kept from one pass of the screen to the next. Building a row for everyone, filtering and
-/// sorting is work in proportion to the number of people; it is done when the data, the filters or the order
-/// change, and never because a different person was picked. The list is handed the same array until then.
+/// Cached rows. Building, filtering and sorting is O(n) in people, so it runs only on data, filter or sort
+/// changes; selection changes hand the list the same array.
 @MainActor
 private final class PeopleListing {
     private var data: String?
     private var filter = PeopleFilter()
     private var sort: [KeyPathComparator<PersonRow>] = []
     private(set) var everyone: [PersonRow] = []
-    /// The people in the list, in its order.
+    /// Filtered and sorted list rows.
     private(set) var rows: [PersonRow] = []
-    /// The people who match every filter but status, for the status tiles.
+    /// Rows matching every filter except status; feeds the status tiles.
     private(set) var facet: [PersonRow] = []
     private(set) var listed: Set<String> = []
 
     nonisolated init() {}
 
-    /// `data` names the gym's data; every change made to it adds to the workspace's history.
+    /// `data` identifies the dataset revision (record id + snapshot hash).
     func bring(ws: Workspace, data: String, filter: PeopleFilter, sort: [KeyPathComparator<PersonRow>]) {
         let stamp = "\(data)/\(ws.history.count)/\(ws.snapshot.people.count)/\(ws.clock.dayShift)"
         let fresh = stamp != self.data
@@ -129,7 +124,7 @@ private final class PeopleListing {
 
 // MARK: Sorting
 
-/// What the list can be put in order by. Each is a column when there is room for it.
+/// Sort keys; each is also a column when width allows.
 private enum PeopleColumn: CaseIterable, Hashable {
     case name, club, program, offer, chance, status, last
 
@@ -174,8 +169,7 @@ private enum PeopleColumn: CaseIterable, Hashable {
         return (c, first.order)
     }
 
-    /// What a click on a column heading does, the way a table does it: a new column sorts upwards, the same
-    /// column again turns the order round.
+    /// New column sorts ascending; the same column again reverses.
     func pick(in sort: [KeyPathComparator<PersonRow>]) -> [KeyPathComparator<PersonRow>] {
         if let first = sort.first, first.keyPath == keyPath {
             var s = sort
@@ -196,15 +190,13 @@ struct FilterBar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
 
-    // The search box sits in a row whose layout never changes, so typing (which brings up Clear Filters) can't
-    // rebuild it and take the cursor away mid-word.
+    // The search row's layout is invariant so showing Clear Filters while typing can't rebuild it and drop focus.
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // In a narrow column the search box takes a row of its own, so its prompt is never squeezed. Which of the
-            // two is used depends only on the width, never on what is typed.
+            // Narrow widths put search on its own row. The choice depends only on width, never on the query.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
-                    // The search takes the room before the gap does, so its prompt is never cut short.
+                    // Search wins space over the spacer so its prompt isn't truncated.
                     search.frame(minWidth: 250 * min(scale, 1.3), maxWidth: 330 * scale).layoutPriority(1)
                     Spacer(minLength: 6)
                     clear
@@ -266,7 +258,7 @@ struct FilterBar: View {
         }
     }
 
-    /// The order of the list. Every column heading does the same; this also reaches the ones a narrow list folds away.
+    /// Sort menu; also reaches columns folded away in a narrow list.
     @ViewBuilder private var sorter: some View {
         if let sort {
             let site = model.vertical.site.upperFirst
@@ -285,7 +277,7 @@ struct FilterBar: View {
     }
 }
 
-/// The four kinds of status, in the words the filter uses, and the tile colour each one gets.
+/// Status filter values and their tile tones.
 private enum PeopleStatus {
     struct Kind { let key: String; let label: String; let tone: Color }
     static let all = [
@@ -297,8 +289,7 @@ private enum PeopleStatus {
     static func label(_ key: String) -> String? { all.first { $0.key == key }?.label }
 }
 
-/// A menu that looks like a small field: what is picked, and a small arrow. A dot and a darker edge when it
-/// narrows the list.
+/// Field-styled menu. Shows a dot and darker edge while it narrows the list.
 private struct MenuChip<Content: View>: View {
     let title: String
     let value: String
@@ -320,7 +311,7 @@ private struct MenuChip<Content: View>: View {
                     .foregroundStyle(icon == nil ? Theme.muted : Theme.text)
             }
             .padding(.horizontal, 12).padding(.vertical, 7.5)
-            // The same white box and hairline as the search field and the count beside it: one family of controls.
+            // Same control fill and hairline as the search field.
             .background(hover || on ? Ov.controlHover : Ov.control, in: shape)
             .overlay(shape.strokeBorder(on ? Color.fg.opacity(0.34) : hover ? Ov.controlEdgeHover : Ov.controlEdge))
             .contentShape(shape)
@@ -336,9 +327,8 @@ private struct MenuChip<Content: View>: View {
 
 // MARK: The list
 
-/// The list of people: the app's one list, with the People columns. When the list is narrow, facts fold under
-/// others rather than going: last activity under the status, the program under the location, then the location,
-/// the offer and at last the chance and the status under the name.
+/// People columns. Fold order as width shrinks: last activity under status, program under location, then
+/// location, offer, and finally chance and status under the name.
 private struct PeopleList: View {
     let rows: [PersonRow]
     @Binding var selection: Person.ID?
@@ -356,8 +346,7 @@ private struct PeopleList: View {
                     Initials(name: row.name, size: 28, round: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.name).textStyle(.bodyStrong).foregroundStyle(Theme.text).lineLimit(2)
-                        // With the location and the offer under the name, the contact gives up its line. It is
-                        // still in the person's file, and in what VoiceOver reads.
+                        // Contact drops out once location and offer fold under the name; it's still in the file and the VoiceOver label.
                         if cell.holds.isEmpty {
                             Text(row.person.contact).textStyle(.small).foregroundStyle(Theme.muted).lineLimit(1)
                         }
@@ -369,16 +358,16 @@ private struct PeopleList: View {
             case .program:
                 Text(row.program).textStyle(cell.folded ? .small : .body).foregroundStyle(cell.folded ? Theme.muted : Theme.text).lineLimit(1)
             case .offer:
-                // The same ink for everyone. (The comparison group's offers used to be grey, with nothing on the
-                // page to say why: it read as a mistake. The group is a filter, and is named in the person's file.)
+                // Uniform ink. Comparison-group offers were previously grey with no explanation; the group is a filter and is
+                // named in the person's file.
                 Text(row.offer).textStyle(cell.folded ? .label : .body).foregroundStyle(Theme.text)
                     .lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             case .chance:
                 if cell.folded {
-                    // Under the name there is no room for a bar: the number, with its name.
+                    // Folded under the name: no room for the bar, so show the number only.
                     Text("\(Format.pct(row.chance / 100, 0)) chance").textStyle(.label).foregroundStyle(Theme.text).lineLimit(1)
                 } else {
-                    // The number keeps its width; the bar takes what is left of the column.
+                    // Number has fixed width; the bar takes the remainder.
                     ChanceLine(value: row.chance, width: cell.width)
                 }
             case .status:
@@ -401,14 +390,13 @@ private struct PeopleList: View {
             column(.club, .fixed(86 * s), under: .name, order: 2),
             column(.program, .fixed(92 * s), under: .club, order: 1),
             column(.offer, .flexible(min: 124 * s), under: .name, order: 3),
-            // A shorter bar before anything has to fold, a longer one as soon as there is room.
             column(.chance, .flexible(min: 40 * s + 33, max: 40 * s + 55, weight: 4), under: .name, order: 4),
             column(.status, .fixed(150 * s), under: .name, order: 5),
             column(.last, .fixed(134 * s), under: .status, order: 0),
         ]
     }
 
-    /// What VoiceOver reads for a person: every fact with its name, whichever columns are showing.
+    /// VoiceOver label with every field, regardless of which columns are visible.
     private static func spoken(_ r: PersonRow) -> String {
         "\(r.name). \(r.club), \(r.program). Offer: \(r.offer). Chance \(Format.pct(r.chance / 100, 0)). \(r.status.label). "
             + "Last activity \(Format.when(r.last, now: .now)). Contact \(r.person.contact)."
@@ -436,16 +424,15 @@ private struct NoOneMatches: View {
 
 // MARK: The scope
 
-/// One person on the scope.
 private struct ScopeDot: Identifiable {
     let id: String
     let name: String
-    /// The chance with no offer, in %.
+    /// Baseline chance (no offer), percent.
     let base: Double
-    /// The chance with their offer, in %.
+    /// Chance with the assigned offer, percent.
     let chance: Double
     let control: Bool
-    /// Whether the person is in the list. People filtered out are dimmed.
+    /// False when filtered out; drawn dimmed.
     let listed: Bool
 
     init(_ r: PersonRow, listed: Bool) {
@@ -454,15 +441,15 @@ private struct ScopeDot: Identifiable {
     }
 }
 
-/// Where things sit in the scope's drawing, shared by the drawing and the pointer.
+/// Plot geometry shared by drawing and hit-testing.
 private struct ScopeFrame {
     let plot: CGRect
-    /// The top of both scales, in %.
+    /// Upper bound of both axes, percent.
     let top: Double
 
     init(size: CGSize, top: Double, scale: CGFloat, compact: Bool) {
         let left = (37 * scale).rounded(), bottom = (20 * scale).rounded()
-        // Room on the right for half of the last number on the scale.
+        // Right inset for half the last tick label.
         plot = CGRect(x: left, y: 9, width: max(size.width - left - (15 * scale).rounded(), 20).rounded(.down),
                       height: max(size.height - bottom - 9, 20).rounded(.down))
         self.top = top
@@ -473,9 +460,8 @@ private struct ScopeFrame {
     func point(_ d: ScopeDot) -> CGPoint { CGPoint(x: x(d.base), y: y(d.chance)) }
 }
 
-/// Everyone in play as a plot. Across: the chance with no offer. Up: the chance with their offer. On the dashed
-/// line the offer makes no difference; the higher above it, the more it helps. The comparison group is drawn as
-/// rings. One person can be marked.
+/// Scatter of everyone: x = baseline chance, y = chance with offer. The dashed diagonal is "no effect"; distance
+/// above it is lift. Comparison group renders as rings.
 private struct Scope: View {
     let dots: [ScopeDot]
     var marked: String? = nil
@@ -529,7 +515,7 @@ private struct Scope: View {
         return s
     }
 
-    /// The person in the list nearest the pointer, if one is close.
+    /// Nearest listed dot within hit radius.
     private func nearest(_ at: CGPoint, _ f: ScopeFrame) -> ScopeDot? {
         var best: ScopeDot?
         var bestD = CGFloat(13 * 13)
@@ -546,15 +532,14 @@ private struct Scope: View {
         let small = Font.ig(11.5 * scale)
         let caps = Font.ig(11 * scale, .medium)
 
-        // Above the line, where an offer helps, the ground is a shade lighter.
+        // Shade the region above the diagonal (positive lift).
         var helps = Path()
         helps.move(to: CGPoint(x: r.minX, y: r.maxY)); helps.addLine(to: CGPoint(x: r.minX, y: r.minY))
         helps.addLine(to: CGPoint(x: r.maxX, y: r.minY)); helps.closeSubpath()
         ctx.fill(helps, with: .linearGradient(Gradient(colors: [Color.fg.opacity(0.07), Color.fg.opacity(0.012)]),
                                               startPoint: CGPoint(x: r.minX, y: r.minY), endPoint: CGPoint(x: r.midX, y: r.midY)))
 
-        // The grid, a small cross where the lines meet, and the scales. A number on a scale steps aside for
-        // the marked person's own.
+        // Grid, intersection crosses and tick labels. Ticks yield to the marked person's own values.
         let at = dots.first { $0.id == marked }.map { f.point($0) }
         var grid = Path(), crosses = Path()
         var t = 0.0
@@ -565,7 +550,7 @@ private struct Scope: View {
                 grid.move(to: CGPoint(x: r.minX, y: y)); grid.addLine(to: CGPoint(x: r.maxX, y: y))
             }
             let everyOther = Int((t / 20).rounded()) % 2 == 0
-            // The corner is named once, on the upright scale: a second "0%" under it only crowds it.
+            // Label the origin once, on the y axis.
             if t > 0, !compact || everyOther, at.map({ abs($0.x - x) > 30 * scale }) ?? true {
                 ctx.draw(Text(Format.pct(t / 100, 0)).font(small).foregroundColor(Theme.muted), at: CGPoint(x: x, y: r.maxY + 5), anchor: .top)
             }
@@ -589,11 +574,11 @@ private struct Scope: View {
         axes.move(to: CGPoint(x: r.minX, y: r.minY)); axes.addLine(to: CGPoint(x: r.minX, y: r.maxY)); axes.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
         ctx.stroke(axes, with: .color(Color.fg.opacity(0.26)), lineWidth: 1)
 
-        // The line of no difference, with its name set along it where nobody is.
+        // Diagonal, labelled where no dots overlap it.
         var line = Path()
         line.move(to: CGPoint(x: r.minX, y: r.maxY)); line.addLine(to: CGPoint(x: r.maxX, y: r.minY))
         ctx.stroke(line, with: .color(Color.fg.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-        // The name sits as far along the line as it can without running past the end of the plot.
+        // Place the label as far along as possible without overrunning the plot.
         let name = ctx.resolve(Text("No difference").font(caps).foregroundColor(Theme.muted))
         let nameWidth = name.measure(in: CGSize(width: 1000, height: 100)).width
         let length = (r.width * r.width + r.height * r.height).squareRoot()
@@ -605,7 +590,7 @@ private struct Scope: View {
             along.draw(name, at: CGPoint(x: 0, y: 5), anchor: .top)
         }
 
-        // People. Those filtered out first and faint, then the comparison group as rings, then everyone else.
+        // Draw order: filtered-out (faint), comparison group (rings), everyone else.
         let quiet = marked != nil
         let rad: CGFloat = compact ? 2.1 : 2.7
         func mark(_ d: ScopeDot, _ alpha: Double) {
@@ -627,14 +612,13 @@ private struct Scope: View {
         for d in dots where d.listed && d.control && d.id != marked { mark(d, quiet ? 0.36 : 0.62) }
         for d in dots where d.listed && !d.control && d.id != marked { mark(d, quiet ? 0.36 : 0.62) }
 
-        // The person under the pointer.
         if let h = dots.first(where: { $0.id == hover }) {
             let p = f.point(h)
             ctx.fill(Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)), with: .color(Color.fg))
             ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)), with: .color(Color.fg.opacity(0.6)), lineWidth: 1)
         }
 
-        // The marked person: lines out to both scales, a ring, and their two numbers on the scales.
+        // Marked person: leader lines to both axes, a ring, and their values on the axes.
         if let m = dots.first(where: { $0.id == marked }) {
             let p = f.point(m)
             var cross = Path()
@@ -663,7 +647,7 @@ private struct Scope: View {
     }
 }
 
-/// The name that follows the pointer over the scope.
+/// Hover tag that follows the pointer.
 private struct ScopeTag: View {
     let dot: ScopeDot
     var body: some View {
@@ -673,17 +657,16 @@ private struct ScopeTag: View {
                 .textStyle(.small).foregroundStyle(Theme.muted)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
-        // Solid, so the marks and the key under it can't show through the words.
+        // Opaque so marks and legend don't show through.
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.raised))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.fg.opacity(0.2)))
-        // One shape casts the shadow. Without this the words and pills inside each cast their own, as smudges.
+        // Composite first so the group casts a single shadow instead of one per subview.
         .compositingGroup()
         .shadow(color: Color.shade.opacity(0.45), radius: 10, y: 4)
         .fixedSize()
     }
 }
 
-/// What the marks on the scope mean.
 private struct ScopeLegend: View {
     var upright = false
     var body: some View {
@@ -704,7 +687,7 @@ private struct ScopeLegend: View {
     }
 }
 
-/// The name of one of the scope's two scales, with an arrow the way it runs.
+/// Axis title with a direction arrow.
 private struct AxisName: View {
     let text: String
     let up: Bool
@@ -718,19 +701,18 @@ private struct AxisName: View {
     }
 }
 
-/// The side panel with nobody picked: the scope over everyone, and how the list splits by status.
+/// Panel with no selection: scope plus status breakdown.
 private struct ScopePanel: View {
     let everyone: [PersonRow]
-    /// The people in the list.
     let rows: [PersonRow]
-    /// The people who match every filter but status, for the status tiles.
+    /// Rows matching every filter except status; feeds the status tiles.
     let facet: [PersonRow]
     @Binding var status: String
     let select: (String) -> Void
     @Environment(\.textScale) private var scale
 
-    // In a window of the usual size everything fits and the plot takes the room left over. With large text or a
-    // short window the plot keeps a height it can be read at, and the panel scrolls instead.
+    // At default sizes everything fits and the plot takes the remaining height. With large text or a short window
+    // the plot keeps a minimum readable height and the panel scrolls.
     var body: some View {
         GeometryReader { geo in
             ScrollView {
@@ -770,8 +752,8 @@ private struct ScopePanel: View {
             let roomy = scale <= 1.15
             Scope(dots: everyone.map { ScopeDot($0, listed: listed.contains($0.id)) }, select: select)
                 .frame(minHeight: 210, maxHeight: 420)
-                // Nobody sits under the line, so the key to the marks goes there, behind the plot so a name tag
-                // covers it. Large text gets it underneath.
+                // Legend sits in the empty region below the diagonal, behind the plot so hover tags cover it. Below the plot
+                // at large text sizes.
                 .background(alignment: .bottomTrailing) {
                     if roomy { ScopeLegend(upright: true).padding(.trailing, 24).padding(.bottom, 38).allowsHitTesting(false) }
                 }
@@ -797,7 +779,7 @@ private struct ScopePanel: View {
     }
 }
 
-/// How the list splits by status, on colour tiles. A click on one narrows the list to it; again, and everyone is back.
+/// Status breakdown tiles. Click to filter; click again to clear.
 private struct StatusTiles: View {
     let rows: [PersonRow]
     @Binding var status: String
@@ -818,7 +800,7 @@ private struct StatusTiles: View {
             StatTile(label: k.label, value: Format.int(Double(n)), tone: k.tone) {
                 InkBar(share: rows.isEmpty ? 0 : Double(n) / Double(rows.count)).padding(.top, 10)
             }
-            // Large text sets the longer names on two lines.
+            // Large text wraps longer names to two lines.
             .frame(height: 122 + max(0, scale - 1) * 80)
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
@@ -833,15 +815,15 @@ private struct StatusTiles: View {
 
 // MARK: One person
 
-/// A person's file: who they are, where they sit on the scope, their offer, why, and what has happened.
+/// Person file: identity, scope position, offer, reasons, history.
 struct PersonDetail: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
     let person: Person
-    /// Everyone, for the scope. Without them the scope is left out.
+    /// Population for the scope; omitted when empty.
     private var everyone: [PersonRow] = []
     private var listed: Set<String> = []
-    /// Set where the file can be closed: adds the Close button.
+    /// Adds a Close button when set.
     private var close: (() -> Void)? = nil
     @State private var changing = false
 
@@ -861,7 +843,7 @@ struct PersonDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Card(padding: 16) { ChanceBlock(ws: ws, person: p, everyone: everyone, listed: listed) }
-                    // Why comes straight after the chance, so the reason is on screen with the number it explains.
+                    // Reasons sit directly under the chance they explain.
                     Card(padding: 16) { Reasons(person: p) }
                     if let prog {
                         Card(padding: 16) {
@@ -877,7 +859,6 @@ struct PersonDetail: View {
             }
             .scrollContentBackground(.hidden)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            // The file is longer than the window: it fades out at the foot so the cut reads as more below.
             .footFade(30)
         }
         .sheet(isPresented: $changing) {
@@ -886,7 +867,6 @@ struct PersonDetail: View {
     }
 }
 
-/// The top of the file.
 private struct PersonHeader: View {
     let ws: Workspace
     let person: Person
@@ -904,7 +884,7 @@ private struct PersonHeader: View {
                         Text("Person").eyebrow(Theme.muted)
                         Spacer(minLength: 6)
                         if let close {
-                            // The size of Approve and Decline on a row: one of the three button heights, not a fourth.
+                            // Same size as row Approve/Decline; avoids introducing a fourth button height.
                             Button(action: close) { Label("Close", systemImage: "xmark") }
                                 .controlSize(.regular)
                                 .keyboardShortcut(.cancelAction)
@@ -925,7 +905,7 @@ private struct PersonHeader: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .panel(fill: Theme.cardTop)
-        // The same corner as the card under it, so the two edges lie on one line.
+        // Match the card radius so both edges align.
         .litEdge(radius: 15)
     }
 
@@ -935,7 +915,7 @@ private struct PersonHeader: View {
     }
 }
 
-/// The person's chance with their offer, set large, and where that puts them among everyone else.
+/// Headline chance with the offer, and its rank among everyone.
 private struct ChanceBlock: View {
     let ws: Workspace
     let person: Person
@@ -1044,8 +1024,7 @@ struct OfferBlock: View {
     }
 }
 
-/// Every offer as a step as tall as its cost, with the chance under it and what it's worth after its cost. The one
-/// this person gets is lit.
+/// Each offer as a step sized by cost, with chance and net value below. The assigned offer is highlighted.
 struct Ladder: View {
     let ws: Workspace
     let person: Person
@@ -1055,8 +1034,7 @@ struct Ladder: View {
         let s = ws.settings(prog)
         let given = ws.given(person)
         VStack(alignment: .leading, spacing: 8) {
-            // Room under the heading before the drawing's own label. In a window of the usual height the file is
-            // cut just here, and the cut then falls in this gap instead of through that label.
+            // Gap under the heading: at default window height the file's clip falls here rather than through the chart label.
             Text("Each offer, by cost").eyebrow().padding(.bottom, 16)
             VStack(spacing: 6) {
                 OfferSteps(steps: prog.rungs.map { OfferSteps.Step(label: $0.label, cost: $0.cost) }, lit: given,
@@ -1108,7 +1086,6 @@ struct Ladder: View {
     }
 }
 
-/// A row's name in the table under the steps: wide capitals and a hairline.
 private struct LadderCaption: View {
     let text: String
     var body: some View {
@@ -1119,7 +1096,7 @@ private struct LadderCaption: View {
     }
 }
 
-/// What moved this person's chance, as bars growing right (up) and left (down) from a centre line.
+/// Drivers of the chance as diverging bars from a centre line.
 struct Reasons: View {
     let person: Person
     @Environment(\.textScale) private var scale
@@ -1148,7 +1125,6 @@ struct Reasons: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            // One centre line through every row.
             .overlay(alignment: .trailing) {
                 Rectangle().fill(Color.fg.opacity(0.3)).frame(width: 1).padding(.vertical, -3)
                     .padding(.trailing, number + 10 + bar / 2 - 0.5)
@@ -1162,9 +1138,9 @@ struct Reasons: View {
     }
 }
 
-/// One bar: solid to the right for a rise, an outline to the left for a fall.
+/// Solid bar right for an increase, outline left for a decrease.
 private struct ReasonBar: View {
-    /// −1…1 of the half width.
+    /// Signed fraction of the half width, -1...1.
     let share: Double
     let grown: Bool
 
@@ -1189,7 +1165,7 @@ private struct ReasonBar: View {
     }
 }
 
-/// How much a lower price is likely to matter to this person, on three steps, and why.
+/// Price sensitivity on a three-step scale, with the reason.
 private struct PriceSense: View {
     let sens: Sensitivity
     private static let levels = ["Low", "Medium", "High"]
@@ -1233,8 +1209,7 @@ struct Timeline: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Timeline").eyebrow()
             Rail(entries: person.timeline.map { e in
-                // The rail sets its top line small and faint, so that line carries the system the entry came from
-                // and the time goes underneath, where it is easy to read.
+                // Rail renders the top line small and faint, so it carries the source system and the timestamp goes below.
                 Rail.Entry(when: e.source, text: e.text, detail: Format.when(ws.clock.at(e.t), now: .now).upperFirst,
                            tone: e.source == "Ignitris" ? Theme.text : nil)
             }, lead: false)
@@ -1253,15 +1228,15 @@ struct ChangeOfferSheet: View {
     let prog: Program
     @State private var choice: Int
     @State private var reason = ""
-    /// Offer, Reason, Check.
+    /// 0 offer, 1 reason, 2 check.
     @State private var step = 0
-    /// What Continue still needs, said when it is pressed.
+    /// Validation message shown when Continue is pressed with missing input.
     @State private var nudge: String? = nil
 
     init(ws: Workspace, person: Person, prog: Program, startAt: Int = 0) {
         self.ws = ws; self.person = person; self.prog = prog
         let now = ws.given(person)
-        // For pictures of the later steps: a different offer and a reason already given.
+        // Snapshot support: later steps start with a different offer and a reason filled in.
         let pick = startAt > 0 ? (now == 0 ? min(1, prog.rungs.count - 1) : 0) : now
         _choice = State(initialValue: pick)
         _reason = State(initialValue: startAt > 1 ? "Already agreed this at the desk" : "")

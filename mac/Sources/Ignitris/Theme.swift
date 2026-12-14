@@ -2,70 +2,60 @@ import SwiftUI
 import AppKit
 import IgnitrisCore
 
-// The look of Ignitris: graphite soft glass, as in the approved Overview.
-//  • A charcoal ground, lit softly from the top left. Panels are one charcoal pane each, with a hairline edge that
-//    catches the light from above. No drawing grid, no grain, no decoration that carries no information.
-//  • One typeface, Geist, in regular and medium weights; Geist Mono for readouts and axis labels.
-//  • Small labels are plain sentence case in a muted grey, never wide capitals, and never under 11 pt.
-//  • Numbers lead: large, regular weight, one even tone, so "+$92,282" reads as one number.
-//  • Colour is rare and quiet: a stage or a status is a small muted dot beside plain words. Blue belongs to the
-//    Ignitris mark and to the one thing waiting for a person (the approvals), nothing else.
-//  • The one thing to do next is an off-white button; every other button is a charcoal control with a hairline.
-//  • Compact, never small: body text is 14 pt and grows with View › Bigger Text.
+// Design system: graphite surfaces with hairline edges, Geist / Geist Mono, sentence-case labels >= 11 pt.
+// Colour is reserved for status dots; blue is limited to the brand mark and pending approvals.
+// Body text is 14 pt and scales with View > Bigger Text.
 
 enum Theme {
-    // The ground and surfaces, darkest to lightest (in the dark look; the light look mirrors them).
+    // Surfaces, darkest to lightest in dark mode; light mode mirrors the order.
     static let pageHex: UInt32 = 0x101114
     static let page = Color(dark: 0x101114, light: 0xFFFFFF)
     static let well = Color(dark: 0x16181C, light: 0xF6F7F9)
-    /// A card is the page itself with a hairline round it: nothing is raised.
+    /// Same fill as the page; separated only by its hairline.
     static let card = Color(dark: 0x101114, light: 0xFFFFFF)
-    /// A card as a pane of glass: what is under it shows through a little.
+    /// Translucent card fill.
     static let pane = Color(dark: 0x101114, light: 0xFFFFFF, opacity: 0.96)
     static let cardTop = Color(dark: 0x121316, light: 0xFFFFFF)
     static let raised = Color(dark: 0x1A1C21, light: 0xFFFFFF)
     static let lift = Color(dark: 0x22252B, light: 0xF4F5F7)
-    /// The tint laid over frosted glass so it stays calm.
+    /// Tint over frosted materials.
     static let glass = Color(dark: 0x101114, light: 0xFFFFFF, opacity: 0.62)
 
     // Lines
     static let line = Color.fg.opacity(0.08)
     static let lineStrong = Color.fg.opacity(0.15)
-    /// A card's edge.
     static let edge = Color(dark: 0x23262C, light: 0xE8EBEF)
 
     // Text
     static let text = Color(dark: 0xF2F3F5, light: 0x1A1F2C)
     static let muted = Color(dark: 0x9AA1AD, light: 0x677084)
-    /// For marks that only decorate. Anything a person needs to read uses `muted` or brighter.
+    /// Decorative only. Readable text uses `muted` or brighter.
     static let faint = Color(dark: 0x8B929E, light: 0x6F7889)
-    /// Ink on the primary button (white in the dark look, zinc in the light one).
+    /// Foreground on `.primaryAction`.
     static let ink = Color(dark: 0x18181B, light: 0xFFFFFF)
 
-    // The brand: the blue of the Ignitris mark.
     static let brand = Color(fixed: 0x007BFF)
-    /// What is waiting for a person (the approvals): the one other place blue is used.
+    /// Pending-approval accent; the only non-brand use of blue.
     static let waiting = Color(dark: 0x60A5FA, light: 0x2563EB)
-    /// The system itself: selection, focus, live data, and the primary button.
+    /// Selection, focus, live data, primary button.
     static let signal = Color(dark: 0xFAFAFA, light: 0x18181B)
 
     // Meaning
     static let positive = Color(dark: 0x4ADE80, light: 0x16A34A)
-    /// On white this is a mustard, not a rust: at 0xB45309 it sat a few degrees from the orange of `tangerine` and
-    /// "waiting" could not be told from "left".
+    /// Darker than 0xB45309 so it stays distinguishable from `tangerine` on white.
     static let caution = Color(dark: 0xFBBF24, light: 0xA16207)
     static let negative = Color(dark: 0xF87171, light: 0xDC2626)
     static let neutral = Color(dark: 0xA1A1AA, light: 0x71717A)
     static let violet = Color(dark: 0xA78BFA, light: 0x7C3AED)
 
-    // Tones for dots and thin bars (never fills behind text).
+    // Dot and thin-bar tones; never used as fills behind text.
     static let butter = Color(dark: 0xFBBF24, light: 0xCA8A04)
     static let tangerine = Color(dark: 0xFB923C, light: 0xEA580C)
     static let lilac = Color(dark: 0xA78BFA, light: 0x7C3AED)
     static let lime = Color(dark: 0x4ADE80, light: 0x16A34A)
     static let sky = Color(dark: 0x60A5FA, light: 0x2563EB)
 
-    /// Whatever is lit gets a soft edge in the text colour, not a colour.
+    /// Highlight edge, drawn in the text colour rather than a hue.
     static let sheenColors = [Color(dark: 0xFAFAFA, light: 0x18181B), Color(dark: 0xD4D4D8, light: 0x3F3F46), Color(dark: 0xF4F4F5, light: 0x27272A)]
     static func sheen(_ start: UnitPoint = .leading, _ end: UnitPoint = .trailing) -> LinearGradient {
         LinearGradient(colors: sheenColors, startPoint: start, endPoint: end)
@@ -82,7 +72,7 @@ enum Theme {
 
     static func statusColor(_ k: PersonStatus.Kind) -> Color {
         switch k {
-        // The same colours as the four tiles that count them.
+        // Must match the four summary tiles.
         case .waiting: butter
         case .open: lilac
         case .won: lime
@@ -141,7 +131,6 @@ enum TextStyle {
         case .display: -0.6
         case .pageTitle: -0.2
         case .title: -0.2
-        // Numbers are set plainly: regular weight and close to normal spacing, however large.
         case .metric: -0.3
         case .bigMetric: -0.5
         case .hero: -0.8
@@ -165,12 +154,10 @@ private struct Styled: ViewModifier {
 extension View {
     func textStyle(_ s: TextStyle) -> some View { modifier(Styled(style: s)) }
 
-    /// A small label: plain sentence case in a muted grey.
     func eyebrow(_ color: Color = Theme.muted) -> some View {
         textStyle(.eyebrow).foregroundStyle(color)
     }
 
-    /// A card: one charcoal pane on the ground, with a hairline edge that catches the light from above.
     func panel(radius: CGFloat = 12, fill: Color? = nil) -> some View {
         background {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -182,13 +169,13 @@ extension View {
         }
     }
 
-    /// A sunk area inside a card: darker than the card, with a hairline edge.
+    /// Inset area: darker than the card, with a hairline.
     func well(radius: CGFloat = 11) -> some View {
         background(Theme.well, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.fg.opacity(0.07)))
     }
 
-    /// Frosted glass for things that float over other things: chips on a picture, notes in a feed, the toast.
+    /// Frosted material for floating elements (chips over images, feed notes, toast).
     func glass(radius: CGFloat = 16, tint: Color = Color.fg.opacity(0.06)) -> some View {
         background {
             ZStack {
@@ -206,7 +193,7 @@ extension View {
 
 // MARK: The ground
 
-/// Fine film grain, drawn once and tiled.
+/// Procedural grain tile, generated once with a fixed-seed LCG.
 @MainActor
 enum GrainTexture {
     static let image: Image = {
@@ -238,12 +225,10 @@ struct Grain: View {
     }
 }
 
-/// Behind the screens on the way in (opening, welcome, sign in, the error screen) and Settings: the same flat page
-/// as everywhere else in the app. It used to be a pane of glass over the blurred desktop, which turned whatever
-/// wallpaper was behind the window into a muddy grey gradient, and made these screens look like another app.
+/// Flat page background for onboarding, sign-in, error and Settings screens.
 struct ConsoleGround: View {
     enum Kind { case matte, glass }
-    /// Kept for the callers' sake: both kinds are the flat page now.
+    /// Retained for source compatibility; both kinds render the flat page.
     var kind: Kind = .matte
     var glow = true
     var grid: CGFloat = 72
@@ -256,7 +241,7 @@ struct ConsoleGround: View {
     }
 }
 
-/// Hairlines every `pitch` points with a small cross where every fourth pair meets, fading towards the bottom.
+/// Hairline grid with a cross at every fourth intersection, fading toward the bottom.
 struct DrawingGrid: View {
     var pitch: CGFloat = 72
     var strength = 1.0
@@ -292,10 +277,9 @@ struct DrawingGrid: View {
 
 // MARK: Building blocks
 
-/// A graphite card holding content.
 struct Card<Content: View>: View {
     var padding: CGFloat = 20
-    /// Stretch to the tallest card in the row (the row needs `.fixedSize(horizontal: false, vertical: true)`).
+    /// Match the tallest card in the row; the row needs `.fixedSize(horizontal: false, vertical: true)`.
     var fill = false
     @ViewBuilder var content: Content
     var body: some View {
@@ -306,7 +290,7 @@ struct Card<Content: View>: View {
     }
 }
 
-/// A screen's title and one plain sentence saying what it is for, with an optional caption above.
+/// Page title with a one-line lede and optional trailing control.
 struct PageHeader<Trailing: View>: View {
     let title: String
     let lede: String
@@ -314,15 +298,12 @@ struct PageHeader<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
     @Environment(\.textScale) private var scale
     var body: some View {
-        // The plain header: the page's name, and one line under it. No small caption above: the menu already says
-        // where you are.
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 24) {
                 Text(title).textStyle(.pageTitle).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
-                // Centred on the title's capitals (their middle is about 9.5 points above the baseline at this
-                // size), and counted as no height at all, so a button here never pushes the lede down: every
-                // page's header is the same height, with or without one.
+                // Vertically centred on cap height (~9.5 pt above baseline) and zero layout height, so a trailing
+                // button never changes header height.
                 let rise = 9.5 * scale
                 trailing
                     .fixedSize()
@@ -355,17 +336,16 @@ struct SectionTitle: View {
 }
 
 extension String {
-    /// Joins a sign to the amount after it so a line never breaks between "+" and "$154,048".
+    /// Non-breaking join between a sign and its amount ("+" / "$154,048").
     var keepAmountsTogether: String {
         let signs = replacingOccurrences(of: "+$", with: "+\u{2060}$").replacingOccurrences(of: "\u{2212}$", with: "\u{2212}\u{2060}$")
-        // A range of amounts is never split: "+$3.20 and +$16.14" stays on one line.
+        // Keep amount ranges on one line: "+$3.20 and +$16.14".
         let range = signs.replacingOccurrences(of: #"(\d) and ([+\u2212]?\u2060?\$)"#, with: "$1\u{00A0}and\u{00A0}$2",
                                                options: .regularExpression)
         return range.noLoneLastWord
     }
 
-    /// The last line of a caption never holds one word alone: its last few short words (up to 18 characters) travel
-    /// together, so "of the likely gain" ends the caption rather than "gain".
+    /// Binds the trailing short words (<= 18 chars) so a caption never ends on a widow.
     var noLoneLastWord: String {
         var words = components(separatedBy: " ")
         guard words.count > 2 else { return self }
@@ -377,14 +357,13 @@ extension String {
     }
 }
 
-/// A labelled number with a plain explanation underneath.
 struct Metric: View {
     let label: String
     let value: String
     var detail: String? = nil
     var tone: Color? = nil
     var big = false
-    /// For words rather than a number ("Every 15 minutes"): smaller, and wraps instead of shrinking.
+    /// Text value instead of a number: smaller, wraps rather than scaling down.
     var words = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -401,7 +380,6 @@ struct Metric: View {
     }
 }
 
-/// A status light: a small dot with a soft glow.
 struct StatusDot: View {
     let color: Color
     var size: CGFloat = 7
@@ -418,7 +396,7 @@ struct StatusDot: View {
     }
 }
 
-/// A small tag: a program's stage or a person's status. Neutral glass and plain words; only the dot is coloured.
+/// Stage or status tag: neutral glass, only the dot is tinted.
 struct Chip: View {
     let text: String
     let color: Color
@@ -435,12 +413,11 @@ struct Chip: View {
     }
 }
 
-/// A row of label and value in a two-column list.
 struct Fact: View {
     let label: String
     let value: String
     var body: some View {
-        // A long answer reads better as a sentence under its label than as bold text squeezed to the right.
+        // Long values wrap under the label instead of squeezing into the trailing column.
         if value.count > 56 {
             VStack(alignment: .leading, spacing: 4) {
                 Text(label).textStyle(.body).foregroundStyle(Theme.muted)
@@ -472,7 +449,6 @@ struct Note: View {
 }
 
 extension View {
-    /// A table set in a graphite card, inset from the page edges.
     func consoleTable() -> some View {
         self.scrollContentBackground(.hidden)
             .background(Theme.card)
@@ -482,17 +458,12 @@ extension View {
     }
 }
 
-/// The standard page: scrolls over the ground and keeps a readable width. The ground itself is drawn once,
-/// behind the whole work surface, by the frame around the page.
-/// How wide a scrolling page grows before it stops and stands in the middle of the window. A full-screen window on
-/// a 1920-point display is 1828 across beside the rail: up to there these pages start at the same left edge as the
-/// pages that are a list beside a panel (People, Approvals, Members), so the title doesn't jump sideways from one
-/// page to the next. (At 1240 it stood 74 points further in on an ordinary window, and 290 full screen.)
+/// Max width of a scrolling page. 1828 is a full-screen 1920-pt window minus the rail, which keeps titles
+/// aligned with the split-view pages (People, Approvals, Members).
 enum PageSize {
     static let widest: CGFloat = 1828
-    /// The air at each side of every page. Search in the top area starts on the same edge.
+    /// Horizontal page inset; top-bar search aligns to it.
     static let side: CGFloat = 48
-    /// From the top area down to a page's title.
     static let top: CGFloat = 12
 }
 
@@ -502,7 +473,6 @@ struct Page<Content: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                // 16 between the parts of a page, the same as between the cards inside them.
                 VStack(alignment: .leading, spacing: 16) { content }
                     .padding(.horizontal, PageSize.side).padding(.top, PageSize.top).padding(.bottom, 44)
                     .frame(maxWidth: maxWidth, alignment: .leading)
@@ -513,7 +483,7 @@ struct Page<Content: View>: View {
             }
             .scrollContentBackground(.hidden)
             .coordinateSpace(name: "page")
-            // A long page gets a rail of its sections down the right edge (see SectionRail in Kit.swift).
+            // Section rail for long pages; see SectionRail in Kit.swift.
             .overlayPreferenceValue(RailKey.self) { reading in
                 SectionRail(reading: reading) { title in
                     proxy.scrollTo(RailReading.anchor(title), anchor: .top)
@@ -525,11 +495,8 @@ struct Page<Content: View>: View {
 
 // MARK: Buttons
 
-/// Ignitris's buttons. `.primaryAction` is the one thing to do next: off-white with dark ink. `.secondaryAction` is
-/// every other button: a charcoal control with a hairline edge. `.quietAction` is a link-like button inside text and
-/// rows: underlined, never blue.
-/// Which side of a button's label carries a symbol, so that side can be padded 2 points less: a symbol is lighter
-/// than a word, and equal padding makes the label look pushed away from it. Set with `.buttonIcon(.trailing)`.
+/// Icon side of a button label; that side gets 2 pt less padding so the label looks optically centred.
+/// Set with `.buttonIcon(.trailing)`.
 enum ButtonIconSide { case none, leading, trailing }
 private struct ButtonIconSideKey: EnvironmentKey { static let defaultValue = ButtonIconSide.none }
 extension EnvironmentValues {
@@ -580,7 +547,6 @@ private struct ConsoleButton: View {
             .background {
                 switch kind {
                 case .primary:
-                    // The one button that matters is the logo's blue, with white words, on every page.
                     shape.fill(pressed || hover ? Ov.blueHover : Ov.blue)
                 case .secondary:
                     shape.fill(pressed || hover ? Ov.controlHover : Ov.control)
@@ -600,8 +566,7 @@ private struct ConsoleButton: View {
             }
             .opacity(enabled ? 1 : 0.4)
             .contentShape(shape)
-            // Held down, a button gives a little, to 96%, and springs back on release. Not for links in text, and
-            // not with Reduce Motion, where the change of shade alone says it was pressed.
+            // Press feedback, skipped for quiet buttons and under Reduce Motion.
             .scaleEffect(pressed && kind != .quiet && !reduceMotion ? 0.96 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: pressed)
             .onHover { hover = $0 && enabled }
@@ -626,8 +591,7 @@ extension ButtonStyle where Self == ConsoleButtonStyle {
 // MARK: Fields
 
 extension View {
-    /// Draws an input box whose edge brightens while it has the cursor. A click anywhere in the box, not only on the
-    /// line of text, puts the cursor in it.
+    /// Input well whose edge brightens on focus; the whole box is a click target for focus.
     func fieldWell(_ focus: FocusState<Bool>.Binding, warning: Bool = false) -> some View {
         modifier(FieldWell(focus: focus, warning: warning))
     }
@@ -636,7 +600,7 @@ extension View {
 private struct FieldWell: ViewModifier {
     let focus: FocusState<Bool>.Binding
     let warning: Bool
-    /// In a stepper card the box is as tall as the buttons there (40) with softer corners, to sit with them.
+    /// Inside a stepper the well matches the 40 pt button height and uses softer corners.
     @Environment(\.inStepper) private var soft
 
     func body(content: Content) -> some View {
@@ -672,7 +636,6 @@ private struct FieldWell: ViewModifier {
     }
 }
 
-/// A text field in a well, for search boxes and short answers.
 struct ConsoleField: View {
     let prompt: String
     @Binding var text: String
@@ -691,7 +654,7 @@ struct ConsoleField: View {
     }
 }
 
-/// A row of choices where exactly one is picked: pill tabs. The picked one is a lit pill, the rest are plain words.
+/// Single-selection pill tabs.
 struct Segments<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
@@ -729,7 +692,6 @@ struct Segments<Value: Hashable>: View {
     }
 }
 
-/// A tick box.
 struct Tick: View {
     @Binding var isOn: Bool
     let label: String
@@ -759,7 +721,7 @@ struct Tick: View {
     }
 }
 
-/// The brand mark: the Ignitris eyes, with no wordmark beside them.
+/// Brand mark without the wordmark.
 struct BrandMark: View {
     var size: CGFloat = 24
     var body: some View {
@@ -769,11 +731,11 @@ struct BrandMark: View {
     }
 }
 
-/// Two letters for a business or a person, on a small pane of glass. Never a colour tile: those are for numbers.
+/// Two-letter monogram on glass. Never a colour tile; those are reserved for data.
 struct Initials: View {
     let name: String
     var size: CGFloat = 30
-    /// People are round; businesses are rounded squares.
+    /// People render round, businesses as rounded squares.
     var round = false
     @Environment(\.textScale) private var scale
 
@@ -787,7 +749,7 @@ struct Initials: View {
             .foregroundStyle(Theme.text)
             .frame(width: d, height: d)
             .background {
-                // People get a calm colour of their own, the same in every list, search and the team circles.
+                // Stable per-person colour, consistent across lists, search and team views.
                 if round {
                     shape.fill(LinearGradient(colors: [avatarTint(name), avatarTint(name).opacity(0.72)], startPoint: .top, endPoint: .bottom))
                 } else {

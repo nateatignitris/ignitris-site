@@ -4,17 +4,16 @@ import AppKit
 import IgnitrisCore
 import IgnitrisStore
 
-// Development only (never in the release build): draws each screen of Ignitris into a PNG without anyone
-// clicking through the app, so a change to the look can be checked screen by screen.
+// Debug-only (excluded from release): renders each screen to PNG for visual review without driving the UI.
 //
 //   swift build && .build/debug/Ignitris --snapshot <folder> [--only overview,people] [--width 1360] [--height 880]
 //                                                  [--program <id>] [--text 0…3]
 //
-// It uses its own throwaway data folder, never real data. Scenes: intro, welcome, signin, overview, programs, people,
+// Uses a throwaway data folder, never real data. Scenes: intro, welcome, signin, overview, programs, people,
 // person, approvals, data, report, setup1…setup4, places, start, members-empty, members, yoursetup, settings, failure,
-// change-offer and reimport, then a gym's win-backs as they go: winbacks-empty, winbacks-off, winbacks, winbacks-offers,
-// winbacks-desk, winbacks-waiting, winbacks-results and winbacks-next, with Getting started along the way (start-list,
-// start-out). `--page N` opens a setup step or a sheet at its Nth question.
+// change-offer, reimport, then the win-back sequence: winbacks-empty, winbacks-off, winbacks, winbacks-offers,
+// winbacks-desk, winbacks-waiting, winbacks-results, winbacks-next, interleaved with Getting started (start-list,
+// start-out). `--page N` opens a setup step or sheet at its Nth question.
 
 @MainActor
 enum ScreenShots {
@@ -22,23 +21,22 @@ enum ScreenShots {
                       "setup1", "setup2", "setup3", "setup4", "places", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb",
                       "change-offer", "reimport", "overview-popups"] + winbackScenes + driftingScenes + ["own-settings"]
 
-    /// A gym's win-backs, in the order they happen. Each scene takes the made-up gym as far as it needs and no
-    /// further, so they are drawn in this order. The last one moves the clock on a month: keep them at the end.
+    /// Win-back scenes in lifecycle order. Each advances the sample gym only as far as it needs, so order matters;
+    /// the last one shifts the clock a month and must stay last.
     static let winbackScenes = ["winbacks-empty", "own-overview-off", "start-list", "winbacks-off", "winbacks", "own-overview-on",
                                 "winbacks-offers", "own-overview-list", "winbacks-desk", "winbacks-waiting", "start-out",
                                 "own-overview-waiting", "own-report-waiting", "winbacks-results", "own-overview-early", "own-report-early",
                                 "winbacks-next", "own-overview-next", "own-overview-two", "own-report-two"]
-    /// How far along its win-backs the gym is in each of those scenes. The two "start" scenes show Getting started,
-    /// and the "own" ones the gym's own Overview and Report. With `--large-gym` the gym has thousands of former members
-    /// and the people given an offer come back more often, so its result is proven; add `--even` and they come
-    /// back no more often than the rest.
+    /// Win-back progress per scene. "start" scenes show Getting started; "own" scenes show the gym's Overview and
+    /// Report. `--large-gym` uses thousands of former members with a lifted return rate so the result is proven;
+    /// `--even` removes the lift.
     private static let winbackStage = ["winbacks-empty": 0, "own-overview-off": 1, "start-list": 1, "winbacks-off": 1, "winbacks": 2,
                                        "own-overview-on": 2, "winbacks-offers": 3, "own-overview-list": 3, "winbacks-desk": 4,
                                        "winbacks-waiting": 5, "start-out": 5, "own-overview-waiting": 5, "own-report-waiting": 5,
                                        "winbacks-results": 6, "own-overview-early": 6, "own-report-early": 6, "winbacks-next": 7,
                                        "own-overview-next": 7, "own-overview-two": 9, "own-report-two": 9]
 
-    /// A gym's drifting members, in the order they happen, as for win-backs. The last moves the clock on two months.
+    /// Drifting-member scenes in lifecycle order; the last shifts the clock two months.
     static let driftingScenes = ["drifting-off", "drifting", "drifting-offers", "drifting-desk", "drifting-waiting", "own-overview-drifting",
                                  "start-drifting", "drifting-results", "own-overview-drifted"]
     private static let driftingStage = ["drifting-off": 1, "drifting": 2, "drifting-offers": 3, "drifting-desk": 4,
@@ -61,7 +59,6 @@ enum ScreenShots {
 
         let model = AppModel()
         model.load()
-        // --text 0…3: Standard, Large, Larger, Largest.
         if let t = argument("--text").flatMap({ Int($0) }).flatMap({ TextSize(rawValue: $0) }) { model.textSize = t }
         if argument("--appearance") == "light" { model.appearance = .light }
         var liveReady = false
@@ -102,18 +99,17 @@ enum ScreenShots {
                 view = AnyView(SetupView())
                 wait = 1.2
             case "places":
-                // The locations question with a name half typed and the list of places out under its box. --typing
-                // changes what is typed, --pick 1…5 draws it with that place chosen, --count how many are there already,
-                // and --typing "" draws the question with nothing typed.
+                // Locations step with a partial query and the dropdown open. --typing sets the query ("" for empty),
+                // --pick 1…5 selects a place, --count sets how many locations already exist.
                 model.signedIn = true
                 var s = filledSetup(owner: model.actor)
                 s.locations = ["Riverside"]
                 s.addPlace(title: "Riverside Strength", address: "2218 NW Mill Pond Rd, Portland, OR")
                 for k in 0..<max(0, (Int(argument("--count") ?? "") ?? 2) - 2) { s.addLocation(["Old Mill", "Harbor Point", "Cedar Park", "Oak Hill", "Kingsway", "Brookside", "Lakeview", "Fairview"][k % 8]) }
                 if argument("--count") == "0" { s.locations = []; s.places = nil }
-                // --twins: a second gym of the same name, so both are told apart by their streets.
+                // --twins: a second gym with the same name, disambiguated by street.
                 if CommandLine.arguments.contains("--twins") { s.addPlace(title: "Riverside Strength", address: "410 SE Water Ave, Portland, OR") }
-                // --law: one more in Washington, where a gym's discounts must be open to everyone, and the note it brings.
+                // --law: adds a Washington location, where gym discounts must be offered to everyone, and its notice.
                 if CommandLine.arguments.contains("--law") { s.addPlace(title: "Riverside Strength", address: "955 Harbor Way, Vancouver, WA") }
                 s.step = .gym
                 s.reached = .review
@@ -157,10 +153,10 @@ enum ScreenShots {
                 }
                 if let live = model.newestLive, model.record?.id != live.id { model.switchTo(live) }
                 let at = winbackStage[scene] ?? 0
-                // A newer-list sheet left open by the scene before would sit over these.
+                // A reimport sheet left open by the previous scene would cover these.
                 if model.reimportTable != nil { model.cancelReimport() }
                 let big = CommandLine.arguments.contains("--large-gym")
-                // A member list with people who left in it.
+                // Member list that includes former members.
                 if at >= 1, (model.winbackPool?.former ?? 0) == 0, let url = memberFile(former: true, big: big) {
                     model.chooseMemberFile(url, forSetup: false)
                     await pause(big ? 3.0 : 1.0)
@@ -170,7 +166,7 @@ enum ScreenShots {
                 if at >= 3, model.book.rounds.isEmpty { model.makeWinbackList() }
                 LiveWinbacksView.opensSaving = at == 4
                 if at >= 5, model.book.rounds.count == 1, let r = model.book.waiting, let ws = model.workspace {
-                    // One yes, one no, and the rest left for nobody to decide.
+                    // One approval, one rejection, the rest left pending.
                     let waiting = r.entries.filter { r.needsYes($0) }.compactMap { ws.people[$0.id] }
                     if let p = waiting.first { model.approve(p) }
                     if waiting.count > 1 { model.decline(waiting[1]) }
@@ -178,15 +174,15 @@ enum ScreenShots {
                 }
                 if at >= 6, model.book.rounds.count == 1, let r = model.book.rounds.last, model.book.stage(r) == .sent,
                    let url = memberFile(former: true, back: 1, big: big, returning: big ? returners(model) : nil) {
-                    // A month on, a newer member list: some of them are members again.
+                    // One month later, a newer list in which some have rejoined.
                     AppModel.clockShift = 31 * 86_400
                     model.chooseMemberFile(url, forSetup: false)
                     await pause(big ? 3.0 : 1.0)
                     model.confirmReimport()
                 }
-                // The next list, from the people who have since been gone long enough.
+                // Next list from people who have since passed the lapse threshold.
                 if at >= 7, model.book.waiting == nil, model.book.rounds.count == 1 { model.makeWinbackList() }
-                // That list goes to the front desk too, and a month later a third member list counts it.
+                // That list also goes to the front desk; a third member list a month later scores it.
                 if at >= 8, model.book.rounds.count == 2, let r = model.book.waiting {
                     model.recordHandOver(r, file: Winback.fileName(r, day: model.today))
                 }
@@ -229,7 +225,7 @@ enum ScreenShots {
                 }
                 if at >= 6, let r = model.book(.drifting).rounds.last, model.book(.drifting).stage(r) == .sent,
                    let url = memberFile(former: true, back: 1, drifted: true) {
-                    // Two months on, a newer member list: some of them have cancelled.
+                    // Two months later, a newer list in which some have cancelled.
                     AppModel.clockShift += 62 * 86_400
                     model.chooseMemberFile(url, forSetup: false)
                     await pause(1.0)
@@ -240,13 +236,13 @@ enum ScreenShots {
                 view = AnyView(MainHost())
                 wait = 1.2
             case "overview-popups":
-                // The calendar behind Overview's dates, and the day chooser beside today's offers.
+                // Overview's date popover and the day picker beside today's offers.
                 sample(model)
                 guard let ws = model.workspace else { continue }
                 view = AnyView(OverviewPopups(ws: ws))
                 size = CGSize(width: 900, height: 620)
             case "change-offer":
-                // The Change offer sheet over the People page. --page 0…2 opens it at Offer, Reason or Check.
+                // Change offer sheet over People. --page 0…2 opens at Offer, Reason or Check.
                 sample(model)
                 model.personID = nil
                 model.screen = .people
@@ -256,7 +252,7 @@ enum ScreenShots {
                 view = AnyView(OverSheet(sheet: AnyView(ChangeOfferSheet(ws: ws, person: p, prog: prog, startAt: at))))
                 wait = 1.4
             case "reimport":
-                // The newer member list sheet over Members. --page 0…1 opens it at Your file or Import.
+                // Reimport sheet over Members. --page 0…1 opens at Your file or Import.
                 if !liveReady {
                     model.discardSetup()
                     model.signedIn = true
@@ -275,12 +271,11 @@ enum ScreenShots {
                 model.liveScreen = .members
                 guard let ws = model.workspace else { continue }
                 let at = Int(argument("--page") ?? "") ?? 0
-                // On the bare page: the page itself would attach the real sheet, which greys the picture.
+                // Attaching the real sheet would grey the capture, so render it inline over the page.
                 view = AnyView(OverSheet(sheet: AnyView(ReimportSheet(ws: ws, startAt: at)), page: false))
                 wait = 1.4
             case "orb":
-                // Frames from every animation, as the app draws them, on dark and on white (the eyes must show
-                // whatever is behind), plus the live blink and gaze.
+                // Every animation's frames on dark and on white (the eyes must read on either), plus live blink and gaze.
                 view = AnyView(OrbSheet())
                 size = CGSize(width: 1500, height: 1560)
                 wait = 2.5
@@ -288,7 +283,7 @@ enum ScreenShots {
                 view = AnyView(OrbStill(size: 600, clip: scene == "orb-live" ? nil : .lookAround, frame: 0).frame(width: 900, height: 900).background(.black))
                 size = CGSize(width: 900, height: 900)
             case "orb-frame":
-                // One packed frame at the size the app shows it: --clip charges --frame 120 --size 148
+                // One packed frame at display size: --clip charges --frame 120 --size 148
                 let clip = argument("--clip").flatMap(OrbClip.init(rawValue:)) ?? .charges
                 let side = CGFloat(Double(argument("--size") ?? "") ?? 148)
                 view = AnyView(OrbStill(size: side, clip: clip, frame: Int(argument("--frame") ?? "") ?? 0)
@@ -296,7 +291,7 @@ enum ScreenShots {
                 size = CGSize(width: side * 2, height: side * 2)
             case "share":
                 sample(model)
-                // The picture exactly as the share button makes it.
+                // Exactly what the share button renders.
                 if let ws = model.workspace, let f = ShareFigures.impact(ws), let img = ShareRender.image(f), let png = ShareRender.png(img) {
                     try? png.write(to: folder.appendingPathComponent("share.png"))
                     print(folder.appendingPathComponent("share.png").path)
@@ -309,8 +304,8 @@ enum ScreenShots {
                 size = CGSize(width: 560, height: 860)
                 view = AnyView(SettingsView())
             case "own-settings":
-                // Settings for a gym of its own, watching a folder for new member lists, with the reminder on.
-                // Draw it after a win-back scene, which makes the gym.
+                // Settings for an imported gym with folder watching and the reminder on. Run after a win-back scene, which
+                // creates the gym.
                 if let live = model.newestLive, model.record?.id != live.id { model.switchTo(live) }
                 model.listFolder = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/Member lists", isDirectory: true)
                 model.remindWhenDue = true
@@ -320,13 +315,12 @@ enum ScreenShots {
                 FileHandle.standardError.write(Data("Unknown scene \(scene). Scenes: \(all.joined(separator: ", "))\n".utf8))
                 continue
             }
-            // A word to show at the foot of the screen, for checking how it looks.
+            // Toast text to preview.
             model.toast = ProcessInfo.processInfo.environment["IGNITRIS_SNAPSHOT_TOAST"]
             let out = folder.appendingPathComponent("\(scene).png")
             if await draw(view, model: model, size: size, wait: wait, to: out) { print(out.path) }
             else { FileHandle.standardError.write(Data("Couldn’t draw \(scene)\n".utf8)) }
-            // With `--pdf`, the sample's report and any of a gym's own pages also save the report exactly as
-            // Export PDF writes it, or say that there is nothing to export yet.
+            // `--pdf` also writes the report as Export PDF does (or the nothing-to-export message) for report and own-* scenes.
             if scene == "report" || scene.hasPrefix("own-"), CommandLine.arguments.contains("--pdf") {
                 let file = folder.appendingPathComponent("\(scene).pdf")
                 if let pdf = Exporter.reportPDF(model) { try? pdf.write(to: file); print(file.path) }
@@ -341,7 +335,7 @@ enum ScreenShots {
         }
     }
 
-    /// One frame of a clip, or the live logo when `clip` is nil, with no clock.
+    /// One clip frame, or the live orb with no clock when `clip` is nil.
     struct OrbStill: View {
         var size: CGFloat
         var clip: OrbClip?
@@ -365,7 +359,7 @@ enum ScreenShots {
         }
     }
 
-    /// A sheet as the Mac shows it: over the page it belongs to, which is dimmed behind it.
+    /// Sheet over its dimmed parent page, as macOS presents it.
     struct OverSheet: View {
         let sheet: AnyView
         var page = true
@@ -419,7 +413,7 @@ enum ScreenShots {
 
     private static func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
 
-    /// The workspace as RootView shows it once someone is in.
+    /// Workspace host as RootView shows it after sign-in.
     private struct MainHost: View {
         @Environment(AppModel.self) private var model
         var body: some View {
@@ -438,7 +432,7 @@ enum ScreenShots {
             .buttonStyle(.secondaryAction)
             .preferredColorScheme(model.appearance == .light ? .light : .dark)
             .background(Theme.page)
-            // Nothing eases in a snapshot: every screen is drawn as it ends up.
+            // Snapshots render final state; no animation.
             .transaction { $0.animation = nil }
         let host = NSHostingView(rootView: root)
         host.frame = CGRect(origin: .zero, size: size)
@@ -450,7 +444,7 @@ enum ScreenShots {
         if let screen = NSScreen.main {
             window.setFrameOrigin(CGPoint(x: screen.frame.minX + 40, y: screen.frame.maxY - size.height - 60))
         }
-        // Behind every other window, so it never covers what the person is doing.
+        // Keep the offscreen window behind everything so it never covers the user's work.
         window.orderBack(nil)
         await pause(wait)
         host.layoutSubtreeIfNeeded()
@@ -464,7 +458,7 @@ enum ScreenShots {
         do { try png.write(to: url); return true } catch { return false }
     }
 
-    /// What the window server has composited for the window: the truest picture, glass and glows included.
+    /// Window-server composite of the window; the only capture that includes materials and glows.
     private static func fromWindowServer(_ window: NSWindow) -> Data? {
         typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
@@ -492,17 +486,17 @@ enum ScreenShots {
         return hi &- lo < 4
     }
 
-    // MARK: Made-up answers and members for the pictures
+    // MARK: Sample data for snapshots
 
     private static func filledSetup(owner: String) -> GymSetup {
         var s = GymSetup.blank(owner: owner)
         s.business = "Riverside Strength"
         s.locations = places
-        // The same count as the made-up member list below, so the pictures never show two totals.
+        // Must match the sample member list below so captures never show two totals.
         s.members = 184
         s.dues = 59
         s.joiningFee = 49
-        // --system marianaTek (or any other) draws the pictures for that system.
+        // --system marianaTek (or any other) renders for that member system.
         s.system = argument("--system").flatMap(MemberSystem.init(rawValue:)) ?? .mindbody
         s.siteID = "482913"
         s.textsConsent = true
@@ -510,25 +504,22 @@ enum ScreenShots {
         return s
     }
 
-    /// The made-up gym's locations: two, or as many as `--locations` asks for (up to ten), for a group's pictures.
+    /// Sample locations: two, or `--locations` (max ten) for group captures.
     private static let places: [String] = {
         let all = ["Riverside", "Old Mill", "Eastgate", "Harbor Point", "Cedar Park", "Oak Hill", "Kingsway", "Brookside", "Lakeview", "Fairview"]
         return Array(all.prefix(min(10, max(2, Int(argument("--locations") ?? "") ?? 2))))
     }()
 
-    /// A location for the made-up person drawn `draw` (0, 1 or 2), the same as ever for two locations.
+    /// Location for sample person draw `draw` (0, 1 or 2); stable for the two-location default.
     private static func place(_ draw: Int, _ i: Int) -> String {
         places.count == 2 ? (draw == 0 ? "Old Mill" : "Riverside") : places[(draw * 7 + i) % places.count]
     }
 
-    /// The day the made-up lists are written from: fixed for a run, so a later list has the same people in it.
+    /// Fixed for the run so later lists contain the same people.
     private static let listDay = Date()
 
-    /// A made-up member list, the same every time. With `former`, people who left are in it too, each with a
-    /// member number and the day they left; with `back`, some of them are members again.
-    /// For the big made-up gym: who on a handed-over list is a member again in the next member list, by email.
-    /// About one in sixteen of the people kept on today's offer, and more of the people given an offer, the more
-    /// the bigger it is. With `--even` an offer makes no difference.
+    /// Large sample gym: emails on a handed-over list who reappear as members in the next list. About 1 in 16 of the
+    /// holdout, more for those offered, scaling with size. `--even` removes the offer effect.
     private static func returners(_ model: AppModel) -> Set<String> {
         let even = CommandLine.arguments.contains("--even")
         var out = Set<String>()
@@ -541,9 +532,9 @@ enum ScreenShots {
         return out
     }
 
-    /// A made-up member list. `back` is how many months on it was exported (1 or 2): by then some of the people
-    /// who had left are members again — the ones in `returning`, or about one in nine if none are named.
-    /// `drifted`: a later list in which some members who had stopped coming in have cancelled.
+    /// Deterministic sample member list. `former` includes ex-members with member number and leave date. `back` is
+    /// months since export (1 or 2), by which point `returning` (or ~1 in 9) have rejoined. `drifted`: some lapsed
+    /// actives have cancelled.
     private static func memberFile(former: Bool = false, back: Int = 0, big: Bool = false, returning: Set<String>? = nil, drifted: Bool = false) -> URL? {
         let first = ["Ava", "Noah", "Mia", "Liam", "Zoe", "Ethan", "Ivy", "Owen", "Nora", "Caleb", "Ruth", "Hugo", "Tess", "Amir", "Lena", "Jude",
                      "Maya", "Reid", "Elsa", "Dean", "Rosa", "Cole", "Faye", "Omar"]
@@ -563,15 +554,14 @@ enum ScreenShots {
             let gap = [1, 2, 3, 5, 8, 13, 21, 34, 55, 90][next(10)]
             let visit = listDay.addingTimeInterval(-day * Double(gap))
             var status = next(12) == 0 ? "Suspended" : "Active"
-            // Of those who had stopped coming in, about one in three has since cancelled.
+            // About a third of lapsed members (21+ days since last visit) have cancelled.
             let quit = drifted && status == "Active" && gap >= 21 && i % 3 == 1
             if quit { status = "Expired" }
             lines.append("\(a),\(b),\(a.lowercased()).\(b.lowercased())\(i)@example.com,(415) 555-01\(10 + next(89)),\(place(next(3), i)),\(status),\(next(4) == 0 ? "Annual" : "Monthly"),\(f.string(from: joined)),\(f.string(from: visit))"
                          + (former ? ",1000\(1000 + i),\(quit ? f.string(from: listDay.addingTimeInterval(day * 30)) : "")" : ""))
         }
         if former {
-            // 96 people who left, from a week ago to a year and a half ago. A few can't be asked: no leaving date, or
-            // nothing to reach them by.
+            // 96 former members, left 1 week to 18 months ago. A few are unreachable: no leave date or no contact.
             for i in 0..<(big ? 2_600 : 96) {
                 let a = first[next(first.count)], b = last[next(last.count)]
                 let gone = 6 + next(540)
@@ -581,12 +571,12 @@ enum ScreenShots {
                 let idle = [0, 1, 3, 6, 12, 25, 45, 80][next(8)]
                 let visit = left.addingTimeInterval(-day * Double(min(idle, stayed)))
                 let club = place(next(3), i), plan = next(4) == 0 ? "Annual" : "Monthly"
-                // Drawn in the order they always were, so the small gym's people stay who they are.
+                // Draw order is fixed so the small gym's people stay stable across runs.
                 let hasPhone = next(5) != 0
                 let roll = hasPhone ? next(89) : 0
                 let phone = !hasPhone ? "" : big ? "(415) 6\(10 + i / 1000)-\(String(format: "%04d", i % 1000 * 7 + roll % 7))" : "(415) 555-02\(10 + roll)"
                 let email = i % 31 == 7 ? "" : "\(a.lowercased()).\(b.lowercased())\(200 + i)@example.com"
-                // A month on, about one in nine of them has joined again.
+                // A month later, ~1 in 9 have rejoined.
                 let again = back > 0 && (returning.map { $0.contains(email) } ?? (i % 9 == 4 && gone >= 30 && gone <= 365))
                 lines.append("\(a),\(b),\(email),\(i % 31 == 7 ? "" : phone),\(club),\(again ? "Active" : "Expired"),\(plan),\(f.string(from: joined)),\(f.string(from: again ? listDay.addingTimeInterval(day * 20) : visit)),2000\(1000 + i),\(again || i % 29 == 11 ? "" : f.string(from: left))")
             }

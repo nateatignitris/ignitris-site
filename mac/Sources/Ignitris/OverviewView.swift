@@ -1,16 +1,15 @@
 import SwiftUI
 import IgnitrisCore
 
-/// The first screen, in the plain look: the extra money so far as one number and one line, where today's offers
-/// stand as a counted list, and each program in a sentence. For a gym working from its own member lists the offers
-/// are its come-back lists, and the gain is read list by list. No boxes: space and hairlines keep the parts apart.
+/// Overview screen: cumulative gain with its chart, today's offer flow, and one summary per program. Workspaces
+/// built from imported member lists show their win-back lists in place of the offer flow.
 struct OverviewView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
     let ws: Workspace
-    /// The day of decisions shown. Nil is the day the data stands at.
+    /// Day of decisions shown; nil means the data's as-of day.
     @State private var day: Date?
-    /// The stretch of time the gain is counted over. It is chosen on the title line and read by the chart.
+    /// Window the gain is measured over; set from the heading, consumed by the chart.
     @State private var range: ImpactRange = .launch
     @State private var choosing = false
     @State private var picked = Date()
@@ -19,7 +18,7 @@ struct OverviewView: View {
 
     private var prog: Program? { ws.lead }
 
-    /// A gym's own lists: one panel for each job that is switched on, come-back lists when none is.
+    /// One panel per enabled list job; falls back to the win-back lists when none is enabled.
     @ViewBuilder private var lists: some View {
         let on = ListJob.allCases.filter { ws.programs[$0.programID] != nil }
         let jobs = on.isEmpty ? [ListJob.winback] : on
@@ -34,8 +33,7 @@ struct OverviewView: View {
     var body: some View {
         GeometryReader { geo in
             let inner = max(min(geo.size.width, PageSize.widest) - PageSize.side * 2, 320)
-            // Three columns when there is room, the money taking two of them; one column in a narrow window or at
-            // large text.
+            // Three columns (money spans two) when wide; single column when narrow or at large Dynamic Type.
             let wide = inner >= 860 * min(scale, 1.3)
             let gap: CGFloat = inner >= 1040 ? 64 : 44
             let column = max((inner - gap * 2) / 3, 300 * min(scale, 1.2))
@@ -81,10 +79,9 @@ struct OverviewView: View {
         }
     }
 
-    /// The page's name with what it covers under it, and at the far end of the same line the stretch of time the
-    /// gain is counted over. In a narrow window the stretch goes under the title.
+    /// Title and subtitle, with the range controls trailing (wrapped below in a narrow window).
     private func heading(_ all: [ImpactPoint]) -> some View {
-        // A program read list by list has a handful of points, one for each counted result: no stretch to choose.
+        // List-read programs have one point per counted result, too few for a range picker.
         let ranged = prog != nil && prog?.proofs == nil && all.count > 2
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 16) {
@@ -106,14 +103,13 @@ struct OverviewView: View {
             HStack(spacing: 6) {
                 LocationsLink(ws: ws, label: Format.plural(ws.meta.clubs.count, model.vertical.site, model.vertical.sites), map: model.isSample)
                 Text("·").accessibilityHidden(true)
-                // A gym's own count is the people still with it in its newest member list.
+                // Imported workspaces count members still active in the newest list.
                 Text("\(Format.int(Double(model.isSample ? ws.meta.members : model.members?.staying ?? ws.meta.members))) \(model.vertical.customers)")
             }
             .ov(14).foregroundStyle(Ov.text3)
         }
     }
 
-    /// Two small controls: the stretch by name, and its dates. The dates open a calendar to start from any day.
     private func rangeControls(_ all: [ImpactPoint]) -> some View {
         let shown = Impact.points(all, range, ws.clock.calendar)
         let dates = [shown.first?.date, shown.last?.date].compactMap { $0 }.map(Format.day).joined(separator: " \u{2013} ")
@@ -157,7 +153,6 @@ struct OverviewView: View {
     }
 }
 
-/// The calendar behind the dates control: the day the extra money is counted from.
 private struct StartDatePopover: View {
     @Binding var picked: Date
     let days: ClosedRange<Date>
@@ -178,8 +173,8 @@ private struct StartDatePopover: View {
     }
 }
 
-/// Overview's two pop-ups side by side on the page, for the picture runs (`--only overview-popups`): they open
-/// from a click, so a picture of the page never shows them.
+/// Both overview popovers laid out inline for `--only overview-popups`; they only open on click, so page
+/// snapshots never capture them.
 struct OverviewPopups: View {
     let ws: Workspace
     @State private var day: Date?
@@ -202,7 +197,7 @@ struct OverviewPopups: View {
 
 // MARK: Extra money
 
-/// One day of the running estimate: the gain so far, and the 95% range around it.
+/// One day of the running estimate with its 95% interval.
 private struct ImpactPoint: Equatable {
     let date: Date
     let mid: Double
@@ -223,8 +218,7 @@ private enum ImpactRange: Equatable {
 }
 
 @MainActor private enum Impact {
-    /// The running estimate from launch. Nothing can be counted until the first people have had their days, so
-    /// the line lies on $0 until the morning before the first count.
+    /// Running estimate since launch. Flat at $0 until the day before the first observation window closes.
     static func full(_ ws: Workspace, _ prog: Program?) -> [ImpactPoint] {
         guard let prog else { return [] }
         var out = ws.series(prog).map { ImpactPoint(date: $0.date, mid: $0.estimate.total, lo: $0.estimate.lo * $0.estimate.nt, hi: $0.estimate.hi * $0.estimate.nt) }
@@ -236,8 +230,8 @@ private enum ImpactRange: Equatable {
         return out
     }
 
-    /// The gain over the chosen stretch: the running total less where it stood at the start, with the range around
-    /// the difference (the uncertainty at the start is taken out of the uncertainty at each day after it).
+    /// Gain within the range: running total minus its value at range start. Interval is the difference's interval,
+    /// so start-of-range uncertainty is subtracted from each later day.
     static func points(_ all: [ImpactPoint], _ range: ImpactRange, _ cal: Calendar) -> [ImpactPoint] {
         guard let last = all.last else { return [] }
         let cutoff: Date? = switch range {
@@ -254,13 +248,12 @@ private enum ImpactRange: Equatable {
         }
     }
 
-    /// How much the gain grew over the last seven days.
     static func weekChange(_ pts: [ImpactPoint]) -> Double? {
         guard pts.count > 8, let end = pts.last else { return nil }
         return end.mid - pts[pts.count - 8].mid
     }
 
-    /// Dollars on a scale: "$100k", "$2,500", "−$20k".
+    /// Axis labels: "$100k", "$2,500", "−$20k".
     static func scale(_ v: Double) -> String {
         let a = abs(v)
         let t = a >= 10_000 ? (a / 1000).formatted(.number.precision(.fractionLength(0...1))) + "k" : Format.int(a)
@@ -268,8 +261,7 @@ private enum ImpactRange: Equatable {
     }
 }
 
-/// The extra money so far: its name, the number, what it is counted from and how sure it is in a sentence, and one
-/// plain line of how it built up. For a gym's own lists with no result yet, plain words in the number's place.
+/// Headline gain, its basis and confidence, and a sparkline. Imported workspaces without a result show status text.
 private struct ImpactBlock: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
@@ -279,14 +271,14 @@ private struct ImpactBlock: View {
     let range: ImpactRange
 
     private var prog: Program? { ws.lead }
-    /// The program the money is from. A gym's own win-backs are named before they are switched on.
+    /// Win-back plan is named before it is enabled, so fall back to it for imported workspaces.
     private var name: String? { (prog ?? (model.isSample ? nil : model.winbackPlan))?.name }
 
     var body: some View {
         let pts = Impact.points(all, range, ws.clock.calendar)
         let listed = prog?.proofs != nil
         let standing = prog.map { ws.standing($0) } ?? .none
-        // A gain is only shown once there are enough people behind it for its range to mean anything.
+        // Hide the figure until the sample is large enough for the interval to be meaningful.
         let end = listed && !standing.hasResult ? nil : pts.last
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
@@ -344,7 +336,7 @@ private struct ImpactBlock: View {
             HStack(spacing: 12) {
                 PlainLink("See the full report") { if model.isSample { model.go(.report) } else { model.liveScreen = .report } }
                 Spacer(minLength: 12)
-                // A gym working from files is as fresh as the newest member list it brought in.
+                // Imported workspaces are as fresh as their newest member list.
                 if model.isSample {
                     Text("Updated \(Format.clock(ws.asOf))").ov(13).foregroundStyle(Ov.text3).lineLimit(1)
                 } else if let at = model.membersStoredAt {
@@ -353,7 +345,6 @@ private struct ImpactBlock: View {
             }
             .frame(minHeight: 32 * min(scale, 1.2))
         }
-        // A new range slides in, unless the person has asked for less motion: then it simply appears.
         .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: range)
     }
 
@@ -362,7 +353,7 @@ private struct ImpactBlock: View {
             .contentTransition(.numericText(value: end.mid))
     }
 
-    /// What the number is counted from: "since Sep 16, all from Intro offers".
+    /// e.g. "since Sep 16, all from Intro offers".
     private func counted(_ listed: Bool) -> String {
         let from = name.map { ", all from \($0)" } ?? ""
         if listed { return "so far\(from)" }
@@ -373,7 +364,6 @@ private struct ImpactBlock: View {
         }
     }
 
-    /// Under the far end of the line: the day it stands at, and who is not in it yet.
     private func endCaption(_ pts: [ImpactPoint], listed: Bool) -> String {
         guard let last = pts.last else { return "" }
         let day = Format.day(last.date)
@@ -382,8 +372,7 @@ private struct ImpactBlock: View {
         return "\(day) · \(prog.people) who started after \(Format.day(through)) are not counted yet"
     }
 
-    /// A gym's own result before there is a gain to show: what has happened so far, in the place of the number,
-    /// and the plain counts behind it along the foot where the chart's dates would be.
+    /// Pre-result state for imported workspaces: status text in place of the figure, counts in place of the axis.
     @ViewBuilder private func notYet(_ standing: Standing) -> some View {
         let words = ResultWords(ws: ws, prog: prog, today: model.today)
         Text(words.headline(standing))
@@ -427,7 +416,6 @@ private struct ImpactBlock: View {
 
 // MARK: Today's offers
 
-/// A line of the list: where some of the day's decisions went.
 private struct FlowRow: Identifiable, Equatable {
     let id: String
     let title: String
@@ -436,9 +424,8 @@ private struct FlowRow: Identifiable, Equatable {
 }
 
 private extension Workspace {
-    /// The day the data stands at.
     var decisionToday: Date { clock.calendar.startOfDay(for: asOf) }
-    /// The first day any program made a decision.
+    /// Earliest day any program made a decision.
     var decisionFirst: Date {
         let cal = clock.calendar
         let starts = snapshot.programs.compactMap { $0.daily?.first.map { cal.startOfDay(for: clock.at($0.d)) } }
@@ -446,8 +433,7 @@ private extension Workspace {
     }
 }
 
-/// The day of decisions shown, as a small control beside the list's title. It opens a week to step through and a
-/// calendar.
+/// Day picker next to the list title: a scrollable week strip plus a calendar.
 private struct DayControl: View {
     @Environment(\.textScale) private var scale
     let ws: Workspace
@@ -481,7 +467,7 @@ private struct DayPopover: View {
     let ws: Workspace
     @Binding var day: Date?
     let close: () -> Void
-    /// The last day of the week the strip shows.
+    /// Last day of the visible week.
     @State private var anchor: Date?
 
     private var cal: Calendar { ws.clock.calendar }
@@ -536,8 +522,7 @@ private struct DayPopover: View {
     }
 }
 
-/// A counted list with a bar of its parts above it: the plain shape of "who stands where", used for today's offers
-/// and for a gym's own come-back lists.
+/// Stacked bar over a counted list. Used for today's offers and for win-back lists.
 private struct CountedList: View {
     @Environment(\.textScale) private var scale
     let rows: [FlowRow]
@@ -585,8 +570,8 @@ private struct OffersBlock: View {
     private var today: Date { ws.decisionToday }
     private var shown: Date { day ?? today }
 
-    /// Today: where the offers stand now, the ones waiting for a person first. An earlier day: who Ignitris decided
-    /// for in each program, and the people kept on the usual offer at random, so there is something to measure against.
+    /// Today: current offer states, pending review first. Past days: decisions per program plus the randomized
+    /// holdout kept on the default offer, which is the comparison baseline.
     private func rows(_ d: Date) -> [FlowRow] {
         if cal.isDate(d, inSameDayAs: today) {
             let a = ws.actionRows
@@ -651,8 +636,7 @@ private struct OffersBlock: View {
         }
     }
 
-    /// Each line keeps one colour: amber for what waits for a person, blue for what is set to go, green for what
-    /// has gone, violet for the phone.
+    /// Stable colour per row: amber pending review, blue scheduled, green sent, violet phone.
     static func color(_ id: String, _ list: [FlowRow]) -> Color {
         switch id {
         case "approval": Ov.waiting
@@ -675,8 +659,7 @@ private struct OffersBlock: View {
 
 // MARK: Lists
 
-/// For a gym working from its own member lists, in the place of the day's offers: everyone on a come-back list and
-/// where they stand, and what happens next.
+/// Replaces the offer flow for imported workspaces: everyone on a win-back list, their state, and the next step.
 private struct ListsBlock: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
@@ -688,7 +671,7 @@ private struct ListsBlock: View {
     private var screen: LiveScreen { drifting ? .drifting : .winbacks }
     private var open: String { drifting ? "Open Drifting members" : "Open Win-backs" }
 
-    /// Everyone on a list, in the order things happen to them.
+    /// Rows in lifecycle order.
     private func rows(_ l: ListsSummary) -> [FlowRow] {
         var out: [FlowRow] = []
         if let c = l.toCheck {
@@ -748,7 +731,7 @@ private struct ListsBlock: View {
         }
     }
 
-    /// Before the first list: who could go on one.
+    /// Empty state before the first list: who is eligible.
     @ViewBuilder private func none(_ l: ListsSummary) -> some View {
         if l.canAsk > 0 {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -781,7 +764,6 @@ private struct ListsBlock: View {
         let label: String, value: String, button: String, primary: Bool
     }
 
-    /// The one thing that happens next, and the button that leads to it.
     private func next(_ l: ListsSummary) -> Next {
         if let c = l.toCheck {
             let yes = min(ws.pendingApprovals(in: job.programID), c.people - c.kept)
@@ -803,8 +785,7 @@ private struct ListsBlock: View {
                     button: l.canAsk > 0 ? "Make a list" : open, primary: false)
     }
 
-    /// One colour for each place a person can stand: amber waits for a person, as on every screen, and green is
-    /// back as a member.
+    /// Amber is pending review (consistent app-wide); green is reactivated.
     static func color(_ id: String) -> Color {
         switch id {
         case "approval": Ov.waiting
@@ -817,16 +798,16 @@ private struct ListsBlock: View {
     }
 }
 
-/// The words for a gym's own result while there is no gain to show yet: what has happened, and what comes next.
+/// Status copy for an imported workspace's result before a gain can be shown.
 @MainActor struct ResultWords {
     let ws: Workspace
     let prog: Program?
-    /// Today, as "YYYY-MM-DD".
+    /// "YYYY-MM-DD".
     let today: String
 
     private var lists: ListsSummary { prog?.lists ?? ListsSummary() }
     private var drifting: Bool { prog?.id == Drifting.programID }
-    /// Days a list is with the front desk before its result can be counted.
+    /// Days a list stays with the front desk before its result is counted.
     private var days: Int { (prog.flatMap { ListJob(program: $0.id) } ?? .winback).rules.window }
     private var counts: String { drifting ? "counts who stayed" : "counts who came back" }
 
@@ -871,15 +852,13 @@ private struct ListsBlock: View {
         }
     }
 
-    /// "8 of the 45 people", "1 of the 11 people".
+    /// "8 of the 45 people".
     static func of(_ g: GroupStats) -> String { "\(Format.int(g.successes)) of the \(Format.plural(Int(g.n), "person", "people"))" }
 
-    /// The plain counts behind the words, for the foot of a card.
     func facts(_ s: Standing) -> [(label: String, value: String)] {
         let l = lists
         switch s {
         case .none:
-            // Nothing to count yet, so the foot of the card says how a result comes about.
             return [(label: "First", value: "Make a list"),
                     (label: "Then", value: "Hand it to the front desk"),
                     (label: "\(days) days later", value: drifting ? "Count who stayed" : "Count who came back")]
@@ -895,8 +874,7 @@ private struct ListsBlock: View {
         }
     }
 
-    /// How far along the wait is, where there is something to measure it by: the 30 days before a list can be
-    /// counted, or the people needed before a gain can be told from chance.
+    /// Progress toward a result: the 30-day list window, or the sample size needed to separate gain from noise.
     func progress(_ s: Standing) -> (share: Double, from: String?, to: String, at: String)? {
         let l = lists
         switch s {
@@ -916,8 +894,7 @@ private struct ListsBlock: View {
     }
 }
 
-/// How far along something is, as one plain line: solid as far as it has come, dotted for the rest, with a word
-/// over where it stands and a word under each end.
+/// Progress line: solid up to the current value, dotted after, with a caption above the marker and at each end.
 private struct ProgressLine: View {
     @Environment(\.textScale) private var scale
     let share: Double
@@ -937,7 +914,7 @@ private struct ProgressLine: View {
                     ctx.stroke(rest, with: .color(Ov.strong), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [1.5, 5]))
                     var done = Path(); done.move(to: CGPoint(x: x0, y: y)); done.addLine(to: CGPoint(x: px, y: y))
                     ctx.stroke(done, with: .color(Ov.accent), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    // The far end: an open ring, still to be reached.
+                    // Open ring marks the target end.
                     let ring = Path(ellipseIn: CGRect(x: x1 - 4, y: y - 4, width: 8, height: 8))
                     ctx.fill(ring, with: .color(Ov.page))
                     ctx.stroke(ring, with: .color(Ov.text3), lineWidth: 1.2)
@@ -1018,8 +995,7 @@ private struct StripArrow: View {
     }
 }
 
-/// Buttons in the plain look. The one that matters is the logo's blue with white words; every other is the page's
-/// own colour with a plain edge. Words only: no arrow after them.
+/// Overview button style. Primary is brand blue with white text; secondary uses the page colour and a hairline.
 struct OvButtonStyle: ButtonStyle {
     var primary: Bool
     func makeBody(configuration: Configuration) -> some View { OvButton(primary: primary, configuration: configuration) }
@@ -1049,7 +1025,7 @@ private struct OvButton: View {
             .overlay { if !primary { shape.strokeBorder(hover ? Ov.controlEdgeHover : Ov.controlEdge) } }
             .opacity(enabled ? 1 : 0.4)
             .contentShape(Rectangle())
-            // Held down, the button gives a little, to 96%, as every button does (see ConsoleButton).
+            // Matches ConsoleButton's 96% press scale.
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
             .onHover { hover = $0 && enabled }
@@ -1059,8 +1035,7 @@ private struct OvButton: View {
 
 // MARK: Programs
 
-/// The programs side by side, each in a few plain lines: what it is, who it is for, the one figure it stands on
-/// and a sentence saying where that figure comes from. No table, no small charts: a program's own page has those.
+/// Programs in columns: name, audience, headline figure, and where it comes from. Detail lives on each program page.
 private struct ProgramsBlock: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
@@ -1068,7 +1043,7 @@ private struct ProgramsBlock: View {
     var gap: CGFloat = 64
 
     var body: some View {
-        // A gym's own running program first: the others wait for a direct connection.
+        // The workspace's own running program first; others require a direct integration.
         let all = ws.snapshot.programs
         let progs = model.isSample ? all : all.filter { $0.proofs != nil } + all.filter { $0.proofs == nil }
         VStack(alignment: .leading, spacing: 20) {
@@ -1097,8 +1072,7 @@ private struct ProgramColumn: View {
     var body: some View {
         let live = !model.isSample
         let stage = ws.stage(prog)
-        // A program read list by list has a gain to show only once enough people are behind it. Until then the
-        // column says where it stands, and no figure. A gym's own column never shows a projected figure.
+        // List-read programs show no figure until the sample is large enough. Imported programs never show projections.
         let listed = prog.proofs != nil
         let standing = ws.standing(prog)
         let e = listed && !standing.hasResult ? nil : ws.estimate(prog)
@@ -1117,7 +1091,7 @@ private struct ProgramColumn: View {
 
             Group {
                 if let e {
-                    // A figure that is not proven yet is written in grey, so it never passes for one that is.
+                    // Unproven figures render grey so they can't be mistaken for proven ones.
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(Format.usdSigned(e.diff, 2)).ov(20).foregroundStyle(proven ? Ov.text : Ov.text3).lineLimit(1).fixedSize()
                         Text(proven ? "per \(prog.person)" : "so far, per \(prog.person)").ov(13).foregroundStyle(Ov.text3).lineLimit(1)
@@ -1133,7 +1107,7 @@ private struct ProgramColumn: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 10)
 
-            // The link and the count on one line, or the count under the link in a narrow column.
+            // Link and count share a line, or stack in a narrow column.
             let drifting = prog.id == Drifting.programID
             let link = PlainLink(live ? (listed ? "Open \(prog.name)" : "Open Getting started") : "Open \(prog.name)") {
                 if !live { model.go(.programs, program: prog.id) } else { model.liveScreen = !listed ? .start : drifting ? .drifting : .winbacks }
@@ -1156,7 +1130,6 @@ private struct ProgramColumn: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// One sentence on where the figure comes from, or on what happens next when there is none.
     private func sentence(_ e: Estimate?, standing: Standing, live: Bool) -> String {
         guard let e else {
             if live {
@@ -1189,7 +1162,6 @@ private struct ProgramColumn: View {
         return "\(rate), and \(given)."
     }
 
-    /// Where a gym's own program stands, in a word or two.
     static func word(_ s: Standing, started: Bool) -> String {
         switch s {
         case .none: started ? "Running" : "Not started"
@@ -1198,7 +1170,7 @@ private struct ProgramColumn: View {
         }
     }
 
-    /// In the place of the figure, while a gym's own program has none.
+    /// Placeholder for the figure while an imported program has none.
     static func waiting(_ prog: Program, _ s: Standing) -> String {
         guard prog.proofs != nil else { return "Needs daily data" }
         switch s {
@@ -1210,7 +1182,7 @@ private struct ProgramColumn: View {
     }
 }
 
-/// The number of locations under the page title. For the sample it opens the map of them.
+/// Location count under the title; opens the map in the sample workspace.
 private struct LocationsLink: View {
     let ws: Workspace
     let label: String
@@ -1224,7 +1196,7 @@ private struct LocationsLink: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // Without a map it is plain words: not a dimmed button.
+        // Without a map this is plain text, not a disabled button.
         .allowsHitTesting(map)
         .onHover { hover = $0 }
         .help(map ? "See them on a map" : "")

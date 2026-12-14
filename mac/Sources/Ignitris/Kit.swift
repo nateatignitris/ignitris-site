@@ -1,14 +1,13 @@
 import SwiftUI
 import IgnitrisCore
 
-// The pieces the screens are built from, beyond plain cards: big light numbers, colour tiles, chips, gauges, small
-// charts and feed notes. See Theme.swift for the rules they follow.
+// Shared components beyond plain cards: large numerals, stat tiles, chips, gauges, sparklines, feed notes.
+// Theme.swift has the rules they follow.
 
 // MARK: First sight
 
-/// What has already been shown once since Ignitris opened. Screens are built afresh each time they are opened, so
-/// without this every visit would replay an entrance (a number counting up from zero, a rule sweeping in). With it,
-/// an entrance plays the first time a value is seen and later visits show the value straight away.
+/// Values already shown this launch. Views are rebuilt on every visit, so without this every entrance animation
+/// (count-ups, rule sweeps) would replay; with it, an entrance plays only the first time a value is seen.
 @MainActor enum FirstSight {
     private static var seen: Set<String> = []
     static func hasSeen(_ key: String) -> Bool { seen.contains(key) }
@@ -17,18 +16,17 @@ import IgnitrisCore
 
 // MARK: Numbers
 
-/// A number set large in regular weight and one even tone, so "+$92,282" reads as one number. Only words that sit
-/// beside an amount ("to", "pts") step back.
+/// Large regular-weight numeral in a single tone so "+$92,282" reads as one unit. Only unit words ("to", "pts")
+/// are dimmed.
 struct Numeral: View {
     let value: String
     var style: TextStyle = .metric
     var tone: Color = Theme.text
-    /// Never shrink and never cut: the number takes the room it needs and what is beside it gives way.
+    /// Never scales down or truncates; neighbours yield space instead.
     var rigid = false
     @Environment(\.textScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// False until the number has rolled up to its value. True from the start for a value already seen since
-    /// Ignitris opened, so coming back to a screen shows its numbers at once.
+    /// False until the count-up finishes. Starts true for values already seen this launch.
     @State private var rolled: Bool
 
     init(_ value: String, style: TextStyle = .metric, tone: Color = Theme.text, rigid: Bool = false) {
@@ -39,8 +37,7 @@ struct Numeral: View {
         self.rigid = rigid
     }
 
-    /// Large numbers roll up from zero the first time they are seen after Ignitris opens, and roll to a new value
-    /// when it changes, like a counter. Small ones, Reduce Motion and still renders just show the number.
+    /// Sizes ≥ 28pt count up on first sight and on change. Disabled for small sizes, Reduce Motion and snapshots.
     private var rolls: Bool { style.size >= 28 && !reduceMotion && !AppModel.isSnapshot }
 
     private var shown: String {
@@ -59,8 +56,7 @@ struct Numeral: View {
                     .minimumScaleFactor(0.5)
             }
         }
-        // A leading 1 stands in the middle of a digit's full width, so a number that starts with one ("184", "16")
-        // looked set in from the label above it. Pulled back to the label's edge.
+        // A leading "1" sits centred in a full digit width and looks indented from the label; pull it back to the edge.
         .padding(.leading, value.hasPrefix("1") ? -(style.size * scale * 0.06).rounded() : 0)
         .contentTransition(rolls ? .numericText() : .identity)
         .animation(rolls ? .smooth(duration: 0.5) : nil, value: value)
@@ -92,7 +88,7 @@ struct Numeral: View {
             } else {
                 afterPoint = false
                 if ch.isLetter {
-                    // Words beside an amount ("to", "pts") step back; a value that is a word ("Proven") does not.
+                    // Dim unit words beside an amount, but not a value that is itself a word ("Proven").
                     run.foregroundColor = isAmount ? dim : tone
                     if isAmount { run.font = small }
                 } else {
@@ -107,18 +103,17 @@ struct Numeral: View {
 
 // MARK: Colour tiles
 
-/// One of the numbers that matter most, in a charcoal tile: a plain label, the number, and a line on what it means.
-/// `tone` is shown only as a small dot beside the label.
+/// Key metric in a charcoal tile: label, numeral, explanatory caption. `tone` only colours the dot by the label.
 struct StatTile<Extra: View>: View {
     let label: String
     let value: String
     var detail: String? = nil
-    /// The dot before the caption. Nil: none, for a number whose colour would mean nothing.
+    /// Caption dot; nil when colour would carry no meaning.
     var tone: Color? = Theme.butter
     var icon: String? = nil
-    /// Stand the extra on the tile's floor, so small lines in a row of tiles sit level whatever the words above.
+    /// Pin `extra` to the bottom so trailing lines align across a row of tiles.
     var floor = false
-    /// Rounder corners, for a tile that sits with the stepper's cards. Nil: the corners of every other card.
+    /// Corner radius override (stepper cards use a larger one); nil uses the standard card radius.
     var radius: CGFloat? = nil
     @ViewBuilder var extra: Extra
     @Environment(\.textScale) private var scale
@@ -131,7 +126,7 @@ struct StatTile<Extra: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
             }
-            // Two lines are always kept for the caption, so the numbers of a row of tiles sit on one line.
+            // Reserve two caption lines so numerals align across a row.
             .frame(minHeight: 30 * scale, alignment: .top)
             Numeral(value, style: .tile, tone: Theme.text)
                 .padding(.top, 8)
@@ -148,7 +143,7 @@ struct StatTile<Extra: View>: View {
                 Spacer(minLength: 0)
             }
         }
-        // Rounder corners want the words a little further in.
+        // Larger radius needs more inset.
         .padding(radius == nil ? 16 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .panel(radius: radius ?? 15)
@@ -162,7 +157,7 @@ extension StatTile where Extra == EmptyView {
     }
 }
 
-/// A thin bar of ink on a tile, filled to `share` (0…1).
+/// Thin fill bar; `share` is 0…1.
 struct InkBar: View {
     let share: Double
     var body: some View {
@@ -178,8 +173,7 @@ struct InkBar: View {
 
 // MARK: Chips, bars and marks
 
-/// Chips in a row. When the row runs out of room they go on to a second line, so none is ever cut off or hidden.
-/// The last one can sit at the far end.
+/// Wrapping row of chips; overflow moves to the next line rather than truncating. The last chip can be trailing.
 struct ChipFlow: Layout {
     var spacing: CGFloat = 8
     var lastTrailing = false
@@ -215,7 +209,7 @@ struct ChipFlow: Layout {
 }
 
 
-/// A count with its name, in a small rounded box: "14 clubs".
+/// Count and label in a small rounded box: "14 clubs".
 struct StatChip: View {
     let value: String
     let label: String
@@ -234,22 +228,20 @@ struct StatChip: View {
     }
 }
 
-/// The upright bar that marks whatever is lit.
-/// Was a lit bar before the one caption that matters. The approved look has plain captions, so it is left out of
-/// the layout altogether and the caption sits where the others do.
+/// Retired in the approved style; occupies no layout space.
 struct SheenBar: View {
     var width: CGFloat = 3
     var height: CGFloat? = nil
     var body: some View { EmptyView() }
 }
 
-/// Was a small upright mark before a caption. The approved look has plain captions, so it draws nothing.
+/// Retired in the approved style; draws nothing.
 struct EyebrowTick: View {
     var height: CGFloat = 11
     var body: some View { EmptyView() }
 }
 
-/// The small arrow in the corner of a card that opens something.
+/// Disclosure arrow in a card's corner.
 struct CornerArrow: View {
     var body: some View {
         Glyph("arrow.up.right", size: 10).foregroundStyle(Theme.muted)
@@ -260,7 +252,7 @@ struct CornerArrow: View {
     }
 }
 
-/// A symbol in a soft disc of its own colour.
+/// SF Symbol in a tinted disc.
 struct IconDisc: View {
     let icon: String
     var tone: Color = Theme.muted
@@ -274,15 +266,15 @@ struct IconDisc: View {
     }
 }
 
-/// A ring filled to `share` (0…1), with something in the middle.
+/// Ring filled to `share` (0…1) with centred content.
 struct RingGauge<Center: View>: View {
     let share: Double
     var size: CGFloat = 46
     var line: CGFloat = 4
-    /// nil draws the ring in the charts' blue, like every other ring in the app.
+    /// nil uses the chart blue shared by all rings.
     var tone: Color? = nil
     @ViewBuilder var center: Center
-    /// The ring fills from nothing when it first shows, and moves to a new share when it changes.
+    /// Animates from empty on first appearance and between shares on change.
     @State private var grown: Double = AppModel.isSnapshot ? 1 : 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.chartsStill) private var still
@@ -313,13 +305,13 @@ extension RingGauge where Center == EmptyView {
 }
 
 
-/// A note in a feed: a symbol, what it says, and one thing to do about it.
+/// Feed entry: icon, message, one action.
 struct FeedNote<Action: View>: View {
     let icon: String
     var tone: Color = Theme.muted
     var kicker: String? = nil
     let text: String
-    /// The first note in a feed is lighter, like an unread message.
+    /// First entry gets a lighter fill, like unread.
     var lifted = false
     @ViewBuilder var action: Action
 
@@ -341,12 +333,12 @@ struct FeedNote<Action: View>: View {
     }
 }
 
-/// A feed note folded to one line: its disc, a few words and an arrow. The whole line is the button.
+/// Single-line collapsed feed note; the whole row is the button.
 struct FeedLine: View {
     let icon: String
     var tone: Color = Theme.muted
     let text: String
-    /// The full note, shown when the pointer rests on the line and read out by VoiceOver.
+    /// Full text, used as tooltip and VoiceOver label.
     var hint: String = ""
     let action: () -> Void
     @State private var hover = false
@@ -374,7 +366,7 @@ struct FeedLine: View {
     }
 }
 
-/// A hairline with a small square at the start: the callout line on a drawing.
+/// Hairline with a small square at the start, as in a drawing callout.
 struct Callout: View {
     var length: CGFloat = 60
     var body: some View {
@@ -386,9 +378,9 @@ struct Callout: View {
     }
 }
 
-// MARK: Bars, rails and lit edges
+// MARK: Rails and edges
 
-/// Things that happened, in order, on a hairline rail. The first one is the brightest.
+/// Chronological entries on a hairline rail; the first is emphasized.
 struct Rail: View {
     struct Entry {
         var when: String
@@ -397,9 +389,9 @@ struct Rail: View {
         var tone: Color? = nil
     }
     let entries: [Entry]
-    /// Whether the first entry is the bright one (the newest).
+    /// Emphasize the first (newest) entry.
     var lead = true
-    /// The room under each entry but the last.
+    /// Spacing below every entry except the last.
     var gap: CGFloat = 14
 
     var body: some View {
@@ -435,7 +427,7 @@ struct Rail: View {
 }
 
 extension View {
-    /// The edge of whatever is chosen: a plain white hairline. (The sheen is kept for the one lit slab.)
+    /// Selection edge: plain white hairline. The sheen is reserved for the single lit slab.
     func litEdge(_ on: Bool = true, radius: CGFloat = 20) -> some View {
         overlay {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -445,7 +437,7 @@ extension View {
         }
     }
 
-    /// For a column that scrolls: its last few points fade out, so a cut line reads as "there is more below".
+    /// Fades the bottom of a scroll view to signal more content.
     func footFade(_ height: CGFloat = 26) -> some View {
         mask {
             VStack(spacing: 0) {
@@ -457,8 +449,8 @@ extension View {
 }
 
 
-/// A ticked rule that shows where a figure sits inside its likely range: bright ticks run up to the figure, a taller
-/// mark stands on it, and the rest of the range stays dim. The bright ticks sweep in when the rule first appears.
+/// Ticked rule placing a figure within its likely range: bright ticks up to the figure, a taller marker on it, dim
+/// ticks for the remainder. Sweeps in on first appearance.
 struct RangeRule: View {
     let low: Double
     let value: Double
@@ -507,7 +499,7 @@ struct RangeRule: View {
         .accessibilityHidden(true)
     }
 
-    /// Evenly spaced hairline ticks, every sixth one a little taller.
+    /// Evenly spaced hairline ticks; every sixth is taller.
     private struct TickRow: Shape {
         let count: Int
         func path(in r: CGRect) -> Path {
@@ -526,8 +518,8 @@ struct RangeRule: View {
 
 // MARK: Section rail
 
-/// What a page tells its rail: where the page's content sits in the scrolling window, and where each named section
-/// starts. Sections name themselves with `.railMark("Proof")`.
+/// Page geometry reported to the rail: content frame in the scroll view and each section's offset. Sections
+/// register with `.railMark("Proof")`.
 struct RailReading: Equatable {
     struct Mark: Equatable {
         let title: String
@@ -549,8 +541,7 @@ struct RailKey: PreferenceKey {
 }
 
 extension View {
-    /// Names a section of a `Page`. On a page long enough to scroll, the section gets a dash on the rail at the
-    /// right edge, and clicking the dash brings the section to the top.
+    /// Registers a section of a `Page` for the section rail; clicking its dash scrolls the section to the top.
     func railMark(_ title: String) -> some View {
         id(RailReading.anchor(title))
             .background(GeometryReader { g in
@@ -560,9 +551,8 @@ extension View {
     }
 }
 
-/// A small map of a long page, down its right edge: one dash for each section and fine ticks for the page between
-/// them. The part on screen is bright. Dashes lengthen as the pointer comes near, the nearest one shows its name,
-/// and a click goes there. It stays out of the way on a page that fits the window.
+/// Right-edge minimap for long pages: one dash per section, fine ticks between, visible range highlighted. Dashes
+/// grow on hover, the nearest shows its title, click scrolls. Hidden when the page fits.
 struct SectionRail: View {
     let reading: RailReading
     let jump: (String) -> Void
@@ -578,7 +568,7 @@ struct SectionRail: View {
             if marks.count >= 3, total > viewport + 160 {
                 let height = min(max(viewport * 0.34, 120), 220)
                 let offset = -reading.content.minY
-                // Each section's place on the rail, and the stretch of the rail that is on screen now.
+                // Section offsets on the rail and the visible range.
                 let places = marks.map { ($0.title, ($0.y - reading.content.minY) / total * height) }
                 let seen = (offset / total * height)...((offset + viewport) / total * height)
                 let near = pointer.flatMap { y in places.min { abs($0.1 - y) < abs($1.1 - y) } }.flatMap { p in
@@ -600,8 +590,7 @@ struct SectionRail: View {
                             guard let at else { return 0 }
                             return max(0, 1 - abs(y - at) / 34)
                         }
-                        // Fine ticks for the body of the page, only while the pointer is on the rail: at rest it is
-                        // one dash for each section and nothing else.
+                        // Fine ticks only while hovered; at rest the rail shows section dashes alone.
                         var y: CGFloat = 0
                         while at != nil, y <= height {
                             let w = 4 + 5 * reach(y)
@@ -610,11 +599,10 @@ struct SectionRail: View {
                                      with: .color(Color.fg.opacity(on ? 0.42 : 0.16)))
                             y += 6
                         }
-                        // A longer dash where each section starts.
                         for (title, at) in places {
                             let on = seen.contains(at) || title == near?.0
                             let w = 10 + 10 * reach(at)
-                            // Quiet until the pointer is on the rail.
+                            // Dim until hovered.
                             let ink = pointer == nil ? (on ? 0.4 : 0.18) : (on ? 0.95 : 0.4)
                             ctx.fill(Path(roundedRect: CGRect(x: size.width - w, y: at.rounded() - 0.5, width: w, height: 2), cornerRadius: 1),
                                      with: .color(Color.fg.opacity(ink)))
@@ -651,7 +639,7 @@ struct SectionRail: View {
 
 // MARK: Check ring
 
-/// The two strokes of a tick, drawn from its short arm to its long one so it can be traced in.
+/// Tick path, short arm to long arm, so it can be trimmed in.
 struct TickShape: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path()
@@ -662,16 +650,15 @@ struct TickShape: Shape {
     }
 }
 
-/// A small ring that says where a step stands: done traces a tick, next holds a lit dot, later is an empty outline.
-/// The words beside it always say the same thing, so it is never the only sign.
+/// Step status ring: done traces a tick, next holds a dot, later is an outline. Always paired with text, so it
+/// never carries meaning alone.
 struct CheckRing: View {
     enum Mark { case done, next, later }
     let mark: Mark
     var size: CGFloat = 18
-    /// How long to wait before the tick is traced, so a list of them ticks off in order.
+    /// Stagger so a list of rings ticks in sequence.
     var delay: Double = 0
-    /// Names this ring for FirstSight: once its tick has been traced, later visits show it already drawn. Without a
-    /// key (a toast, say) the tick is traced every time, as it confirms something that just happened.
+    /// FirstSight key: once traced, later visits show it drawn. Without a key (e.g. a toast) it traces every time.
     var seenKey: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawn: Bool

@@ -1,27 +1,24 @@
 import Foundation
 
-/// Picking up the next member list from a folder the gym chose, and saying when one is due.
+/// Watched-folder pickup of new member lists, plus reminders when one is due.
 ///
-/// A list's result is known only once a newer member list shows who came back, so the next list arriving on time
-/// is what keeps the proof moving. Both are off until the gym turns them on, and neither brings anything in by
-/// itself: a file found in the folder opens the same "newer list" check as one chosen by hand.
+/// Results only settle when a newer member list arrives, so timely exports drive measurement. Both features are
+/// opt-in and never import on their own: a detected file goes through the same "newer list" flow as a manual pick.
 public enum ListFolder {
-    /// The kinds of file a member list comes as.
+    /// Accepted member-list extensions.
     public static let kinds: Set<String> = ["csv", "tsv", "txt", "xlsx", "xls", "htm", "html"]
 
-    /// A file in the folder: its name and when it was last saved.
     public struct File: Sendable, Hashable {
         public let name: String
         public let saved: Date
         public init(name: String, saved: Date) { self.name = name; self.saved = saved }
     }
 
-    /// How a file is remembered once offered: its name and when it was saved, so the same name saved again is new.
+    /// Dedup key. Includes mtime so a re-saved file with the same name is offered again.
     public static func key(_ f: File) -> String { "\(f.name)|\(Int(f.saved.timeIntervalSince1970))" }
 
-    /// The files to offer as a newer member list: of a kind Ignitris reads, saved after the member list already in,
-    /// not offered before, and saved the same day as the newest of them, since a system that exports a list as
-    /// several files gives them together. Hidden files and Excel's lock files ("~$Members.xlsx") are never lists.
+    /// Candidates newer than `after` and not yet offered, limited to the newest file's day since multi-file exports
+    /// land together. Skips dotfiles and Excel lock files ("~$Members.xlsx").
     public static func fresh(_ files: [File], after: Date?, offered: Set<String>, calendar: Calendar) -> [File] {
         let new = files.filter { f in
             kinds.contains((f.name as NSString).pathExtension.lowercased()) && !f.name.hasPrefix(".") && !f.name.hasPrefix("~$")
@@ -31,21 +28,20 @@ public enum ListFolder {
         return new.filter { calendar.isDate($0.saved, inSameDayAs: newest) }.sorted { $0.name < $1.name }
     }
 
-    /// A handed-over list that has had its days, waiting for a member list from that day or later to count it.
+    /// A sent round whose window has closed and is waiting on a member list dated `from` or later.
     public struct Due: Sendable, Hashable {
         public let job: ListJob
         public let round: Int
-        /// The day it went to the front desk.
         public let sent: String
-        /// The first day a member list can settle it.
+        /// Earliest member-list day that can settle the round.
         public let from: String
-        /// How a reminder is remembered once given.
+        /// Dedup key for reminders.
         public var key: String { "\(job.programID)|\(round)" }
         public init(job: ListJob, round: Int, sent: String, from: String) { self.job = job; self.round = round; self.sent = sent; self.from = from }
     }
 
-    /// The lists waiting on a newer member list: handed over, their days up by `today`, and none read since.
-    /// `lastList` is the day the newest member list stands for (`MemberRead.day`).
+    /// Sent rounds whose window closed by `today` with no member list read since.
+    /// `lastList` is `MemberRead.day` of the newest import.
     public static func due(_ books: [(ListJob, WinbackBook)], lastList: String?, today: String) -> [Due] {
         var out: [Due] = []
         for (job, book) in books {

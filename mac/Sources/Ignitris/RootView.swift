@@ -2,16 +2,16 @@ import SwiftUI
 import IgnitrisCore
 import IgnitrisStore
 
-/// Opening → (welcome, or sign-in) → the workspace.
+/// Launch → welcome or sign-in → workspace.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var introDone = false
-    /// Where each screen keeps the character, in this view's space.
+    /// Character anchor frames per screen, in this view's coordinate space.
     @State private var spots: [BrandSpot: CGRect] = [:]
-    /// The screen whose own character is showing.
+    /// Screen whose own character instance is visible.
     @State private var shown: BrandSpot = .intro
-    /// The character on its way from one screen to the next.
+    /// In-flight transition between anchors.
     @State private var flight: Flight?
 
     private struct Flight: Equatable {
@@ -33,22 +33,21 @@ struct RootView: View {
                 .transition(.opacity)
             }
         }
-        // Every change of page fades, however it was asked for, so nothing is ever cut away at once.
+        // All page changes cross-fade; nothing cuts.
         .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: page)
         .environment(\.brandOnly, flight != nil ? .inFlight : shown)
-        // The flat page under everything, so a fade between two screens never shows the desktop through.
+        // Opaque base so cross-fades never reveal the desktop.
         .background { Theme.page.ignoresSafeArea() }
-        // One character flies between screens: from where the last screen kept it to where the next one does.
-        // (The spots are read in one layer and the flyer drawn in another: what is drawn in the layer that reads
-        // them doesn't animate.)
+        // Single flying character between anchors. Anchors are read in one layer and the flyer drawn in another, because
+        // content drawn in the reading layer doesn't animate.
         .backgroundPreferenceValue(BrandSpotKey.self) { anchors in
             GeometryReader { g in
                 Color.clear
                     .onChange(of: anchors.mapValues { g[$0] }, initial: true) { _, rects in
-                        // Kept after a screen has gone, so the character can leave from where it last was.
+                        // Retained after the source screen is gone, so the flight starts from its last frame.
                         let before = flight.flatMap { spots[$0.to] }
                         spots.merge(rects) { _, new in new }
-                        // If the landing spot moves while the character is on its way, it follows.
+                        // Retarget if the destination anchor moves mid-flight.
                         if let f = flight, f.launched, let to = spots[f.to], to != before {
                             withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) { flight?.rect = to }
                         }
@@ -67,7 +66,7 @@ struct RootView: View {
         }
     }
 
-    /// The screen showing now, as far as the character is concerned.
+    /// Current screen from the character's point of view.
     private var place: BrandSpot? {
         if !introDone { return .intro }
         if model.setup != nil { return .setup }
@@ -78,7 +77,7 @@ struct RootView: View {
         }
     }
 
-    /// Which page is up, for fading between them.
+    /// Page identity for cross-fades.
     private var page: String {
         if !introDone { return "intro" }
         if model.setup != nil { return "setup" }
@@ -90,7 +89,7 @@ struct RootView: View {
         }
     }
 
-    /// How much blue light the character gives off in each place.
+    /// Glow intensity per anchor.
     private func glow(_ s: BrandSpot) -> Double {
         switch s {
         case .intro: 0.9
@@ -112,11 +111,11 @@ struct RootView: View {
         launch()
     }
 
-    /// Sets off once the next screen has said where its character goes.
+    /// Starts the flight once the destination has reported its anchor.
     private func launch() {
         guard let f = flight, !f.launched, let to = spots[f.to], to.width > 1 else { return }
         flight?.launched = true
-        // A frame later, so it is seen leaving from where it was.
+        // Defer a frame so the departure is visible.
         DispatchQueue.main.async {
             withAnimation(.spring(response: 0.85, dampingFraction: 0.86)) {
                 flight?.rect = to
@@ -145,7 +144,7 @@ struct RootView: View {
             case .failed(let message):
                 FailureView(message: message)
             case .welcome:
-                // Fades in like every page; its eyes stay hidden until the flying character lands on them.
+                // Fades in like any page; its own eyes stay hidden until the flyer lands.
                 WelcomeView()
                     .transition(.opacity)
             case .ready:
@@ -156,10 +155,10 @@ struct RootView: View {
                     Group {
                         if model.showsResults { MainView(ws: ws) } else { LiveMainView(ws: ws) }
                     }
-                    // Fades in without growing: the top bar must already be where the character lands.
+                    // Opacity only, no scale: the top bar must already be at the landing position.
                     .transition(.opacity)
-                    // Always above the page it replaces or is replaced by: the pages under it are solid, so
-                    // were it below, locking would cover it at once instead of letting it fade away.
+                    // Keep above the adjacent page: pages are opaque, so below it the lock screen would cover it instantly instead of
+                    // fading out.
                     .zIndex(1)
                 }
             }
@@ -167,8 +166,7 @@ struct RootView: View {
     }
 }
 
-/// The character between screens. Drawn afresh at every step of the flight, so it shrinks or grows as it goes
-/// rather than taking its new size at once.
+/// Flying character, redrawn every animation step so its size interpolates instead of snapping.
 private struct FlyingOrb: View, Animatable {
     var rect: CGRect
     var glow: Double
@@ -185,8 +183,7 @@ private struct FlyingOrb: View, Animatable {
     }
 }
 
-/// Shown when the data can't be opened. Nothing is deleted; backups are one click away. It is laid out like the
-/// sign-in pane: the eyes, one plain sentence about what happened, one about what to do, then the buttons.
+/// Data-failure screen. Nothing is deleted; backups are one click away. Laid out like the sign-in card.
 struct FailureView: View {
     @Environment(AppModel.self) private var model
     let message: String
@@ -195,7 +192,6 @@ struct FailureView: View {
             ConsoleGround(kind: .glass, grid: 88)
             ScrollView {
                 VStack(spacing: 14) {
-                    // The character, worried with you.
                     WorriedMark(size: 64)
                         .background { ScopeRing(size: 64) }
                         .padding(.top, 14).padding(.bottom, 26)
@@ -208,11 +204,11 @@ struct FailureView: View {
                     Text("Nothing has been changed or deleted. Your data is kept in one file on this Mac, and Ignitris saves a backup copy of it every day.")
                         .textStyle(.body).foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    // The last four words stay together, so "file to support." is never left on a line of its own.
+                    // Keep the last words together to avoid an orphaned "file to support."
                     Text("Try again first. If it still won’t open, open the backups folder and send the newest\u{00A0}file\u{00A0}to\u{00A0}support.")
                         .textStyle(.bodyStrong).foregroundStyle(Theme.text)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    // The buttons sit side by side when there is room and stack when there isn't. Nothing is cut.
+                    // Side by side when they fit, stacked otherwise.
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 10) { buttons }
                         VStack(spacing: 10) { buttons }
@@ -229,7 +225,7 @@ struct FailureView: View {
                     .padding(.top, 10)
                 }
                 .padding(40).frame(maxWidth: 600)
-                // The sign-in card: its corners and its soft shadow.
+                // Sign-in card shape and shadow.
                 .background {
                     RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).fill(Theme.card)
                         .shadow(color: Color.shade.opacity(0.22), radius: 28, y: 14)
@@ -245,7 +241,7 @@ struct FailureView: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        // The stepper's buttons, as on every screen on the way in.
+        // Stepper buttons, consistent with the other entry screens.
         Button("Try Again") { model.load() }.keyboardShortcut(.defaultAction).buttonStyle(StepGoStyle()).fixedSize()
         Button("Open Backups") {
             try? FileManager.default.createDirectory(at: AppModel.backupsDirectory, withIntermediateDirectories: true)
@@ -257,20 +253,19 @@ struct FailureView: View {
     }
 }
 
-// MARK: The frame around a workspace
+// MARK: Workspace chrome
 
-/// One place in the rail.
+/// Sidebar destination.
 struct NavItem: Identifiable {
     let id: String
     let title: String
     let icon: String
-    /// Things waiting there, such as approvals. Shown as a badge.
+    /// Pending item count (e.g. approvals), shown as a badge.
     var count: Int = 0
     var shortcut: String? = nil
 }
 
-/// A gym that has just set up gets the same frame as every other workspace. `footer` is a short reading of how
-/// far along it is, shown in the top bar.
+/// Chrome for a newly set-up gym, same as other workspaces. `footer` is a short top-bar progress readout.
 struct ConsoleShell<Detail: View, Footer: View>: View {
     let workspace: String
     let items: [NavItem]
@@ -302,8 +297,7 @@ struct MainView: View {
     }
 }
 
-/// A short word that something happened: a tick traces itself in, and a hairline along the foot runs down while the
-/// word is up, so it is plain when it will go.
+/// Toast: the tick traces in and a hairline along the foot counts down the time remaining.
 struct ToastView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String?
@@ -313,8 +307,7 @@ struct ToastView: View {
             if let text {
                 ToastPill(text: text, undo: undo).id(text)
                     .transition(reduceMotion ? .opacity
-                                // The old word leaves fast and low before the new one rises,
-                                // so two glass pills never sit on top of each other.
+                                // Outgoing toast leaves quickly before the next rises, so two never overlap.
                                 : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.94, anchor: .bottom))
                                                 .animation(.spring(response: 0.36, dampingFraction: 0.82).delay(0.06)),
                                               removal: .opacity.combined(with: .offset(y: 6)).combined(with: .scale(scale: 0.97))
@@ -331,7 +324,7 @@ private struct ToastPill: View {
     @Environment(\.textScale) private var scale
     let text: String
     var undo: (() -> Void)? = nil
-    /// How long a word stays up. The same as in `AppModel.say`.
+    /// Display duration; must match `AppModel.say`.
     private var stay: Double { undo == nil ? 4 : 7 }
     @State private var left: CGFloat = 1
 

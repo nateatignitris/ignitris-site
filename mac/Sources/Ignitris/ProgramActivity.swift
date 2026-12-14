@@ -1,8 +1,7 @@
 import SwiftUI
 import IgnitrisCore
 
-// How busy a program has been: the people who came through each day as one plain line, and beside it the average
-// for each day of the week.
+// Program throughput: daily volume as a line, with per-weekday averages beside it.
 
 struct ActivityBlock: View {
     @Environment(\.textScale) private var scale
@@ -28,9 +27,9 @@ struct ActivityBlock: View {
     var body: some View {
         let every = days
         let total = every.reduce(0) { $0 + $1.value }
-        // The newest days are not finished: today is not over, and people who came in the last day or two may not
-        // have had their offer chosen yet. Drawn with the full days they would look like a collapse, and they would
-        // pull their weekdays' averages down. The line and the averages are the full days; the total counts everyone.
+        // The newest days are incomplete (today isn't over; offers for the last day or two may still be pending). Plotted
+        // with the rest they'd look like a collapse and drag their weekday averages down, so the line and averages use full
+        // days only; the total counts everyone.
         let all = Self.fullDays(every, today: ws.asOf, ws.clock.calendar)
         let busiest = all.max { $0.value < $1.value }
         Split(grid: grid) {
@@ -63,8 +62,7 @@ struct ActivityBlock: View {
         }
     }
 
-    /// The days that are finished: not today, and not up to two days before it that have so far reached less than
-    /// half of what a day usually brings.
+    /// Complete days: excludes today and up to two prior days still below half a typical day's volume.
     static func fullDays(_ days: [(date: Date, value: Double)], today: Date, _ cal: Calendar) -> [(date: Date, value: Double)] {
         var out = days
         if out.count > 2, let last = out.last, cal.isDate(last.date, inSameDayAs: today) { out.removeLast() }
@@ -76,8 +74,7 @@ struct ActivityBlock: View {
         return out
     }
 
-    /// How many came through, and how that number splits into the people counted in the sums higher up and the
-    /// newer ones, so the two totals on the page can be seen to agree.
+    /// Total plus its split into counted (full-day) and newer people, so the page's two totals visibly reconcile.
     private func counts(_ total: Double, _ all: [(date: Date, value: Double)], full: [(date: Date, value: Double)]) -> String {
         let since = all.first.map { " since \(Format.day($0.date))" } ?? ""
         let aDay = full.isEmpty ? 0 : full.reduce(0) { $0 + $1.value } / Double(full.count)
@@ -93,7 +90,7 @@ struct ActivityBlock: View {
     }
 }
 
-/// The average for each day of the week: its name, a thin bar and the number.
+/// Per-weekday averages: name, thin bar, value.
 private struct WeekdayList: View {
     @Environment(\.textScale) private var scale
     let days: [(date: Date, value: Double)]

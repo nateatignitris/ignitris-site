@@ -2,60 +2,53 @@ import SwiftUI
 import MapKit
 import IgnitrisCore
 
-// Looking a gym up while its name is typed. The places Apple Maps knows that match drop from the box in a list,
-// like quick search: the name as typed first, then the places.
+// Gym lookup as the name is typed, backed by MKLocalSearchCompleter. Rows: the typed name, then matching places.
 //
-// Two things go to Apple Maps, as they would from the Maps app: the gym's own name, once, when the question opens,
-// and the letters typed into that one box. Nothing about the gym's members does.
+// Privacy: only the gym's name (once, on open) and the typed query go to Apple Maps. No member data.
 
-/// One place the search found.
 struct PlaceHit: Identifiable, Equatable {
     let id: String
     let title: String
-    /// One line, without the country or the postcode: "12 River Rd, Portland, OR".
+    /// Single line, country and postcode stripped: "12 River Rd, Portland, OR".
     let address: String
-    /// What Apple Maps gave, kept to ask it where the place stands.
+    /// Retained to resolve the coordinate later.
     var completion: MKLocalSearchCompletion? = nil
 
     static func == (a: PlaceHit, b: PlaceHit) -> Bool { a.id == b.id }
 }
 
-// Apple Maps answers on the main thread, which is where this lives; the conformance says so to the compiler.
+// MKLocalSearchCompleter delivers on the main thread; @MainActor states that to the compiler.
 @MainActor @Observable
 final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegate {
-    /// The most places shown at once: a short list is read at a glance.
+    /// Visible row cap.
     static let most = 5
-    /// How many are kept behind those, to fill the list again as places are added to the gym.
+    /// Extra results retained to refill the list as places get added.
     private static let kept = 14
 
-    /// The places for what is typed, best first: the gym's own that match, then what Apple Maps answers.
+    /// Best first: own-name matches, then completer results.
     private(set) var hits: [PlaceHit] = []
 
     @ObservationIgnored private var completer: MKLocalSearchCompleter?
-    /// Answers already had, by what was typed: deleting a letter shows the earlier list at once.
+    /// Results keyed by normalized query, so backspacing redraws instantly.
     @ObservationIgnored private var answers: [String: [PlaceHit]] = [:]
-    /// What is in the box now, and what Apple Maps last answered for it.
     @ObservationIgnored private var text = ""
     @ObservationIgnored private var fresh: [PlaceHit] = []
-    /// The places that go by the gym's own name, asked for when the question opens. They are what its owner most
-    /// likely looks for, so they show from the first letter, before Apple Maps has answered for that letter.
+    /// Results for the gym's own name, fetched on open. Shown from the first matching letter, ahead of the completer.
     @ObservationIgnored private var own: [PlaceHit] = []
     @ObservationIgnored private var ownName = ""
     @ObservationIgnored private var ownCompleter: MKLocalSearchCompleter?
     @ObservationIgnored private var around: MKCoordinateRegion?
-    /// Pictures drawn by `--snapshot` never go online: they show made-up places. `--live-places` beside it draws
-    /// with the real search instead, to check the list against what Apple Maps really sends.
+    /// `--snapshot` stays offline with canned places; `--live-places` forces the real search for comparison.
     private static let offline = AppModel.isSnapshot && !CommandLine.arguments.contains("--live-places")
 
-    /// Gets the search ready before the first letter, so the first letter doesn't wait for it. With `near`, it
-    /// looks around there first: a group's gyms are mostly in one part of the country.
+    /// Pre-warms the completer so the first keystroke doesn't pay its setup cost. `near` biases the region, since a
+    /// group's locations are usually clustered.
     func warm(near: (latitude: Double, longitude: Double)? = nil) {
         if completer == nil, !Self.offline { completer = asker() }
         if let near { look(around: near) }
     }
 
-    /// Looks the gym's own name up ahead of any typing. Its places are then in the list from the first letter that
-    /// matches them.
+    /// Prefetches results for the gym's name so they're available from the first matching keystroke.
     func lookAhead(for name: String) {
         let q = Self.key(name)
         guard q.count >= 2 else { return }
@@ -67,19 +60,18 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
             return
         }
         #endif
-        // One of its own, so its answer is never taken for an answer to what is being typed.
+        // Separate completer so its results are never mistaken for the live query's.
         let c = asker()
         ownCompleter = c
         c.queryFragment = ownName
     }
 
-    /// Asks for the places that match `text`. Until the answer is back the list stays as it was, so it never
-    /// blinks between letters.
+    /// Queries for `typed`. Keeps the previous list until results arrive, so it doesn't flicker between keystrokes.
     func look(for typed: String) {
         let q = Self.key(typed)
         guard q != text else { return }
         text = q
-        // One letter is too little to ask Apple Maps with. The gym's own places can still match it.
+        // Single characters are too short for the completer; own-name results can still match.
         guard q.count >= 2 else {
             fresh = []
             completer?.cancel()
@@ -89,17 +81,17 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
         #if DEBUG
         if Self.offline { fresh = Self.canned; compose(); return }
         #endif
-        // Typed before (a letter deleted, say): the earlier list shows at once, and is still asked for afresh.
+        // Cached result shows immediately; still re-queried.
         if let known = answers[q] { fresh = known }
         compose()
         warm()
         guard let completer else { return }
-        // A number in it reads as a street address, for a gym Apple Maps doesn't list.
+        // Digits suggest a street address, for gyms Maps doesn't list as a POI.
         completer.resultTypes = q.contains(where: \.isNumber) ? [.pointOfInterest, .address] : [.pointOfInterest]
         completer.queryFragment = typed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Where a picked place stands, asked of Apple Maps once.
+    /// Resolves a hit's coordinate with one MKLocalSearch.
     func locate(_ hit: PlaceHit) async -> (latitude: Double, longitude: Double)? {
         guard let completion = hit.completion else { return nil }
         let search = MKLocalSearch(request: MKLocalSearch.Request(completion: completion))
@@ -118,7 +110,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
                                         latitudinalMeters: 160_000, longitudinalMeters: 160_000)
         around = region
         completer?.region = region
-        // Earlier answers were for somewhere else. The gym's own places are asked for again from here.
+        // Cache was for the previous region; refetch own-name results.
         answers.removeAll()
         if !ownName.isEmpty { lookAhead(for: ownName) }
     }
@@ -127,14 +119,13 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
         let c = MKLocalSearchCompleter()
         c.delegate = self
         c.resultTypes = [.pointOfInterest]
-        // Gyms, studios and clubs only. Without this the list fills with towns and shops of the same name.
+        // Without this filter, towns and shops with the same name crowd out the gyms.
         c.pointOfInterestFilter = MKPointOfInterestFilter(including: [.fitnessCenter])
         if let around { c.region = around }
         return c
     }
 
-    /// The list for what is typed: the gym's own places that match it stay on top from letter to letter, and what
-    /// Apple Maps answers for those letters comes under them.
+    /// Own-name matches stay pinned on top across keystrokes; completer results follow.
     private func compose() {
         guard !text.isEmpty else { hits = []; return }
         var seen = Set<String>()
@@ -145,14 +136,13 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
 
     // MARK: Answers from Apple Maps
 
-    /// Apple Maps answers about four times a second while someone types, each time with the places for what had
-    /// been typed a moment before. Every answer is shown as it comes, so the list follows the typing; the last one
-    /// is for exactly what is in the box.
+    /// The completer fires ~4x/sec while typing, often for a slightly stale fragment. Every update is applied so the
+    /// list tracks typing; the last one matches the current text.
     func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
         var seen = Set<String>(), found: [PlaceHit] = []
         for r in completer.results {
             let title = r.title.trimmingCharacters(in: .whitespacesAndNewlines), address = Self.tidy(r.subtitle)
-            // Apple Maps sometimes lists one place twice, a space apart.
+            // Maps occasionally returns the same place twice with whitespace differences.
             let id = Self.key(title + " | " + address)
             guard !title.isEmpty, seen.insert(id).inserted else { continue }
             found.append(PlaceHit(id: id, title: title, address: address, completion: r))
@@ -166,14 +156,14 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
             guard q == text else { return }
             fresh = found
         } else {
-            // An earlier look ahead, asked from somewhere else.
+            // Stale prefetch from a previous region.
             return
         }
         compose()
     }
 
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        // No connection, or no answer. The name can still be typed and added by hand.
+        // Offline or no results; manual entry still works.
         guard completer === self.completer, Self.key(completer.queryFragment) == text else { return }
         fresh = []
         compose()
@@ -181,31 +171,29 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
 
     // MARK: Tidying
 
-    /// What was typed, for comparing: lower case, single spaces.
+    /// Normalized for comparison: lowercased, whitespace collapsed.
     static func key(_ text: String) -> String {
         text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    /// "4265 Howard Ave, Kensington, MD  20895, United States" → "4265 Howard Ave, Kensington, MD".
     static func tidy(_ subtitle: String) -> String {
         var parts = subtitle.split(separator: ",").map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.filter { !$0.isEmpty }
         if parts.count > 1, let last = parts.last, countries.contains(last.lowercased()) { parts.removeLast() }
         if let last = parts.last, parts.count > 1 {
-            // An American ZIP code after the state.
+            // Trailing US ZIP or ZIP+4.
             parts[parts.count - 1] = last.replacingOccurrences(of: #"\s+\d{5}(-\d{4})?$"#, with: "", options: .regularExpression)
         }
         return parts.joined(separator: ", ")
     }
 
-    /// Every country's name as this Mac writes it, lower case.
+    /// Localized country names, lowercased.
     private static let countries: Set<String> = Set(Locale.Region.isoRegions.compactMap {
         Locale.current.localizedString(forRegionCode: $0.identifier)?.lowercased()
     })
 
     #if DEBUG
-    /// `Ignitris --places-check "planet fitness"`: types that into the real search a letter at a time, as fast as a
-    /// person would, and prints when each list of places arrives and where the first one stands. With
-    /// `--gym "Planet Fitness"` that name is looked up first, as it is when the question opens.
+    /// `Ignitris --places-check "planet fitness"`: types the query at human speed against the live completer and logs
+    /// each result's arrival time and first hit. `--gym` prefetches that name first, as the sheet does on open.
     static func check(_ text: String, gym: String? = nil) async {
         let search = PlaceSearch()
         search.warm()
@@ -214,7 +202,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
             search.lookAhead(for: gym)
             while search.own.isEmpty, Date().timeIntervalSince(asked) < 3 { try? await Task.sleep(for: .milliseconds(8)) }
             print(String(format: "“%@” looked up ahead: %d places after %.0f ms", gym, search.own.count, Date().timeIntervalSince(asked) * 1000))
-            // The moment someone needs to reach the box and start typing.
+            // Roughly the time to focus the field.
             try? await Task.sleep(for: .milliseconds(400))
         }
         let start = Date()
@@ -242,7 +230,6 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
         let spot = await search.locate(first)
         print(String(format: "Where “%@” stands, %.0f ms after asking: %@", first.title, Date().timeIntervalSince(asked) * 1000,
                      spot.map { String(format: "%.4f, %.4f", $0.latitude, $0.longitude) } ?? "not found"))
-        // Deleting a letter: the list from before shows at once.
         typed = String(text.dropLast())
         let back = Date()
         search.look(for: typed)
@@ -250,7 +237,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
         await watch(for: 0.8)
     }
 
-    /// Made-up places for the pictures drawn by `--snapshot`, which never go online.
+    /// Fixed places for `--snapshot`, which never goes online.
     static let canned = [
         PlaceHit(id: "c1", title: "Riverside Strength", address: "410 SE Water Ave, Portland, OR"),
         PlaceHit(id: "c2", title: "Riverside Strength", address: "2218 NW Mill Pond Rd, Portland, OR"),
@@ -264,25 +251,24 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
 
 // MARK: The list
 
-/// The list that drops from the location box: the name as typed, then the places that match it.
+/// Dropdown under the location field: the typed name, then matching places.
 struct PlaceList: View {
-    /// What is in the box, without the spaces round it.
+    /// Trimmed field text.
     let typed: String
-    /// That name is already one of the gym's locations.
+    /// The typed name is already a location.
     let taken: Bool
     let hits: [PlaceHit]
-    /// The place Return adds. nil is the name as typed.
+    /// Row Return adds; nil is the typed name.
     let picked: String?
     let choose: (PlaceHit?) -> Void
     @Environment(\.textScale) private var scale
-    /// The row under the pointer: "" is the name as typed. It only tints the row. Return keeps to `picked`, so a
-    /// pointer that happens to rest where the list opens never changes what Return adds.
+    /// Hovered row ("" is the typed name). Tint only: Return follows `picked`, so a pointer resting where the list
+    /// opens never changes what Return adds.
     @State private var hover: String?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        // As tall as its rows when they fit the room under the box. In a short window it keeps to that room and
-        // scrolls inside it, the last row fading out to say there is more.
+        // Sizes to its rows when they fit below the field; otherwise scrolls with a bottom fade.
         ViewThatFits(in: .vertical) {
             rows
             ScrollViewReader { proxy in
@@ -295,7 +281,7 @@ struct PlaceList: View {
         .background(StepLook.raised, in: shape)
         .clipShape(shape)
         .overlay(shape.strokeBorder(StepLook.raisedEdge, lineWidth: 1))
-        // One shape casts the shadow, not each row and word.
+        // One shadow for the whole list rather than per subview.
         .compositingGroup()
         .shadow(color: Color.shade.opacity(0.10), radius: 2, y: 1)
         .shadow(color: Color.shade.opacity(0.30), radius: 22, y: 12)
@@ -370,23 +356,22 @@ struct PlaceList: View {
         .accessibilityLabel(hit.address.isEmpty ? hit.title : "\(hit.title), \(hit.address)")
     }
 
-    /// Between a row's mark and its words. With it the words start exactly under the words typed in the box above.
+    /// Aligns row text with the field's text above.
     private static let gap: CGFloat = 11
 
-    /// The Return key, on the row it would add.
     private var returnKey: some View {
         Glyph("return", size: 11 * scale).foregroundStyle(Theme.faint)
     }
 
-    /// 9-point corners inside the list's 14 with its 5 of padding, so the two curves run together.
+    /// 9pt inner radius = list's 14pt radius minus 5pt padding, so the curves stay concentric.
     private func fill(on: Bool, hover: Bool) -> some View {
         RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.fg.opacity(on ? 0.08 : hover ? 0.045 : 0))
     }
 }
 
-// MARK: Hanging a view under a control
+// MARK: Floating overlays
 
-/// A view to draw over the page, and the frame of the control it hangs from.
+/// An overlay and the frame of the control it's anchored to.
 struct FloatItem {
     let anchor: Anchor<CGRect>
     let view: AnyView
@@ -398,8 +383,8 @@ struct FloatKey: PreferenceKey {
 }
 
 extension View {
-    /// Hangs `content` just under this view while `shown`, as wide as this view. It is drawn by the `floatHost()`
-    /// above, over everything there, so no scrolling area or card in between can cut it off.
+    /// Shows `content` under this view, matching its width, while `shown`. Rendered by an ancestor `floatHost()` so
+    /// scroll views and cards can't clip it.
     func floating<V: View>(_ shown: Bool, @ViewBuilder content: () -> V) -> some View {
         let view = shown ? AnyView(content()) : nil
         return anchorPreference(key: FloatKey.self, value: .bounds) { anchor in
@@ -407,7 +392,7 @@ extension View {
         }
     }
 
-    /// Draws what the views inside hang out with `floating`.
+    /// Renders overlays registered by descendant `floating` calls.
     func floatHost() -> some View {
         overlayPreferenceValue(FloatKey.self) { items in
             GeometryReader { geo in
@@ -415,15 +400,14 @@ extension View {
                     Floated(view: item.view, frame: geo[item.anchor], room: geo.size)
                 }
             }
-            // With nothing hanging, this layer is not there at all for the pointer.
+            // No hit-testing layer when empty.
             .allowsHitTesting(!items.isEmpty)
         }
     }
 }
 
-/// One hanging view, under its control. It is given the room there is between the control and the foot of the
-/// window, and no more, so it can never run off the window. Only when there is next to nothing under the control
-/// does it stand over it instead.
+/// Sized to the space between the control and the window's bottom edge so it never overflows; flips above the
+/// control only when there's almost no room below.
 private struct Floated: View {
     let view: AnyView
     let frame: CGRect
@@ -441,11 +425,11 @@ private struct Floated: View {
     }
 }
 
-// MARK: A click anywhere
+// MARK: Global click monitor
 
 extension View {
-    /// While `on`, calls `action` each time the mouse button comes up anywhere in the app, with where the pointer
-    /// was in the window, measured from its top left. The click itself still goes to whatever was clicked.
+    /// While `on`, calls `action` on every mouse-up in the app with the location in window coordinates (top-left
+    /// origin). The click still reaches its target.
     func onClickAnywhere(while on: Bool, _ action: @escaping (CGPoint) -> Void) -> some View {
         modifier(ClickAnywhere(on: on, action: action))
     }
@@ -469,7 +453,7 @@ private struct ClickAnywhere: ViewModifier {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
             let at = event.locationInWindow, window = event.windowNumber
             MainActor.assumeIsolated {
-                // AppKit measures from the bottom of the window, SwiftUI from the top.
+                // AppKit's origin is bottom-left; SwiftUI's is top-left.
                 let tall = NSApp.window(withWindowNumber: window)?.contentView?.bounds.height ?? 0
                 action(CGPoint(x: at.x, y: tall - at.y))
             }

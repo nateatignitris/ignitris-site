@@ -2,14 +2,13 @@ import Foundation
 import IgnitrisCore
 import IgnitrisStore
 
-// Ignitris checks. Run with `swift run IgnitrisChecks` from mac/.
-//  1. Every number the Mac app computes matches the web demo's own code (Tests/reference.json,
-//     made by Tools/make_reference.mjs from demo/dashboard.js), to 1e-9.
-//  2. Wording of numbers and dates.
+// Ignitris checks. Run `swift run IgnitrisChecks` from mac/.
+//  1. Numbers match demo/dashboard.js via Tests/reference.json (Tools/make_reference.mjs), to 1e-9.
+//  2. Number and date formatting.
 //  3. Workspace rules: approvals, declines, overrides, stages.
-//  4. Storage: the ledger chains, refuses edits, detects tampering, survives reopening; backups work.
-//  5. Setup: member files are read correctly, answers are checked, and a gym's workspace is stored whole.
-//  6. Win-backs from a gym's own member lists: who goes on a list, the comparison group, the offers, the count and the proof.
+//  4. Storage: ledger chaining, immutability, tamper detection, reopen, backups.
+//  5. Setup: member file parsing, answer validation, atomic workspace storage.
+//  6. Win-backs: eligibility, control group, offers, counts, significance.
 
 var failures = 0, passes = 0
 @MainActor func check(_ ok: Bool, _ what: @autoclosure () -> String, file: String = #fileID, line: Int = #line) {
@@ -140,7 +139,7 @@ for prog in snapshot.programs {
     }
 }
 
-// The headline the product makes, in words.
+// Headline estimate sentence.
 if let intro = ws.programs["intro"], let e = ws.estimate(intro) {
     check(Format.usdSigned(e.diff, 2) == "+$9.22", "intro gain per lead reads \(Format.usdSigned(e.diff, 2))")
     check("\(Format.usdSigned(e.lo, 2)) to \(Format.usdSigned(e.hi, 2))" == "+$1.82 to +$16.62", "intro range")
@@ -181,7 +180,7 @@ if waiting.count >= 2 {
     check(ws.pendingApprovals == pendingBefore - 2, "approving and declining clears two")
     check(ws.approval(of: a) == "approved" && ws.given(a) == a.given, "approved keeps the chosen offer")
     check(ws.approval(of: b) == "declined" && ws.given(b) == ws.fallbackRung(b), "declined falls back")
-    // Taking a decision back puts the offer back on the list, and the ledger keeps both entries.
+    // Undoing a decision restores the offer; the ledger keeps both entries.
     let logBefore = ws.state.log.count
     ws.apply(rec(.approvalReopened(person: b.id)))
     check(ws.pendingApprovals == pendingBefore - 1, "taking a decline back puts it back on the list")
@@ -233,13 +232,13 @@ storageChecks: do {
         do { try store!.unsafeExecuteForChecks("UPDATE workspaces SET snapshot = X'00'") } catch { refusedSnapshot = true }
         check(refusedUpdate && refusedDelete && refusedSnapshot, "the database refuses to rewrite history")
 
-        // Someone with the file and a SQLite tool can remove the triggers. The chain still catches it.
+        // Triggers dropped via raw SQLite must still be caught by the hash chain.
         try store!.unsafeExecuteForChecks("DROP TRIGGER ledger_no_update")
         try store!.unsafeExecuteForChecks("UPDATE ledger SET payload = replace(payload, 'true', 'false') WHERE seq = 1")
         let broken = try store!.verify(w)
         check(!broken.isIntact && broken.brokenAt == 1, "a changed entry is detected (broken at \(String(describing: broken.brokenAt)))")
 
-        // A second, clean workspace on the same file; reopening keeps everything.
+        // Second workspace on the same file; reopen preserves both.
         let w2 = try store!.createWorkspace(name: "Larkhill Fitness", vertical: "fitness", kind: "sample", snapshot: sampleData, dayShift: 0)
         try store!.append([.approvalDecided(person: "p2", approved: false)], actor: "You", at: t0, workspace: w2)
         store = nil
@@ -259,7 +258,7 @@ storageChecks: do {
 
 // MARK: 5. Setup
 
-// Reading files: quotes, commas and line breaks inside quotes, doubled quotes, BOM, CRLF, other delimiters.
+// CSV edge cases: quoted commas and newlines, doubled quotes, BOM, CRLF, alternate delimiters.
 let tricky = "\u{FEFF}Name,Note\r\n\"Pike, Jordan\",\"Said \"\"hi\"\"\nthen left\"\r\n\r\nAna Ruiz,ok\r\n"
 let parsed = CSV.parse(tricky)
 check(parsed.count == 3, "CSV rows: \(parsed.count)")
@@ -269,7 +268,7 @@ check(CSV.parse("a;b;c\n1;2;3").first?.count == 3, "semicolon files")
 check(CSV.parse("a\tb\n1\t2").last == ["1", "2"], "tab files")
 check(CSV.text(from: Data([0x4E, 0xE9])) == "N\u{E9}", "Windows text (é) is read")
 
-// Dates as gym systems write them.
+// Date formats seen in gym exports.
 check(DateText.day("12/3/2026") == "2026-12-03", "month first")
 check(DateText.day("25/12/2026", dayFirst: true) == "2026-12-25", "day first")
 check(DateText.day("2026-12-03 14:05:00") == "2026-12-03", "ISO with a time")
@@ -278,7 +277,7 @@ check(DateText.day("Dec 3, 2026") == "2026-12-03" && DateText.day("3 December 20
 check(DateText.day("2/30/2026") == nil && DateText.day("13/13/2026") == nil && DateText.day("soon") == nil, "impossible dates are refused")
 check(DateText.day("2/29/2028") == "2028-02-29" && DateText.day("2/29/2027") == nil, "leap years")
 
-// A Mindbody-style export with a report title above the headings.
+// Mindbody-style export with a report title above the header row.
 let export = """
 Client List,,,,,,,,
 Client ID,First Name,Last Name,Email,Mobile Phone,Home Location,Membership Name,Membership Start Date,Last Visit Date,Status
@@ -310,7 +309,7 @@ do {
 } catch {
     check(false, "reading the export: \(error)")
 }
-// Mindbody's Members report: a leaving date in one of two columns, and dates about freezes and reasons beside them.
+// Mindbody Members report: leave date in one of two columns, freeze/reason dates alongside.
 let membersReport = """
 Membership Name,Client Name,Status,Joined On,Location,Phone,Next Autopay Date,Declined On,Expired On,Suspension Start Date,Suspension End Date,Last Visit,Terminated On,Reason for Termination
 Unlimited,Ana Ruiz,Active,1/15/2025,Riverside,555-0101,12/15/2026,,,,,11/30/2026,,
@@ -338,7 +337,7 @@ do {
           "a leaving day stays the same however much later the file is read, so nobody is asked twice for it")
     let pool = Winback.pool(r, today: "2026-12-03")
     check(pool.former == 3 && pool.noDate == 0, "every former member in the report has a leaving date: \(pool.former) former, \(pool.noDate) without")
-    // A row for each membership: someone who switched plans is still a member, and nobody is listed twice.
+    // One row per membership: a plan switcher stays a member and is not double-counted.
     let switched = r.members + [
         ImportedMember(id: 90, name: "Ben Cole", phone: "555-0102", club: "Riverside", status: .active, lastVisit: "2026-12-01"),
         ImportedMember(id: 91, name: "Cara Diaz", phone: "555-0103", club: "Eastgate", status: .ended, ended: "2026-03-01"),
@@ -356,7 +355,7 @@ do {
 } catch {
     check(false, "reading the Members report: \(error)")
 }
-// With no status in the file, a second leaving column doesn't fill in: an expiry date may be a term that renewed.
+// Without a status column the second leave column is ignored: an expiry may be a renewed term.
 do {
     let t = try MemberTable(fileName: "m.csv", data: Data("Name,Email,Cancel Date,Expiration Date,Last Visit\nAna Ruiz,ana@x.com,,6/30/2026,11/30/2026\n".utf8))
     let r = t.read(mapping: t.guessMapping(), system: "", now: local("2026-12-03T09:00:00"), calendar: cal)
@@ -364,7 +363,7 @@ do {
 } catch {
     check(false, "reading a file with no status: \(error)")
 }
-// A row for each membership: one person on several rows is read as one member.
+// One row per membership: several rows for one person collapse to one member.
 let perMembership = """
 Client ID,Client Name,Phone,Location,Membership Name,Status,Joined On,Last Visit,Terminated On
 7,Ana Ruiz,555-0101,Riverside,Off-peak,Terminated,1/15/2024,3/1/2026,3/10/2026
@@ -387,7 +386,7 @@ do {
                                              ImportedMember(id: 2, name: "Luis Ruiz", status: .active, number: "A100")])
     check(household.count == 2, "a household on one account number is still two people")
     check(r.merged == 2 && r.skippedNoName == 0, "two rows were further memberships: \(r.merged)")
-    // The import says so, and an import entry from before merging is stored exactly as it was.
+    // Merge is reported, and a pre-merge import entry encodes byte-identically.
     let encI = JSONEncoder(); encI.outputFormatting = [.sortedKeys]
     let oldEntry = String(decoding: try encI.encode(Event.membersImported(file: "m.csv", members: 3, rows: 4, sha256: "x")), as: UTF8.self)
     let newEntry = Event.membersImported(file: "Members.csv", members: 3, rows: 5, sha256: "x", merged: r.merged)
@@ -402,9 +401,8 @@ do {
 } catch {
     check(false, "reading a file with a row for each membership: \(error)")
 }
-// An Excel workbook, as Mindbody's reports export: compressed, with shared and rich text, a title above the
-// headings, gaps between rows and cells, and days stored as numbers under date styles. The first sheet is the one
-// the workbook lists first, wherever its file is.
+// Mindbody .xlsx: deflated, shared and rich strings, title rows, sparse rows/cells, serial dates under date styles.
+// The first sheet is the workbook's first listed sheet, not necessarily sheet1.xml.
 let workbook = Data(base64Encoded:
     "UEsDBBQAAAAIAEAhi13ybt5oAAEAAC4CAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbK2RzU7DMBCE7zyF5WsVO/SAEErSQ4EjcCgPsDibxIr/5HVL+vY4aeGAClw4reyZ2W9kV5vJGnbASNq7ml+Lkj" +
     "N0yrfa9TV/3T0Wt5xRAteC8Q5rfkTim+aq2h0DEsthRzUfUgp3UpIa0AIJH9BlpfPRQsrH2MsAaoQe5bosb6TyLqFLRZp38Ka6xw72JrGHKV+fikQ0xNn2ZJxZNYcQjFaQsi4Prv1GKc4EkZOLhwYd" +
@@ -457,8 +455,8 @@ do {
 } catch {
     check(error.localizedDescription.contains("Export To > CSV or Excel"), "a Numbers file is refused with how to export it: \(error.localizedDescription)")
 }
-// Odd and damaged workbooks: a cell reference too long to be a column and a styled cell at the far right on every
-// row are read without crashing or widening the rows; a sheet cut short, or bigger than it says, is refused.
+// Malformed workbooks: an over-long cell ref and a far-right styled cell must not crash or widen rows;
+// a truncated or oversized sheet is refused.
 let oddBook = Data(base64Encoded:
         "UEsDBBQAAAAIAGkki12IKfHIRA4AAFSjAAAYAAAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1snZ3bbp3lFUVfJcoD4D3/fa5CEC3qZVWJm95aqSERxEa2C338Oqj4W0hrziEtrnJgLjO4+Yft7bHfff" +
         "Pfzz+/+fXu8enTw/3Xb/XV7u0379/99vD409PHu7vnNy9/e//09duPz8+//OXm5unDx7vPt09fPfxyd//yNz88PH6+fX757eOPN0+/PN7d/vv30eefb7bd7nTz+fbT/dv3737/s+9un2/fv3t8+O3N" +
@@ -563,7 +561,7 @@ for (bad, why) in [(cutBook, "a sheet cut short"), (lieBook, "a sheet bigger tha
         check(error.localizedDescription.contains("damaged"), "\(why) is refused as damaged: \(error.localizedDescription)")
     }
 }
-// Status words as other systems write them.
+// Status vocabulary from other systems.
 for (word, want) in [("Pending Cancellation", MemberStatus.active), ("Cancellation Scheduled", .active), ("Canceling", .active),
                      ("DROP PENDING", .active), ("Deactivated", .ended), ("Done", .ended), ("Completed", .ended), ("Finished", .ended),
                      ("Alumni", .ended), ("Ex-Member", .ended), ("DROPPED", .ended), ("Canceled/Expired", .ended), ("Inactive Member", .ended),
@@ -579,13 +577,13 @@ for (word, want) in [("Pending Cancellation", MemberStatus.active), ("Cancellati
 }
 check(MemberTable.status("Household") != .frozen, "\"hold\" inside \"Household\" is no freeze")
 
-// Member files from other systems, laid out as their help centres describe them.
+// Member exports from other systems, laid out per their vendor docs.
 func readFile(_ text: String, today: String = "2026-12-03T09:00:00") throws -> MemberRead {
     let t = try MemberTable(fileName: "export.csv", data: Data(text.utf8))
     return t.read(mapping: t.guessMapping(), system: "", now: local(today), calendar: cal)
 }
 do {
-    // Zen Planner's People report: a status, but no leaving date. A former member left when they last came in.
+    // Zen Planner People report: status but no leave date; former members left on their last visit.
     let r = try readFile("""
     First Name,Last Name,Email,Phone,Status,Signup Date,Last Att. Date
     Ana,Ruiz,ana@example.com,4155550101,Member,1/5/2025,11/30/2026
@@ -602,7 +600,7 @@ do {
     check(pool.candidates.map(\.member.name) == ["Ben Cole"] && pool.noDate == 0, "the former member can be asked back: \(pool.candidates.map(\.member.name)), \(pool.noDate) without a date")
 } catch { check(false, "reading a Zen Planner file: \(error)") }
 do {
-    // Mariana Tek's Membership Details: one row a membership, and the day of the last change of status.
+    // Mariana Tek Membership Details: one row per membership, with the last status-change date.
     let r = try readFile("""
     Membership Status,Membership Type,Customer Name,Customer Email,Customer Phone Number,Purchase Location,Last Status Change,Cancel Initiated On,Purchase Date,Customer ID
     Active,Unlimited,Ana Ruiz,ana@example.com,4155550101,Hayes Valley,2026-01-05,,2025-01-05,101
@@ -617,7 +615,7 @@ do {
           "for those who left, the last status change is the day they left")
 } catch { check(false, "reading a Mariana Tek file: \(error)") }
 do {
-    // Rock Gym Pro's customer data, with its database names for headings.
+    // Rock Gym Pro customer export, headed by database column names.
     let r = try readFile("""
     CUSTOMER_ID,FIRSTNAME,LASTNAME,EMAIL,CELL_PHONE,CURRENT_STATUS,LAST_VISIT_DATE
     5001,Ana,Ruiz,ana@example.com,4155550101,OK,11/29/2026
@@ -629,7 +627,7 @@ do {
     check(r.members.map(\.status) == [.active, .frozen, .ended] && r.members[2].ended == "2026-07-19", "Rock Gym Pro's statuses are read: \(r.members.map(\.status))")
 } catch { check(false, "reading a Rock Gym Pro file: \(error)") }
 do {
-    // Glofox's Lost members: everyone in it has left, on the day it concluded.
+    // Glofox Lost Members: everyone has left, on the concluded date.
     let r = try readFile("""
     Full Name,Email,Phone,Membership,Plan Name,Commenced Date,Concluded Date,Status at conclusion
     Ana Ruiz,ana@example.com,4155550101,Unlimited,Monthly,03/01/2025,09/30/2026,Cancelled
@@ -640,7 +638,7 @@ do {
     check(r.members.allSatisfy { $0.status == .ended } && r.members.map(\.ended) == ["2026-09-30", "2026-01-15"], "Glofox's lost members have left: \(r.members.map(\.ended))")
 } catch { check(false, "reading a Glofox file: \(error)") }
 do {
-    // Walla's Active Plans, with every status ticked.
+    // Walla Active Plans with every status selected.
     let r = try readFile("""
     Client Id,Client First Name,Client Last Name,Client Email,Client Phone,Package,Status,Created At,Finish At
     w1,Ana,Ruiz,ana@example.com,4155550101,Unlimited Monthly,Active,2026-11-01,
@@ -654,8 +652,8 @@ do {
 } catch { check(false, "reading a Walla file: \(error)") }
 
 do {
-    // ABC's custom member report: names last name first, a key for each person in a family, and a status date that
-    // is the day they left only for those who left.
+    // ABC custom member report: "Last, First" names, a key per family member, and a Status Date that is the leave
+    // date only for members who left.
     let r = try readFile("""
     "Member Name (last, first)",Ordinal Identifier,Agreement #,Email,Cell Phone,Club Name,Member Status,Status Date,Membership Type,Member Since Date,Expiration Date,Last Visit Date/Time
     "Ruiz, Ana",900312345,900312345,ana@example.com,4155550101,Riverside,Active,01/05/2025,Platinum,01/05/2025,01/05/2027,11/30/2026 6:15 PM
@@ -675,8 +673,7 @@ do {
     check(by["Hart, Cy"] == nil && by["Cy Hart"]?.status == .unknown, "someone sent to collections is neither a member nor someone to ask back")
 } catch { check(false, "reading an ABC file: \(error)") }
 do {
-    // ClubReady: the Member List run twice, once for active and once for inactive members, and Lost Sheep for the
-    // last check-ins of members still coming in.
+    // ClubReady: Member List exported once active, once inactive, plus Lost Sheep for current members' last check-ins.
     let active = """
     Store ID,Member First Name,Member Last Name,Member ID,Member Since,Membership Expires,Membership Ended,Membership Type,Email,Member Status
     7,Ana,Ruiz,5001,01/05/2025,01/05/2027,,Unlimited,ana@example.com,Active Member
@@ -697,7 +694,7 @@ do {
     check(by["Ana Ruiz"].map { $0.status == .active && $0.lastVisit == "2026-10-01" } == true
           && by["Ben Cole"].map { $0.status == .ended && $0.ended == "2026-09-30" && $0.lastVisit == "2026-08-20" } == true,
           "ClubReady's three files make one list: \(r.members.map { "\($0.name) \($0.status) \($0.ended ?? "-") \($0.lastVisit ?? "-")" })")
-    // A list of check-ins alone, beside lists that say who is a member, makes nobody a member.
+    // A check-in list alone never makes anyone a member.
     let checkins = "Checkin Date,ClubReady Member ID,Member First Name,Member Last Name\n11/30/2026,5002,Ben,Cole\n11/02/2026,5002,Ben,Cole\n"
     let withCheckins = try MemberTable.combining([("Inactive.csv", Data(inactive.utf8)), ("Check-ins.csv", Data(checkins.utf8))],
                                                  now: local("2026-12-03T09:00:00"), calendar: cal).table
@@ -707,8 +704,8 @@ do {
 } catch { check(false, "reading ClubReady files: \(error)") }
 
 do {
-    // Rock Gym Pro keeps each location in its own system: the same report from two of them, chosen together.
-    // Customer 5001 at one is someone else at the other.
+    // Rock Gym Pro runs one database per location: the same report from two sites, read together.
+    // Customer 5001 at one site is a different person at the other.
     let downtown = """
     CUSTOMER_ID,FIRSTNAME,LASTNAME,EMAIL,CELL_PHONE,CURRENT_STATUS,LAST_VISIT_DATE
     5001,Ana,Ruiz,ana@example.com,4155550101,TERMINATED,08/20/2026
@@ -730,7 +727,7 @@ do {
     check(pool.candidates.first?.member.lastVisit == nil, "a last visit that stands for the leaving day says nothing of whether they were still coming in")
     check(Drifting.pool(r, today: "2026-12-03").former == 3, "and nobody's membership is lost to a shared number")
 
-    // Named for the gym's locations, each file gives its people their location.
+    // Location comes from each file's name.
     let named = try MemberTable.combining([("Contacts - downtown.csv", Data(downtown.utf8)), ("uptown_contacts.csv", Data(uptown.utf8))],
                                           locations: ["Climb Co Downtown", "Climb Co Uptown"],
                                           now: local("2026-12-03T09:00:00"), calendar: cal).table
@@ -743,7 +740,7 @@ do {
           && MemberTable.location(named: "Boulder and Denver.csv", among: ["Movement Boulder", "Movement Denver RiNo"]) == nil
           && MemberTable.location(named: "Golden.csv", among: ["Golden"]) == "Golden",
           "a file name points to one location only by that location's own words")
-    // What reading each file found is kept when the files are read as one.
+    // Per-file read diagnostics survive combining.
     let messy = downtown + "\n,,,,,,OK,10/01/2026\n5003,Fay,Lin,fay@example.com,4155550106,OK,31/31/2026\n5003,Fay,Lin,fay@example.com,4155550106,OK,10/03/2026\n"
     let kept = try MemberTable.combining([("Downtown.csv", Data(messy.utf8)), ("Uptown.csv", Data(uptown.utf8))],
                                          now: local("2026-12-03T09:00:00"), calendar: cal).table
@@ -751,7 +748,7 @@ do {
     check(rk.rows == 7 && rk.skippedNoName == 1 && rk.unreadableDates == 1 && rk.merged == 1 && rk.members.count == 5,
           "rows, nameless rows, unreadable dates and merged rows count across the files: \(rk.rows) \(rk.skippedNoName) \(rk.unreadableDates) \(rk.merged) \(rk.members.count)")
 
-    // The same report exported twice, a month apart, chosen together.
+    // Same report exported a month apart, read together.
     let november = "Name,Email,Status\nAna Ruiz,ana@example.com,Active\nBen Cole,ben@example.com,Active\nCy Hart,cy@example.com,Active\n"
     let december = "Name,Email,Status\nAna Ruiz,ana@example.com,Terminated\nBen Cole,ben@example.com,Active\nCy Hart,cy@example.com,Active\n"
     do {
@@ -760,7 +757,7 @@ do {
     } catch { check(error.localizedDescription.contains("same list exported twice"), "two copies of one list are turned away: \(error.localizedDescription)") }
 } catch { check(false, "reading Rock Gym Pro files: \(error)") }
 do {
-    // Walla's Active Plans: a plan that ended and one bought since, not yet started.
+    // Walla Active Plans: an ended plan and a purchased one not yet started.
     let r = try readFile("""
     Client Id,Client First Name,Client Last Name,Client Email,Package,Status,Created At,Finish At
     w2,Ben,Cole,ben@example.com,Unlimited Monthly,Canceled,2026-05-01,2026-09-30
@@ -770,26 +767,25 @@ do {
     check(r.members.first { $0.name == "Ben Cole" }?.status == .active, "someone who has bought again is a member, not someone to ask back")
     check(r.members.first { $0.name == "Cy Hart" }?.status == .unknown, "an intro offer that ran out was never a membership")
 
-    // A list with no status column: no leaving date means still a member.
+    // No status column: no leave date means active.
     let plain = try readFile("Name,Email,Last Visit,Cancel Date\nAna Ruiz,ana@example.com,11/01/2026,\nBen Cole,ben@example.com,08/01/2026,09/15/2026\n")
     check(plain.members.map(\.status) == [.active, .ended], "with no status, a blank leaving date is a member: \(plain.members.map(\.status))")
 
-    // ClubReady's "Date Added" and ABC's "Membership State" come before the columns they stand behind.
+    // ClubReady "Date Added" and ABC "Membership State" rank below the columns that follow them.
     let weak = try readFile("Date Added,Member Since,Name,Membership State,Member Status\n03/02/2019,11/10/2026,Ana Ruiz,Active,Frozen\n")
     check(weak.columns["joined"] == "Member Since" && weak.columns["status"] == "Member Status" && weak.members.first?.joined == "2026-11-10",
           "a weaker heading gives way to a stronger one: \(weak.columns)")
 
-    // A booking still to come isn't a visit; where a visit was isn't where someone belongs.
+    // A future booking is not a visit; visit location is not home location.
     let ahead = try readFile("Client,Last Booking,Last Visit Location Type,Home Location\nAna Ruiz,12/20/2026,In person,Riverside\n")
     check(ahead.members.first?.lastVisit == nil && ahead.columns["club"] == "Home Location", "a future booking and a visit's place are left out: \(ahead.columns)")
 
-    // Counts: members are the active and frozen, not every client in the file.
+    // Member count is active plus frozen, not every row.
     let mixed = try readFile("Name,Status\nAna,Active\nBen,Frozen\nCy,Cancelled\nDee,Prospect\nEd,\n")
     check(mixed.staying == 2 && mixed.byClub.map(\.count) == [2] && mixed.countWords == "2 members, 1 former member and 2 other people",
           "who counts as a member: \(mixed.countWords)")
 
-    // Read together with a list of check-ins, someone in collections or a prospect stays as their own file says,
-    // whatever dates are beside them.
+    // Combined with a check-in list, collections and prospect rows keep their own file's status regardless of dates.
     let abc = """
     Expiration Date,Status Date,Member Name,Email,Member Status
     09/01/2026,10/15/2026,Cy Hart,cy@example.com,Return for Collection
@@ -800,8 +796,7 @@ do {
     let r2 = both.read(mapping: both.guessMapping(), system: "ABC", now: local("2026-12-03T09:00:00"), calendar: cal)
     check(r2.members.count == 2 && r2.members.allSatisfy { $0.status == .unknown }, "nobody becomes a former member by being read with another file: \(r2.members.map(\.status))")
 
-    // A leaving day still to come, from a file with no status: counted as left once the day has passed, however long
-    // after the files were chosen.
+    // Future leave date with no status: counted as left once it passes, however long after import.
     let later = "Name,Email,Cancel Date\nAna Ruiz,ana@example.com,01/15/2027\n"
     let kept = try MemberTable.combining([("Members.csv", Data(later.utf8)), ("Check-ins.csv", Data("Name,Email,Last Visit\nAna Ruiz,ana@example.com,11/30/2026\n".utf8))],
                                          now: local("2026-12-03T09:00:00"), calendar: cal).table
@@ -810,8 +805,7 @@ do {
     check(now.members.first?.status == .active && after.members.first?.status == .ended, "a leaving still to come counts once it has come")
 } catch { check(false, "reading the reviewer's files: \(error)") }
 
-// Two files read as one: Mariana Tek's people, with their last check-ins, and its memberships, with the day each
-// changed. Each person stands as the two files together say.
+// Mariana Tek people (last check-in) merged with memberships (status-change date).
 do {
     let people = """
     Customer ID,Email,First Name,Last Name,Full Name,Join Date,Phone Number,Home Location,Last Check-In,Membership Status
@@ -839,10 +833,10 @@ do {
     let back = Winback.pool(r, today: "2026-12-03"), drift = Drifting.pool(r, today: "2026-12-03")
     check(Set(back.candidates.map(\.member.name)) == ["Ben Cole", "Dee Moss"], "both former members can be asked back: \(back.candidates.map(\.member.name))")
     check(drift.candidates.map(\.member.name) == ["Ana Ruiz"] && drift.former == 1, "only the member is counted for drifting, not the drop-in: \(drift.candidates.map(\.member.name)), \(drift.former)")
-    // The combined list is kept as a file of its own, and reads the same again.
+    // The combined table round-trips as its own file.
     let again = try MemberTable(fileName: "kept.csv", data: both.data)
     check(again.headers == t.headers && again.rows == t.rows, "the combined list reads the same from what is kept")
-    // A file with no names in it is turned away, saying which.
+    // A file with no name column is rejected, naming the file.
     do {
         _ = try MemberTable.combining([("Customers.csv", Data(people.utf8)), ("Totals.csv", Data("Month,Visits\nNov,400\n".utf8))], now: local("2026-12-03T09:00:00"), calendar: cal)
         check(false, "a file with no names is turned away")
@@ -851,8 +845,7 @@ do {
     }
 } catch { check(false, "reading two files as one: \(error)") }
 
-// Any system will do: each one Ignitris knows says which file to export from it, and is found again by the name a
-// workspace keeps. A system it doesn't know is called what the gym calls it.
+// Every known system names its export and round-trips by stored name; an unknown one keeps the gym's label.
 for sys in MemberSystem.allCases where sys != .other {
     check(!sys.who.isEmpty && (sys.exportStep().hasPrefix("In \(sys.name),") || sys == .abc && sys.exportStep().hasPrefix("In ABC,"))
           && (sys.files == 1 || sys.exportStep().contains("together")),
@@ -868,7 +861,7 @@ do {
     g.otherSystem = ""
     check(g.exportStep.hasPrefix("In your system, export"), "with no name typed it is 'your system': \(g.exportStep)")
 }
-// Some systems save a web page with an Excel name.
+// Some systems export HTML with an .xls extension.
 let page = """
 <html><body><table border=1><tr><th>Client Name</th><th>Status</th><th>Last Visit</th></tr>
 <tr><td>Ruiz, Ana</td><td><b>Active</b></td><td>11/30/2026</td></tr>
@@ -893,7 +886,7 @@ for (bad, why) in [(Data(), "empty"), (Data("just one column\nAna\n".utf8), "one
     check((try? MemberTable(fileName: "x.csv", data: bad)) == nil, "a file that is \(why) is refused")
 }
 
-// Answers: checked step by step, offers priced from the gym's own dues and fee.
+// Setup answers: stepwise validation, offers priced from the gym's dues and joining fee.
 var gym = GymSetup.blank(owner: "Jordan Pike")
 check(gym.problems(.gym).count == 5 && gym.firstUnfinished == .gym, "a blank setup has five things to answer on step 1: \(gym.problems(.gym))")
 gym.business = "Riverside Strength"; gym.locations = ["Riverside", "Eastgate"]; gym.members = 2400; gym.dues = 40; gym.joiningFee = 50
@@ -928,7 +921,7 @@ var noFee = gym; noFee.joiningFee = 0
 check(noFee.todayOffer(noFee.programs[0]).id == "none" && noFee.offers("intro").map(\.label) == ["No offer", "First month free", "Two months free"],
       "with no joining fee, fee offers disappear and today's offer falls back")
 
-// The workspace a setup makes.
+// Snapshot produced by setup.
 let gymSnap = gym.snapshot(now: local("2026-12-03T09:30:00"), calendar: cal)
 check(gymSnap.meta.workspace == "Riverside Strength" && gymSnap.meta.clubs == ["Riverside", "Eastgate"] && gymSnap.meta.asOf == "2026-12-03T09:30:00", "meta from the answers")
 check(gymSnap.programs.map(\.id) == ["intro", "saves"] && gymSnap.programs.allSatisfy { $0.status == "draft" && $0.controlShare == 0.2 }, "programs that are on, as drafts")
@@ -940,7 +933,7 @@ if let intro = gymWS.programs["intro"], let saves = gymWS.programs["saves"] {
 }
 check(Workspace(snapshot: snapshot, clock: base).settings(snapshot.programs[0]).budget == Policy.defaultBudget(for: snapshot.programs[0].id), "the sample keeps its budgets")
 
-// Stored whole: the workspace, its member list and both ledger entries land together, and survive reopening.
+// Workspace, member list and both ledger entries commit atomically and survive reopen.
 setupStorage: do {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ignitris-setup-checks-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -976,14 +969,14 @@ setupStorage: do {
         }
         check(refused == 2, "the database refuses to change or delete a read")
 
-        // A newer list is added beside the first, with its own ledger entry, in one transaction.
+        // A newer list is added alongside with its own ledger entry, in one transaction.
         let (r2, recs2) = try store!.addRead(Data("{}".utf8), source: "members", events: [.membersImported(file: "new.csv", members: 0, rows: 0, sha256: Store.sha256(Data("{}".utf8)))],
                                             actor: "Jordan Pike", at: t0.addingTimeInterval(60), workspace: w)
         let allReads = try store!.reads(for: w), latestID = try store!.latestRead(for: w, source: "members")?.0.id
         check(recs2.count == 1 && allReads.count == 2 && latestID == r2.id, "a newer read becomes the latest; the old one is kept")
         check(try store!.verify(w).isIntact, "the ledger verifies after a read")
 
-        // A sample beside it; switching back and forth is remembered.
+        // Sample workspace alongside; the active selection persists.
         let sample = try store!.createWorkspace(name: "Larkhill Fitness", vertical: "fitness", kind: "sample", snapshot: sampleData, dayShift: 0)
         check(try store!.activeWorkspace()?.id == sample.id, "a new workspace is active")
         try store!.activate(w)
@@ -991,7 +984,7 @@ setupStorage: do {
         let reopened = try Store(url: url)
         check(try reopened.activeWorkspace()?.id == w.id, "the chosen workspace is still active after reopening")
 
-        // A failed setup leaves nothing behind: a bad snapshot is refused before anything is written.
+        // A bad snapshot is rejected before any write.
         let before = try reopened.workspaces().count
         do {
             _ = try reopened.createWorkspace(name: "Broken", vertical: "fitness", kind: "live", snapshot: Data("not json".utf8), dayShift: 0,
@@ -1001,7 +994,7 @@ setupStorage: do {
             check(try reopened.workspaces().count == before && reopened.activeWorkspace()?.id == w.id, "nothing is written when setup fails")
         }
 
-        // A version 1 file (before reads existed) is brought up to date when it is opened.
+        // Schema v1 (pre-reads) migrates on open.
         try reopened.unsafeExecuteForChecks("DROP TABLE reads; PRAGMA user_version = 1;")
         let migrated = try Store(url: url)
         check((try? migrated.reads(for: w)) != nil, "an older file gains the reads table")
@@ -1010,7 +1003,7 @@ setupStorage: do {
     }
 }
 
-// Answers survive being saved and loaded as a draft.
+// Draft answers round-trip.
 do {
     let back = try JSONDecoder().decode(GymSetup.self, from: try JSONEncoder().encode(gym))
     check(back == gym, "setup answers round trip")
@@ -1018,7 +1011,7 @@ do {
     check(false, "setup answers round trip: \(error)")
 }
 
-// Locations: typed by hand, or picked from the place search.
+// Locations: manual entry or place search.
 do {
     var g = GymSetup()
     check(g.addLocation(" Riverside ") && !g.addLocation("riverside") && !g.addLocation("  "), "a typed location is added once")
@@ -1034,7 +1027,7 @@ do {
     check(!g.hasLocation("Larkhill Fitness – Mill St") && g.places?["Larkhill Fitness – Mill St"] == nil && g.places?.count == 3, "removing a location forgets its place")
     let back = try JSONDecoder().decode(GymSetup.self, from: try JSONEncoder().encode(g))
     check(back == g, "places round trip")
-    // Answers saved before places existed still open.
+    // Drafts saved before places existed still decode.
     var old = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(GymSetup())) as? [String: Any] ?? [:]
     old["places"] = nil
     check((try? JSONDecoder().decode(GymSetup.self, from: try JSONSerialization.data(withJSONObject: old))) != nil, "answers saved before places existed still open")
@@ -1042,7 +1035,7 @@ do {
     check(false, "locations: \(error)")
 }
 
-// The gym's own places, looked up ahead: which of them fit what is typed.
+// Filtering the gym's prefetched places by typed text.
 do {
     func fits(_ typed: String, _ title: String = "Riverside Strength", _ address: String = "2218 NW Mill Pond Rd, Portland, OR") -> Bool {
         GymSetup.placeFits(title: title, address: address, typed: typed)
@@ -1057,8 +1050,7 @@ do {
 }
 
 // MARK: 5b. Real exports
-// Each system's headings as public evidence shows them (vendor help, screenshots, code written against real files;
-// see research_notes), with rows written the way those files write them.
+// Headings from public evidence (vendor help, screenshots, code written against real files; see research_notes).
 do {
     func read(_ text: String) -> (MemberTable, MemberRead)? {
         guard let t = try? MemberTable(fileName: "f.csv", data: Data(text.utf8)) else { return nil }
@@ -1066,8 +1058,7 @@ do {
     }
     func heading(_ t: MemberTable, _ f: MemberField) -> String? { t.guessMapping()[f].map { t.headers[$0] } }
 
-    // ABC Ignite: title lines, a club label row, "Last, First M" under a plain heading, "-" for no date, its own
-    // status words, and totals at the end.
+    // ABC Ignite: title lines, club label row, "Last, First M" names, "-" for no date, ABC status words, totals rows.
     let abc = """
     Active Members + TYPE + CONTACT
     Report run 12/09/2026
@@ -1089,7 +1080,7 @@ do {
         check(r.unreadableDates == 0 && r.members[0].ended == nil && r.members.count == 4, "ABC: a \"-\" is no date, and label and total rows are not people")
     } else { check(false, "the ABC file reads") }
 
-    // Mindbody's Members report, with its totals rows.
+    // Mindbody Members report with totals rows.
     if let (_, r) = read("""
     Name,Status,Phone,Membership name,Location,Joined on,Expired on,Last visit,Terminated on
     Rae Quinn,Active,555-0101,Unlimited,Eastgate,1/4/2025,,12/1/2026,
@@ -1101,7 +1092,7 @@ do {
               "Mindbody: totals rows are not people, and Terminated On fills in for Expired On")
     } else { check(false, "the Mindbody file reads") }
 
-    // Zen Planner's Memberships report, and its People report with a gym that calls its members students.
+    // Zen Planner Memberships and People reports; this gym calls members students.
     if let (t, r) = read("""
     FullName,Email,Bar Code,Mbr. Status,Mbr. Begin Date,Mbr. End Date,Drop Date,Personal Status,Last Att. Date
     Amy Fox,amy@x.com,7001,Active,1/5/2025,,,Student,11/30/2026
@@ -1113,7 +1104,7 @@ do {
     check(MemberTable.status("Student") == .active && MemberTable.status("Former Student") == .ended && MemberTable.status("Prospective Student") == .unknown,
           "a gym's students are its members")
 
-    // Glofox: day-first dates, which only some rows show.
+    // Glofox: day-first dates, present on only some rows.
     if let (_, r) = read("""
     Email,Membership Name,Commenced at,End Date,Status,Full Name
     gia@x.com,Unlimited,01/02/2025,,ACTIVE,Gia Moss
@@ -1123,7 +1114,7 @@ do {
               "Glofox: one column written day-first shows how the whole file is written")
     } else { check(false, "the Glofox file reads") }
 
-    // ClubReady: a blank Phone beside a filled Cell Phone; the Lost Members report's "Membership Duration (Days)".
+    // ClubReady: blank Phone beside a filled Cell Phone; Lost Members' "Membership Duration (Days)".
     if let (_, r) = read("""
     Store ID,Location Name,Member First Name,Member Last Name,Member ID,Member Since,Membership Expires,Membership Ended,Phone,Cell Phone,Email,Member Status
     2829,Riverside,Ann,Lee,55001,1/7/2019,1/7/2027,,,512-555-0101,ann@x.com,Active on 6/20/2024
@@ -1136,17 +1127,17 @@ do {
         check(heading(t, .plan) == "Member Type", "ClubReady: how long a membership lasted is not which one it was")
     } else { check(false, "the ClubReady Lost Members file reads") }
 
-    // A Mindbody "Excel" file is a web page, sometimes with a long style block before its first table.
+    // Mindbody "Excel" is HTML, sometimes with a long <style> block before the first table.
     let page = "<style>" + String(repeating: "td { font: 9pt Arial; } ", count: 200) + "</style><table><tr><td>Name</td></tr><tr><td>Ann Lee</td></tr></table>"
     check(Spreadsheet.kind(Data(page.utf8)) == .webPage && Spreadsheet.kind(Data("Name,Notes\nAnn,<b>bold</b> in a note\n".utf8)) == .text,
           "a web page is known by its opening tag, however long its head")
 }
 
-// MARK: 6. Win-backs from a gym's own member lists
+// MARK: 6. Win-backs
 
 do {
-    // A file with no leaving dates (Zen Planner): someone asked back is not asked again because they dropped in once
-    // since, and the list before a newer one dates who left in between.
+    // No leave dates (Zen Planner): one drop-in doesn't requalify someone already asked, and the previous list
+    // dates departures that happened in between.
     var g2 = gym
     g2.programs[2].on = true
     let prog2 = g2.program("winback")!
@@ -1171,7 +1162,7 @@ do {
     let by = Dictionary(uniqueKeysWithValues: dated.members.map { ($0.name, $0) })
     check(by["Ana Ruiz"]?.ended == "2027-03-01" && by["Ben Cole"]?.ended == "2026-08-14",
           "Ana left after the list that showed her as a member, on the newer list's day at the latest; Ben keeps the day he was first seen gone: \(dated.members.map { "\($0.name) \($0.ended ?? "-")" })")
-    // Seen back after the list, and gone again: a new leaving, which can be asked about.
+    // Returned after the list, then left again: a new departure, eligible again.
     var counted = book
     counted.counts[r1.round] = WinbackCount(round: r1.round, countedAt: "2027-01-05T08:00:00", membersFile: "m.csv", membersSHA256: "x",
                                             back: r1.entries.map(\.id), final: false)
@@ -1184,22 +1175,22 @@ do {
 } catch { check(false, "dating leavings from visits: \(error)") }
 
 winbacks: do {
-    // Whole days, with no clock.
+    // Whole days, no time component.
     check(DayNumber.of("1970-01-01") == 0 && DayNumber.of("2026-12-09") == 20_796 && DayNumber.of("2024-02-29") != nil && DayNumber.of("nope") == nil, "days are counted from 1970")
     check(DayNumber.between("2026-11-09", "2026-12-09T08:00:00") == 30 && DayNumber.between("2024-02-28", "2024-03-01") == 2, "days between two dates")
     check((0..<4000).allSatisfy { DayNumber.of(DayNumber.text(18_000 + $0)) == 18_000 + $0 }, "a day number and its date agree both ways")
-    // The shuffle is fixed for good: a list made today can be redrawn by anyone, on any Mac, years from now.
+    // Shuffle constants are frozen so any list can be redrawn identically on any machine, indefinitely.
     check(Shuffle.hash("") == 0xf52a_15e9_a9b5_e89b && Shuffle.hash("gym-1|group|#m12|2026-08-01") == 0x5e11_e237_c796_70b1, "the shuffle gives the numbers it always has")
     let u = (0..<4000).map { Shuffle.unit("seed|group|\($0)") }
     check(u.allSatisfy { $0 >= 0 && $0 < 1 } && abs(u.reduce(0, +) / 4000 - 0.5) < 0.02 && abs(Double(u.filter { $0 < 0.2 }.count) / 4000 - 0.2) < 0.02,
           "the shuffle spreads evenly")
     check(Shuffle.unit("a") == Shuffle.unit("a") && Shuffle.unit("a") != Shuffle.unit("b"), "the same text always lands in the same place")
 
-    // Who a person is, from one list to the next.
+    // Member identity across lists.
     let ava = ImportedMember(id: 7, name: "Ava  Párk", email: " Ava.Park@Example.com ", phone: "+1 (415) 555-0134", number: "MB-0042")
     check(Identity.keys(ava) == ["#mb0042|~avapark", "e:ava.park@example.com|avapark", "p:4155550134|avapark", "e:ava.park@example.com|~avapark", "p:4155550134|~avapark"],
           "known by number, email and phone, in either name order: \(Identity.keys(ava))")
-    // On the way out, though not gone: none of these has stayed. "Pending" alone is someone yet to start.
+    // Leaving but not gone. "Pending" alone means not yet started.
     check(["Pending Cancel", "Set to cancel", "Pending Cancellation", "Terminated - Collections", "Non-Member", "Expiring", "RFC"].allSatisfy(MemberTable.leaving)
           && !["Pending", "Active", "Ok", "Frozen", "Need Phone Number", "Spending limit"].contains(where: MemberTable.leaving),
           "a status on the way out is told from one that stays")
@@ -1208,7 +1199,7 @@ winbacks: do {
         check(read.members.map(\.leaving) == [true, nil, nil] && read.members.allSatisfy { $0.status == .active },
               "a member cancelling is still a member, and marked as on the way out")
     } else { check(false, "the cancelling file reads") }
-    // A household on one account number: Jo joining on Sam's number is not Sam coming back.
+    // Shared household account number: Jo joining on Sam's number is not Sam returning.
     let sam = ImportedMember(id: 8, name: "Sam Lee", email: "", phone: "", number: "M77")
     let jo = ImportedMember(id: 9, name: "Jo Lee", email: "", phone: "", number: "M77")
     check(Set(Identity.keys(sam)).isDisjoint(with: Identity.keys(jo)) && Identity.keys(ImportedMember(id: 10, name: "Lee, Sam", email: "", phone: "", number: "m-77")) == Identity.keys(sam),
@@ -1218,7 +1209,7 @@ winbacks: do {
     check(!Set(Identity.keys(ava)).isDisjoint(with: Identity.keys(flipped)), "\"Park, Ava\" in one export is Ava Park in another")
     check(Identity.keys(ImportedMember(id: 1, name: "No Contact")).isEmpty, "with no number, email or phone there is no way to know someone again")
 
-    // A gym with a joining fee: no offer, fee waived ($50), fee waived and a month free ($90). Over $60 needs a yes.
+    // Joining fee: offers are none, fee waived ($50), fee waived plus a free month ($90). Over $60 needs approval.
     var g = gym
     g.programs[2].on = true
     g.approvalOver = 60
@@ -1226,7 +1217,7 @@ winbacks: do {
     let costs = prog.rungs.map(\.cost)
     check(costs == [0, 50, 90] && prog.value == 530 && prog.current == 0 && prog.controlShare == 0.2, "win-back offers from the answers: \(costs)")
 
-    // The newest member list: 300 who left between 5 and 500 days ago, and a few who can't be asked.
+    // Latest member list: 300 left 5 to 500 days ago, plus a few ineligible.
     let today = "2026-12-09"
     let now = local("2026-12-09T08:00:00")
     func day(_ back: Int) -> String { DayNumber.text(DayNumber.of(today)! - back) }
@@ -1247,7 +1238,7 @@ winbacks: do {
     let pool = Winback.pool(list1, today: today)
     let inWindow = (0..<300).filter { let d = 5 + ($0 * 495) / 299; return d >= 30 && d <= 365 }.count
     let soon = (0..<300).filter { 5 + ($0 * 495) / 299 < 30 }.count
-    // Members and the people who left are counted apart: a list made for asking people back is partly not members.
+    // Members and leavers are counted separately; a win-back list includes non-members.
     check(list1.count(.ended) == 303 && list1.staying == list1.members.count - 303
           && list1.countWords == "\(Format.plural(list1.staying, "member", "members")) and 303 former members", "a list’s count says who left: \(list1.countWords)")
     let onlyNow = MemberRead(file: "now.csv", readAt: "2026-12-09T07:55:00", system: "Mindbody", columns: [:], rows: 2,
@@ -1258,7 +1249,7 @@ winbacks: do {
           "who can be asked back: \(pool.candidates.count) of \(pool.former), \(pool.tooSoon) too soon, \(pool.tooLong) too long ago")
     check(pool.leftOut().map(\.why) == ["left less than 30 days ago", "left over a year ago", "no leaving date in the file", "no email or phone"], "the reasons, in plain words")
 
-    // The starting chances: about 3.5 in 100, more for a recent leaver who stayed long and was still coming in.
+    // Prior: ~3.5% return, higher for recent long-tenure leavers who were still visiting.
     let model = WinbackModel(costs: costs, dues: 40)
     let plain = model.read(daysGone: 120, tenure: 200, idle: 60)
     close(plain.chances[0], 0.035, "the starting chance with no offer", tol: 1e-12)
@@ -1273,7 +1264,6 @@ winbacks: do {
           && WinbackModel.best([0.03, 0.05, 0.08], costs: costs, value: 530) == 2, "the most value after cost; a tie goes to the cheaper offer")
     check(WinbackModel.best([0.03, 0.05, 0.08], costs: costs, value: 530, lambda: 50) == 0, "a price on spending pulls the choice down")
 
-    // The list.
     let sha1 = String(repeating: "a", count: 64)
     let r1 = Winback.make(from: list1, sha256: sha1, program: prog, approvalOver: 60, dues: 40, seed: "gym-1", now: now, calendar: cal)
     let again = Winback.make(from: list1, sha256: sha1, program: prog, approvalOver: 60, dues: 40, seed: "gym-1", now: now, calendar: cal)
@@ -1282,11 +1272,11 @@ winbacks: do {
     check(r1.round == 1 && n1 == pool.candidates.count && r1.madeAt == "2026-12-09T08:00:00" && r1.offers == prog.rungs && r1.learned == [1, 1, 1] && r1.lambda == 0,
           "the first list holds everyone who can be asked")
     check(r1.entries.map(\.id) == (1...n1).map { "w1-\($0)" } && Set(r1.entries.map(\.name)).count == n1, "each person once, numbered in name order")
-    // Each person is drawn on their own, so a list keeps about a fifth, and the screens can say how many beforehand.
+    // Control assignment is per person (~20%), so the expected count is known in advance.
     check(r1.controls == Winback.heldBack(pool, share: 0.2, seed: "gym-1") && abs(Double(r1.controls) - 0.2 * Double(n1)) <= 3 * (0.16 * Double(n1)).squareRoot(),
           "about a fifth stay on today's offer, as many as said beforehand: \(r1.controls) of \(n1)")
     check(r1.entries.filter(\.control).allSatisfy { $0.given == 0 && !$0.trying }, "the comparison group gets what the gym gives today")
-    // Lists of one or two are held back at the same share as big ones: over many gyms' small lists, about a fifth.
+    // Lists of one or two use the same control share; across many small lists it averages ~20%.
     do {
         var kept = 0, all = 0
         for g in 0..<400 {
@@ -1297,8 +1287,8 @@ winbacks: do {
         }
         check(abs(Double(kept) / Double(all) - 0.2) < 0.04, "small lists keep about a fifth too: \(kept) of \(all)")
     }
-    // A gym that keeps one in two proves a gain with about a third fewer people (1/(0.5*0.5) = 4 against
-    // 1/(0.8*0.2) = 6.25 for the same spread), at the price of fewer people getting Ignitris's offers.
+    // A 50% control needs ~1/3 fewer people than 20% (1/(0.5*0.5) = 4 vs 1/(0.8*0.2) = 6.25 at equal variance),
+    // at the cost of fewer people receiving offers.
     var halfProg = prog; halfProg.controlShare = 0.5
     let half = Winback.make(from: list1, sha256: sha1, program: halfProg, approvalOver: 60, dues: 40, seed: "gym-1", now: now, calendar: cal)
     check(half.controls == Winback.heldBack(pool, share: 0.5, seed: "gym-1") && abs(Double(half.controls) - 0.5 * Double(n1)) <= 3 * (0.25 * Double(n1)).squareRoot()
@@ -1317,7 +1307,7 @@ winbacks: do {
     check(r1.entries.filter { r1.needsYes($0) }.allSatisfy { r1.fallback($0) == 1 }, "without a yes, the best offer under the limit goes out")
     check(r1.entries.first { $0.name == "Phone Only" }.map { $0.email.isEmpty && $0.keys.allSatisfy { $0.hasPrefix("p:") } } == true, "someone with only a phone is on the list too")
 
-    // A month's limit: the list is made to fit it.
+    // Monthly budget cap: the list is sized to fit.
     var book0 = WinbackBook()
     let tight = Winback.make(from: list1, sha256: sha1, program: prog, approvalOver: 60, dues: 40, budgetLeft: 300, seed: "gym-1", now: now, calendar: cal)
     book0.rounds = [tight]
@@ -1326,7 +1316,7 @@ winbacks: do {
           "a list is kept inside the month's limit: \(Winback.expectedSpend(tight, book: book0)) of 300")
     check(Set(tight.entries.filter(\.control).map(\.name)) == Set(r1.entries.filter(\.control).map(\.name)), "a limit never changes who is in the comparison group")
 
-    // The file for the front desk.
+    // Front desk export.
     var book = free
     var decided: [String: Bool] = [:]
     let needing = r1.entries.filter { r1.needsYes($0) }
@@ -1337,7 +1327,7 @@ winbacks: do {
     let file = Winback.handover(r1, given: given)
     let lines = file.components(separatedBy: "\r\n")
     check(lines[0] == "Name,Email,Phone,Location,Left on,Offer,Offer worth" && lines.count == n1 + 2 && lines.last == "", "one row a person under the headings")
-    // Location by location; at each, the biggest offers first and no offer last.
+    // Grouped by location; within each, offer value descending, no-offer last.
     let cells = lines.dropFirst().dropLast().map { $0.components(separatedBy: ",") }
     let places = cells.map { $0[3] }, worth = cells.map { Double($0[6].replacingOccurrences(of: "$", with: "")) ?? 0 }
     let named = places.filter { !$0.isEmpty }
@@ -1353,16 +1343,15 @@ winbacks: do {
     let slyFile = Winback.handover(sly, given: given)
     check(slyFile.contains("\"'=HYPERLINK(\"\"http://x\"\",\"\"Pay\"\")\"") && slyFile.contains("\"Pike, Jordan\""), "a name can't run as a formula, and a comma in one is kept")
 
-    // State rules, as Ignitris reads them (see StateRules). A location's state comes from the address it was picked
-    // with; one typed by hand has none.
+    // State rules (see StateRules). State comes from the picked address; hand-typed locations have none.
     check(StateRules.state(in: "955 Harbor Way, Vancouver, WA") == "WA" && StateRules.state(in: "1 Main St, Buffalo, NY 14201, United States") == "NY"
           && StateRules.state(in: "12 Elm St, Austin, Texas") == "TX" && StateRules.state(in: "500 Main St, Washington, PA") == "PA"
           && StateRules.state(in: "Washington, DC") == "DC" && StateRules.state(in: "Riverside Strength") == nil
           && StateRules.state(in: "12 IN Rd, Portland") == nil && StateRules.state(in: "4 Oak Ave, Portland, or") == nil,
           "a location's state, read from its address")
     check(StateRules.list(["WA"]) == "Washington" && StateRules.list(["KY", "TX", "WA"]) == "Kentucky, Texas or Washington", "states named in plain words")
-    // Eastgate is in Washington, where a gym's discounts must be open to everyone: nobody there is asked back.
-    // Riverside is in New York: an offer chosen for one person there carries the sentence the law requires.
+    // Eastgate (WA): discounts must be open to everyone, so nobody is asked back.
+    // Riverside (NY): an individually chosen offer carries the legally required disclosure.
     var lawGym = g
     lawGym.locations = ["Riverside", "Eastgate", "Harbor"]
     lawGym.places = ["Riverside": SetupPlace(address: "410 Water St, Brooklyn, NY"), "Eastgate": SetupPlace(address: "955 Harbor Way, Vancouver, WA")]
@@ -1390,13 +1379,13 @@ winbacks: do {
 
     book.sent[1] = WinbackSent(round: 1, sentAt: "2026-12-09T09:00:00", file: Winback.fileName(r1, day: today), given: given, decided: decided)
     check(book.stage(r1) == .sent && book.waiting == nil && book.settlesOn(r1) == "2027-01-08" && Winback.fileName(r1, day: today) == "Come-back list 1 (2026-12-09).csv", "handed over; its result can settle on \(book.settlesOn(r1) ?? "?")")
-    // Due once its days are up, until a member list from that day or later comes in.
+    // Due once the interval elapses, until a member list dated that day or later arrives.
     check(ListFolder.due([(.winback, book)], lastList: "2026-12-09", today: "2027-01-07").isEmpty, "a list is not due before its days are up")
     check(ListFolder.due([(.winback, book)], lastList: "2026-12-09", today: "2027-01-08") == [ListFolder.Due(job: .winback, round: 1, sent: "2026-12-09", from: "2027-01-08")],
           "a list is due on the day it can settle")
     check(ListFolder.due([(.winback, book)], lastList: "2027-01-08", today: "2027-01-20").isEmpty, "and not once a member list from that day is in")
 
-    // The next member list from a watched folder.
+    // Next member list from a watched folder.
     do {
         let at = { (s: String) in local(s) }
         let files = [ListFolder.File(name: "Members.csv", saved: at("2027-01-09T10:00:00")),
@@ -1415,7 +1404,7 @@ winbacks: do {
               "the same name saved again is a new list")
     }
 
-    // A newer member list. Some people are members again, each recognised a different way.
+    // Newer member list; returning members matched on different keys.
     func later(_ readAt: String, back: [String: (ImportedMember) -> ImportedMember]) -> MemberRead {
         var m = people
         for i in m.indices { if let f = back[m[i].name] { m[i] = f(m[i]) } }
@@ -1427,21 +1416,21 @@ winbacks: do {
         byNumber: { var m = $0; m.status = .active; m.email = "new.address@example.com"; return m },
         byEmail: { var m = $0; m.status = .active; m.number = nil; m.ended = nil; return m },
         frozenBack: { var m = $0; m.status = .frozen; return m },
-        // A new name and a new number, but the same email: not the same person as far as Ignitris can tell.
+        // New name and number, same email: not matched as the same person.
         renamed: { var m = $0; m.status = .active; m.name = "Someone Else"; m.number = "X1"; return m },
     ]
     var early = later("2026-12-20T08:00:00", back: returns)
-    // Rejoined under a new account: the old row still says they left, and a second row has them active.
+    // Rejoined under a new account: old row still left, new row active.
     let old = people.first { $0.name == newAccount }!
     early.members.append(ImportedMember(id: 900, name: old.name, email: old.email.uppercased(), status: .active, joined: "2026-12-15", number: "M9000"))
     check(Winback.count(r1, book: book, in: list1, sha256: sha1) == nil, "a member list read before the hand-over says nothing about it")
     check(Winback.count(r1, book: book, in: later("2026-12-09T18:00:00", back: returns), sha256: "x") == nil, "nor does one read the same day")
-    // A file saved before the hand-over says nothing about it either, however much later it is brought in.
+    // A file exported before the hand-over says nothing about returns, however late it is imported.
     var stale = later("2027-02-12T09:00:00", back: returns)
     stale.savedOn = "2026-12-08"
     check(stale.day == "2026-12-08" && Winback.count(r1, book: book, in: stale, sha256: "s") == nil,
           "a file saved before the hand-over says nothing about it, whenever it is read")
-    // A newer list that can't be newer, or can't tell who left, is turned away.
+    // A list that isn't actually newer, or can't identify leavers, is rejected.
     do {
         var before = later("2026-12-20T08:00:00", back: returns)
         before.savedOn = "2026-12-18"
@@ -1465,7 +1454,7 @@ winbacks: do {
     book.counts[1] = c1
     check(book.stage(r1) == .sent && Winback.estimate(book, value: 530) == nil, "nothing is proven until the list's result is settled")
 
-    // 30 days on. One more is back; one seen back earlier has left again and still counts.
+    // Day 30: one more returns; one earlier returner has left again and still counts.
     var returns2 = returns
     returns2[byEmail] = nil
     let oneMore = ct[1].name
@@ -1477,7 +1466,7 @@ winbacks: do {
     book.counts[1] = c2
     check(book.stage(r1) == .settled && Winback.count(r1, book: book, in: later("2027-02-01T08:00:00", back: [:]), sha256: "d") == nil, "a settled list is never counted again")
 
-    // The proof, worked by hand from the same people.
+    // Totals checked against a hand calculation on the same people.
     let t = Winback.totals(r1, book: book)
     let backSet = Set(c2.back)
     let igBack = r1.entries.filter { !$0.control && backSet.contains($0.id) }, ctBack = r1.entries.filter { $0.control && backSet.contains($0.id) }
@@ -1491,9 +1480,8 @@ winbacks: do {
     guard let proof1 = Winback.proof(book, value: 530) else { check(false, "a settled list gives a proof"); break winbacks }
     check(!proof1.enough && !proof1.proven && proof1.gain == 0 && proof1.fee(share: 0.2) == 0, "five people back is too few to prove anything, so nothing is owed")
 
-    // Small groups. 80 of 450 back on a $49 offer against 0 of 11: the plain comparison calls that proven, even with
-    // a range wide enough to be looked at often, because a group with nobody back has no spread of its own. It is
-    // not: 0 of 11 happens about one time in eight by chance.
+    // Small groups: 80/450 back on a $49 offer vs 0/11. The naive test calls it significant because the zero group
+    // has no variance of its own, yet 0/11 happens about 1 in 8 by chance.
     let lone = (n: [450.0, 11.0], s: [80.0, 0.0], c: [3_920.0, 0.0], c2: [192_080.0, 0.0])
     if let plain = Estimate.compare(n: lone.n, s: lone.s, c: lone.c, c2: lone.c2, value: 757),
        let safe = Estimate.cautious(n: lone.n, s: lone.s, c: lone.c, c2: lone.c2, value: 757) {
@@ -1501,8 +1489,7 @@ winbacks: do {
         check(safe.se >= 81.84, "at least the spread both groups share stands in for the small group's: \(safe.se)")
         check(safe.lo < plain.lo && safe.hi > plain.hi, "a wider range both ways for few people")
     } else { check(false, "the small comparison can be made") }
-    // Thousands of people: the careful comparison takes the same spread as the plain one, and a range wide enough
-    // to be looked at again with every list.
+    // Large groups: the conservative test matches the naive variance, with an interval valid at every look.
     let many = (n: [8000.0, 2000.0], s: [560.0, 80.0], c: [30_000.0, 0.0], c2: [1_800_000.0, 0.0])
     if let plain = Estimate.compare(n: many.n, s: many.s, c: many.c, c2: many.c2, value: 757),
        let safe = Estimate.cautious(n: many.n, s: many.s, c: many.c, c2: many.c2, value: 757) {
@@ -1511,14 +1498,12 @@ winbacks: do {
               "with thousands of people the careful spread is only a little more than each group's own: \(plain.se) and \(safe.se)")
         close(safe.diff - safe.lo, Stats.anytimeReach(people: 10_000) * t / 1.96 * safe.se, "and the range reaches as far as being looked at often needs", tol: 1e-9)
     } else { check(false, "the large comparison can be made") }
-    // How far the range reaches: about 3 standard errors where a result is first likely to be called, more for a
-    // few hundred people, and only slowly more for many.
+    // Interval reach: ~3 SE where a result first becomes likely, wider at a few hundred people, growing slowly after.
     let reach = [100.0, 500, 2_000, 10_000, 50_000].map { Stats.anytimeReach(people: $0) }
     check(abs(reach[2] - 3.04) < 0.01 && reach[0] > 4.5 && reach[1] > reach[2] && reach[3] > reach[2] && reach[4] > reach[3] && reach[4] < 3.5,
           "the range reaches \(reach.map { String(format: "%.2f", $0) }) standard errors at 100, 500, 2,000, 10,000 and 50,000 people")
-    // The reason for that width. A gym whose offers add nothing, looked at again with each of 24 monthly lists, is
-    // shown a gain at some point far more often than 1 in 40 if every look uses a range made for one look. The
-    // range used here keeps it to about that, whatever the number of lists.
+    // Rationale: with zero true effect and 24 monthly looks, fixed-sample intervals show a gain far more often than
+    // 1 in 40. The anytime interval holds it near 1 in 40 regardless of look count.
     do {
         var state: UInt64 = 0x1D_2026_12_10
         func uniform() -> Double {
@@ -1551,9 +1536,8 @@ winbacks: do {
         check(rateShown <= 0.025 && rateOneLook >= 0.05,
               "with no real gain and 24 lists, a gain is ever shown for \(Format.pct(rateShown, 1)) of gyms, against \(Format.pct(rateOneLook, 1)) with a range made for one look")
     }
-    // The same when Ignitris's offers cost real money. A $300 offer against a member worth $420 that brings back just
-    // enough people to pay for itself (12.25% back against 3.5%) gains nothing. Taking each group's spread from its own
-    // people called that a gain for about one gym in eight with 10% held back; the range used here stays under 1 in 40.
+    // Same with costly offers: $300 against a $420 member that exactly breaks even (12.25% vs 3.5%) gains nothing.
+    // Per-group variance flagged a gain ~1 in 8 at a 10% control; the pooled interval stays under 1 in 40.
     do {
         var state: UInt64 = 0x1D_2026_12_11
         func uniform() -> Double {
@@ -1590,7 +1574,7 @@ winbacks: do {
         check(rateShown <= 0.025 && rateOwn >= 0.05,
               "a $300 offer that only pays for itself is ever shown as a gain for \(Format.pct(rateShown, 1)) of gyms, against \(Format.pct(rateOwn, 1)) with each group's spread taken from its own people")
     }
-    // A result is called only when each group was likely to see five people back.
+    // A result is called only when each group expects at least five returns.
     var big = WinbackBook()
     for k in 0..<12 {
         var copy = r1
@@ -1598,7 +1582,7 @@ winbacks: do {
         for i in copy.entries.indices { copy.entries[i].id = "w\(k + 1)-\(i + 1)" }
         big = big.with(copy)
         big.sent[k + 1] = WinbackSent(round: k + 1, sentAt: "2026-12-09T09:00:00", file: "f.csv", given: [:], decided: [:])
-        // Everyone Ignitris chose for with an even place comes back; nobody on today's offer does.
+        // Treated members at even positions all return; nobody on the baseline offer does.
         big.counts[k + 1] = WinbackCount(round: k + 1, countedAt: "2027-01-08T08:00:00", membersFile: "m.csv", membersSHA256: "x",
                                          back: copy.entries.enumerated().filter { !$0.element.control && $0.offset % 2 == 0 }.map(\.element.id), final: true)
     }
@@ -1607,7 +1591,7 @@ winbacks: do {
         close(p12.fee(share: 0.2), 0.2 * p12.estimate.lo * p12.estimate.nt, "and the fee is a share of the low end of the range", tol: 1e-6)
     } else { check(false, "twelve settled lists give a proof") }
 
-    // Learning: each offer is scaled by how it did here, held close to 1 with few results.
+    // Per-offer learning: scaled by local results, shrunk toward 1 when results are few.
     let learnt = Winback.learning(book, costs: costs, dues: 40)
     check(learnt.tries.reduce(0, +) == n1 && learnt.tries[0] >= r1.controls && learnt.learned.allSatisfy { $0 >= 0.25 && $0 <= 4 }, "every settled person teaches something: \(learnt.tries)")
     check(Winback.learning(free, costs: costs, dues: 40).learned == [1, 1, 1], "an unsettled list teaches nothing yet")
@@ -1616,9 +1600,9 @@ winbacks: do {
     let l2 = Winback.learning(lucky, costs: costs, dues: 40).learned
     check(l2[1] > 2 && l2[0] < 1 && l2[2] < 1, "an offer that brings people back is expected to do so again: \(l2)")
 
-    // The next list: nobody twice for the same leaving; someone who came back and left again can be asked again.
+    // Next list: nobody twice for the same departure; a returner who left again is eligible.
     let pool2 = Winback.pool(final, today: "2027-01-08", book: book)
-    // Four are members again; the one who rejoined under a new account is still a member, not merely listed.
+    // Four are members again; the new-account rejoiner counts as a member, not merely listed.
     check(pool2.listed == n1 - 5 && pool2.stillMember == 1 && pool2.candidates.allSatisfy { c in !r1.entries.contains { $0.name == c.member.name } },
           "nobody is asked twice for the same leaving: \(pool2.listed) already listed of \(n1), \(pool2.stillMember) still a member")
     var again2 = final
@@ -1629,8 +1613,8 @@ winbacks: do {
     let r2 = Winback.make(from: again2, sha256: "e", program: prog, approvalOver: 60, dues: 40, seed: "gym-1", now: local("2027-03-01T08:00:00"), book: book, calendar: cal)
     check(r2.round == 2 && r2.entries.first?.id == "w2-1" && r2.learned == learnt.learned, "the second list is numbered on, and uses what the first taught")
 
-    // Drifting members: the same lists, for members who have stopped coming in. Success is still being a member
-    // when a member list 60 days or more after the hand-over is read.
+    // Drifting members: same lists for members who stopped visiting. Success is still being a member on a list
+    // read 60+ days after hand-over.
     drifting: do {
         guard let dprog = g.program("drifting") else { check(false, "the answers describe a drifting program"); break drifting }
         var older = g
@@ -1668,14 +1652,14 @@ winbacks: do {
               "a new member is listed after two weeks without a visit, everyone else after a month")
         check(dpool.leftOut().map(\.why) == ["on hold", "not seen in over a year", "no last visit in the file", "no email or phone"],
               "the reasons, in plain words, without those still coming in: \(dpool.leftOut().map(\.why))")
-        // The starting chances: about three in four stay; new members and the longest gone less often.
+        // Prior: ~75% stay; new members and the longest absent less often.
         let dm = DriftModel(costs: [0, 20, 40], dues: 40)
         let fresh = dm.read(idle: 20, tenure: 40), settled = dm.read(idle: 35, tenure: 1_000), long = dm.read(idle: 150, tenure: 300)
         check(fresh.chances[0] < 0.75 && settled.chances[0] > 0.8 && long.chances[0] < 0.65 && fresh.chances[0] < fresh.chances[1] && fresh.chances[1] < fresh.chances[2],
               "who is likelier to stay: \(fresh.chances[0]), \(settled.chances[0]), \(long.chances[0])")
         check(fresh.signals.map(\.text) == ["Joined only 5 weeks ago", "Last came in 2 weeks ago"] && long.signals.map(\.text) == ["Hasn’t come in for 5 months"],
               "the reasons, in plain words: \(fresh.signals.map(\.text)) \(long.signals.map(\.text))")
-        // An offer costs the gym for everyone who stays, so it is chosen only where it changes enough.
+        // An offer costs the gym for every stayer, so it is chosen only where the lift is large enough.
         check(WinbackModel.best(settled.chances, costs: [0, 20, 40], value: 240) == 0, "a member likely to stay anyway gets no offer")
 
         let d1 = Winback.make(from: dlist, sha256: sha1, program: dprog, approvalOver: 60, dues: 40, seed: "gym-1", now: now, job: .drifting, calendar: cal)
@@ -1689,14 +1673,14 @@ winbacks: do {
         let dfile = Winback.handover(d1, given: [:])
         check(dfile.hasPrefix("Name,Email,Phone,Location,Last came in,Offer,Offer worth\r\n") && Winback.fileName(d1, day: today) == "Drifting members list 1 (2026-12-09).csv",
               "the front-desk file says when each last came in")
-        // Encoded, a come-back list is as it always was.
+        // Win-back list encoding is unchanged.
         let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
         let wjson = String(data: try enc.encode(r1), encoding: .utf8) ?? "", djson = String(data: try enc.encode(d1), encoding: .utf8) ?? ""
         check(!wjson.contains("\"job\"") && !wjson.contains("newMinDays") && djson.contains("\"job\":\"drifting\"")
               && (try? JSONDecoder().decode(WinbackRound.self, from: Data(wjson.utf8)))?.kind == .winback,
               "a come-back list stores no job, and reads back as one")
 
-        // Handed over, then counted. Someone a member at the first look who has left by the second did not stay.
+        // Hand-over then count: a member at the first look who left by the second did not stay.
         var dbook = WinbackBook().with(d1)
         dbook.sent[1] = WinbackSent(round: 1, sentAt: "2026-12-09T09:00:00", file: "d.csv", given: [:], decided: [:])
         check(dbook.settlesOn(d1) == "2027-02-07", "a drifting list settles 60 days on")
@@ -1737,7 +1721,7 @@ winbacks: do {
         let dpool3 = Drifting.pool(dlist, today: "2027-03-20", book: dbook)
         check(dpool3.listed == 0, "and can be listed again after")
 
-        // As the screens read it.
+        // As the UI reads it.
         var dg = g
         if let k = dg.programs.firstIndex(where: { $0.id == "drifting" }) { dg.programs[k].on = true }
         let dsnap = dg.snapshot(now: local("2026-12-03T09:30:00"), calendar: cal)
@@ -1751,8 +1735,8 @@ winbacks: do {
         dw.apply(Recorded(seq: 1, at: now, actor: "Jordan Pike", event: .listMade(program: "drifting", round: 1, people: dn, control: d1.controls, sha256: "x")))
         check(dw.state.log.last?.what == "Made drifting list 1: \(dn) members. \(d1.controls) stay on your usual offer so the gain can be measured.",
               "the log names a drifting list: \(dw.state.log.last?.what ?? "")")
-        // Both jobs on, only a drifting list out: the headline is about drifting members, and a yes on one job's
-        // offers leaves the other's waiting.
+        // Both jobs on, only a drifting list out: headline is about drifting, and approving one job's offers leaves the
+        // other's pending.
         var both = dg
         if let k = both.programs.firstIndex(where: { $0.id == "winback" }) { both.programs[k].on = true }
         var outOnly = WinbackBook().with(d1)
@@ -1766,7 +1750,7 @@ winbacks: do {
               "offers waiting for a yes are counted job by job")
     }
 
-    // As the screens read it: people, actions and the program's totals, built afresh on the stored snapshot.
+    // UI view: people, actions and program totals, rebuilt from the stored snapshot.
     let base = g.snapshot(now: local("2026-12-03T09:30:00"), calendar: cal)
     let waitingBook = free
     let before = base.withWinbacks(waitingBook, pool: nil, now: now, calendar: cal)
@@ -1794,7 +1778,7 @@ winbacks: do {
     check(wp.rungStats?.ignitris.map { $0[0] }.reduce(0, +) == t.n[0] && wp.byClub?.map(\.club) == ["Eastgate", "No location", "Riverside"].filter { c in after.people.contains { $0.club == c } },
           "results by offer and by location")
 
-    // What Overview and Report read. A gym's own result is never a gain, a fee or "proven" from too few people.
+    // Overview and Report inputs. A gym's own result never shows a gain, fee or "proven" from too few people.
     let wClock = WallClock(dayShift: 0, calendar: cal)
     if let p0 = w.programs["winback"], let l0 = p0.lists {
         check(w.lead?.id == "winback" && w.standing(p0) == .none && w.estimate(p0) == nil && w.fee(p0) == 0 && !w.proven(p0) && w.series(p0).isEmpty,
@@ -1818,15 +1802,14 @@ winbacks: do {
               "five people back is too early to say: no gain is shown and nothing is owed")
         check(l2.settled == 1 && l2.back == 3 && l2.notBack == n1 - r1.controls - 3 && l2.asked == 0 && l2.kept == r1.controls && l2.keptBack == 2 && l2.lastCounted == "2027-01-08"
               && l2.canAsk == pool2.candidates.count, "a settled list: \(l2.back) back, \(l2.notBack) not")
-        // Enough is five people likely back in the smaller group, at the rate both groups share: 5 of everyone here.
+        // Enough means five expected returns in the smaller group at the pooled rate.
         let raw = Double(n1) * 5 / (min(e2.nt, e2.nc) * 5 / Double(n1))
         let step = raw < 1_000 ? 10.0 : 100.0
         let need = w2.peopleNeeded(wp) ?? 0
         check(Double(need) == (raw / step).rounded(.up) * step && need > n1,
               "about how many people it takes before a gain can be told from chance: \(need), with \(n1) so far")
     } else { check(false, "a settled list is summed up") }
-    // Twelve short lists counted on twelve days: the result builds list by list, and is called only once enough
-    // people are behind it.
+    // Twelve short lists counted on twelve days: the result accumulates and is called only once powered.
     var spread = WinbackBook()
     for k in 0..<12 {
         var copy = r1
@@ -1852,7 +1835,7 @@ winbacks: do {
         close(eb.diff, Winback.proof(spread, value: pb.value)?.estimate.diff, "the newest list-by-list result is the proof over every settled list")
         check(pb.lists?.settled == 12 && pb.lists?.people == 12 * 20, "all twelve lists are summed up")
     } else { check(false, "twelve lists give the screens a result") }
-    // The sample gym is measured day by day, as it always was.
+    // Sample gym is still measured daily.
     if let intro = ws.programs["intro"], let ei = ws.estimate(intro) {
         check(ws.lead?.id == "intro" && intro.proofs == nil && ws.enough(intro) && ws.standing(intro) == (ei.isClear ? .proven : .open) && ws.peopleNeeded(intro) == nil,
               "the sample's headline program is still intro offers")
@@ -1860,7 +1843,7 @@ winbacks: do {
     } else { check(false, "the sample has its intro result") }
     check(gymWS.lead == nil || gymWS.lead?.proofs != nil, "a gym that has only set up has no headline program it can't run from files")
 
-    // A list set aside before it was handed over: its people can be asked again, and its number is never reused.
+    // A list set aside before hand-over: its people are eligible again and its number is never reused.
     var aside = WinbackBook().with(r1)
     check(Winback.pool(list1, today: today, book: aside).candidates.isEmpty && aside.numbered == 1, "people on a list that waits are not asked twice")
     aside.rounds.removeAll()
@@ -1873,12 +1856,12 @@ winbacks: do {
     let bare = Winback.make(from: list1, sha256: sha1, program: none, approvalOver: 60, dues: 40, seed: "gym-1", now: now, calendar: cal)
     check(bare.entries.count == n1 && bare.offers.map(\.label) == ["No offer"] && bare.entries.allSatisfy { $0.given == 0 }, "a program with no offers still makes a list, of no offers")
 
-    // A gym that left win-backs off at setup can switch them on later.
+    // Win-backs disabled at setup can be enabled later.
     let off = gym.snapshot(now: local("2026-12-03T09:30:00"), calendar: cal)
     check(!off.programs.contains { $0.id == "winback" } && off.withWinbacks(WinbackBook(), pool: nil, turnedOn: ["winback"], now: now, calendar: cal).programs.map(\.id) == ["intro", "saves", "winback"],
           "win-backs can be switched on after setup")
 
-    // Stored with the ledger: the list, its hand-over and its count, each with an entry that carries its fingerprint.
+    // Ledger storage: list, hand-over and count each get an entry carrying its fingerprint.
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ignitris-winback-checks-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
     let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

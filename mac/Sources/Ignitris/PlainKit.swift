@@ -1,14 +1,13 @@
 import SwiftUI
 import IgnitrisCore
 
-// The few drawn parts of the plain look, shared by Overview and Programs: one plain line over time, a bar in its
-// parts, a bar filled to a share, and the label of a small control. Nothing here is decoration: every mark is a
-// number that is also written beside it.
+// Plain-style chart primitives shared by Overview and Programs: line over time, segmented bar, share bar, control
+// label. No decoration: every mark encodes a number that's also printed beside it.
 
-/// One plain line over time. A hairline at the top of the scale and a firmer one at its foot, each named in the
-/// right margin; the first day and a word about the last under it. Point at it to read any day.
+/// Line chart: hairline at the scale top, firmer baseline, both labelled in the right margin; first date and an
+/// end caption below. Hover reads any day.
 struct PlainLineChart: View {
-    /// An upright dashed mark at one day, with a word beside it: "Proven since Nov 7".
+    /// Dashed vertical annotation at a day: "Proven since Nov 7".
     struct Mark: Equatable {
         let at: Int
         let label: String
@@ -16,16 +15,16 @@ struct PlainLineChart: View {
 
     let values: [Double]
     let dates: [Date]
-    /// How a value is written on the scale: "$100k", "+$25".
+    /// Scale label formatter: "$100k", "+$25".
     let scaleLabel: (Double) -> String
-    /// What the read-out says for a day.
+    /// Readout rows for a day index.
     let readout: (Int) -> [(label: String, value: String, color: Color?)]
-    /// Written in the margin beside the last point: the number the line ends on.
+    /// Right-margin label for the final value.
     var endLabel: String? = nil
     var mark: Mark? = nil
     let leftCaption: String
     let rightCaption: String
-    /// What a screen reader says in the place of the drawing.
+    /// VoiceOver label for the chart.
     var spoken: String = "Chart"
 
     @Environment(\.textScale) private var scale
@@ -34,18 +33,18 @@ struct PlainLineChart: View {
     private struct Frame {
         let left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat
         let low: Double, high: Double
-        /// Where each point stands along the line, 0 to 1, by its date: a gap of two weeks is drawn as two weeks.
+        /// Each point's x position, 0…1, by date, so gaps are drawn to scale.
         let along: [CGFloat]
         func x(_ k: Int, _ n: Int) -> CGFloat { left + (right - left) * (along.indices.contains(k) ? along[k] : 0) }
         func y(_ v: Double) -> CGFloat { bottom - (bottom - top) * CGFloat((v - low) / (high - low)) }
-        /// The point nearest to a place across the chart.
+        /// Index of the nearest point to `px`.
         func nearest(_ px: CGFloat) -> Int {
             let t = (px - left) / max(right - left, 1)
             return along.indices.min { abs(along[$0] - t) < abs(along[$1] - t) } ?? 0
         }
     }
 
-    /// Each point's place along the line by its date. Without dates for every point, they are spaced evenly.
+    /// Date-proportional x positions; evenly spaced if any point lacks a date.
     private var along: [CGFloat] {
         let n = values.count
         guard n > 1 else { return [0] }
@@ -54,7 +53,7 @@ struct PlainLineChart: View {
         return dates.map { CGFloat(($0.timeIntervalSince1970 - a) / (b - a)) }
     }
 
-    /// The smallest round number at or above `v`: 96,000 → 100,000; 24.3 → 25.
+    /// Smallest nice number ≥ `v`: 96,000 → 100,000; 24.3 → 25.
     static func ceilNice(_ v: Double) -> Double {
         guard v > 0 else { return 0 }
         let p = pow(10, floor(log10(v)))
@@ -119,12 +118,12 @@ struct PlainLineChart: View {
         func name(_ v: Double) {
             ctx.draw(Text(scaleLabel(v)).font(small).foregroundStyle(Ov.faint), at: CGPoint(x: f.right + 14, y: f.y(v)), anchor: .leading)
         }
-        // The top of the scale, and its foot. Where the scale goes below zero, zero is a hairline of its own.
+        // Scale top and baseline; if the scale crosses zero, zero gets its own hairline.
         let endY = f.y(values[n - 1])
         rule(f.high, Ov.hair)
         rule(f.low, Ov.strong)
         if f.low < 0 { rule(0, Ov.hair) }
-        // A name on the scale steps aside for the number the line ends on.
+        // Scale labels yield to the end label.
         let clear: (Double) -> Bool = { endLabel == nil || abs(f.y($0) - endY) > 15 * s }
         if clear(f.high) { name(f.high) }
         if clear(f.low) { name(f.low) }
@@ -136,7 +135,7 @@ struct PlainLineChart: View {
             let x = f.x(mark.at, n)
             var p = Path(); p.move(to: CGPoint(x: x, y: f.top)); p.addLine(to: CGPoint(x: x, y: f.bottom))
             ctx.stroke(p, with: .color(Ov.strong), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            // The word stands on whichever side of the mark has the room.
+            // Place the label on whichever side has room.
             let right = x < (f.right - f.left) * 0.7
             ctx.draw(Text(mark.label).font(small).foregroundStyle(Ov.text3),
                      at: CGPoint(x: x + (right ? 8 : -8), y: f.top + 11 * s), anchor: right ? .leading : .trailing)
@@ -172,8 +171,7 @@ struct PlainLineChart: View {
     }
 }
 
-/// One bar in its parts, each as wide as its count: who stands where, at a glance. The same colours as the list
-/// under it, which carries the numbers.
+/// Segmented bar, widths proportional to counts. Colours match the list below, which carries the numbers.
 struct PlainSegmentBar: View {
     let parts: [(count: Int, color: Color)]
     var body: some View {
@@ -194,7 +192,7 @@ struct PlainSegmentBar: View {
     }
 }
 
-/// A thin bar filled to a share of its own full width.
+/// Thin bar filled to `share` of its width.
 struct PlainShareBar: View {
     let share: Double
     var color: Color = Ov.accent
@@ -210,7 +208,7 @@ struct PlainShareBar: View {
     }
 }
 
-/// The face of a small control on a title line: words, with our icon before them or a chevron after.
+/// Title-row control label: text with a leading icon or trailing chevron.
 struct PlainControlLabel: View {
     var icon: String? = nil
     let text: String
@@ -230,7 +228,7 @@ struct PlainControlLabel: View {
     }
 }
 
-/// A small square of a list's colour, beside the name it belongs to.
+/// Colour swatch beside a list's name.
 struct PlainKey: View {
     let color: Color
     var body: some View {

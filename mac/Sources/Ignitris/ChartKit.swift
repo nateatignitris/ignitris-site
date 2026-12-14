@@ -1,26 +1,25 @@
 import SwiftUI
 import IgnitrisCore
 
-// One way of drawing numbers, used by every chart in Ignitris so they read as one family:
-//  • a dotted grid that recedes, never ruled lines;
-//  • smooth lines that never overshoot their points (monotone curves), drawn in from the left when they appear;
-//  • a soft fill under a line that fades to nothing at the floor;
-//  • point at a chart and a dashed line follows the pointer, with a small card reading out the values, each beside
-//    a ring in its series' colour, the same rings the legends use;
-//  • numbers in the mono face, labels in the light one.
+// Shared chart conventions:
+//  • receding dotted grid, no ruled lines;
+//  • monotone curves that never overshoot, drawn in from the left on appear;
+//  • soft fill under a line, fading to zero at the floor;
+//  • hover shows a dashed crosshair and a readout card with each value beside its series ring (same rings as the
+//    legends);
+//  • mono numerals, light labels.
 
 enum ChartInk {
-    /// The series colours, in the order a chart uses them. The first is the app's blue.
+    /// Series colours in assignment order; the first is the app blue.
     static let series: [Color] = [Color(hex: 0x5DA8FF), Color(hex: 0xF0A35E), Color(hex: 0x8E96A5), Color(hex: 0x7FD1AE), Color(hex: 0xB5A2F2)]
     static let grid = Color.fg.opacity(0.13)
-    /// The words along a scale: the app's ordinary second ink, so they pass for contrast in the light look too.
+    /// Axis labels use the standard secondary ink so they pass contrast in light mode.
     static let axis = Theme.muted
     static let crosshair = Color(hex: 0x737985)
     static let up = Color(hex: 0x7FD1AE)
     static let down = Color(hex: 0xF0907E)
-    /// One colour per offer, by its place on the ladder (cheapest first), the same in every chart and table that
-    /// shows offers: slate for no offer, then blue, lilac, and amber for the costliest, which matches the
-    /// "needs a yes" mark.
+    /// Colour per offer rung, cheapest first, consistent across charts and tables: slate (no offer), blue, lilac,
+    /// amber for the costliest (matches the needs-approval mark).
     static let rungs: [Color] = [Color(hex: 0x8E96A5), Color(hex: 0x5DA8FF), Color(hex: 0xB5A2F2), Color(hex: 0xF0A35E), Color(hex: 0x7FD1AE)]
     static func rung(_ k: Int) -> Color { rungs[min(max(k, 0), rungs.count - 1)] }
     static func color(_ i: Int) -> Color { series[((i % series.count) + series.count) % series.count] }
@@ -29,8 +28,7 @@ enum ChartInk {
 // MARK: Curves
 
 enum Curve {
-    /// A smooth line through the points that never bulges above or below its neighbours (Fritsch–Carlson), so a
-    /// flat stretch stays flat and a peak is never drawn higher than it was.
+    /// Monotone cubic (Fritsch–Carlson): no overshoot, so flats stay flat and peaks are never exaggerated.
     static func smooth(_ p: [CGPoint]) -> Path {
         var path = Path()
         guard let first = p.first else { return path }
@@ -64,7 +62,7 @@ enum Curve {
         return path
     }
 
-    /// Steps: level until the next point, then straight up or down to it.
+    /// Step function: hold until the next point, then vertical.
     static func steps(_ p: [CGPoint]) -> Path {
         var path = Path()
         guard let first = p.first else { return path }
@@ -76,7 +74,7 @@ enum Curve {
         return path
     }
 
-    /// The line closed down to `floor`, for the fill under it.
+    /// Line closed down to `floor`, for area fills.
     static func area(_ line: Path, _ p: [CGPoint], floor: CGFloat) -> Path {
         guard let first = p.first, let last = p.last else { return Path() }
         var a = line
@@ -92,7 +90,7 @@ enum Curve {
 struct ChartScale {
     let low: Double, high: Double, step: Double
 
-    /// Round lines, no more than `lines` of them, covering the values (and zero).
+    /// At most `lines` round gridlines covering the values (and zero if `includeZero`).
     init(_ values: [Double], lines: Int = 4, includeZero: Bool = true) {
         var lo = values.min() ?? 0, hi = values.max() ?? 1
         if includeZero { lo = min(0, lo); hi = max(0, hi) }
@@ -121,7 +119,7 @@ struct ChartScale {
 }
 
 enum ChartLabel {
-    /// $1.2k, $950, −$40.
+    /// "$1.2k", "$950", "−$40".
     static func money(_ v: Double) -> String {
         let a = abs(v)
         let t = a >= 1_000_000 ? (a / 1_000_000).formatted(.number.precision(.fractionLength(0...1))) + "M"
@@ -140,13 +138,13 @@ enum ChartLabel {
 // MARK: Drawing helpers
 
 extension GraphicsContext {
-    /// A dotted level line: dots 1 pt round every 4 pt, quiet enough to read through.
+    /// Dotted gridline: 1pt dots every 4pt.
     func dottedLine(from a: CGPoint, to b: CGPoint, color: Color = ChartInk.grid, strong: Bool = false) {
         var p = Path(); p.move(to: a); p.addLine(to: b)
         stroke(p, with: .color(strong ? color.opacity(1.6) : color), style: StrokeStyle(lineWidth: strong ? 1.1 : 1, lineCap: .round, dash: [0.01, 4]))
     }
 
-    /// The marker on a line: a soft halo, a filled dot, a light rim.
+    /// Line marker: halo, filled dot, light rim.
     func marker(at p: CGPoint, color: Color, radius: CGFloat = 4.4, halo: Bool = true) {
         if halo { fill(Path(ellipseIn: CGRect(x: p.x - radius * 2.6, y: p.y - radius * 2.6, width: radius * 5.2, height: radius * 5.2)), with: .color(color.opacity(0.16))) }
         let dot = Path(ellipseIn: CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2))
@@ -154,16 +152,16 @@ extension GraphicsContext {
         stroke(dot, with: .color(color), lineWidth: 2)
     }
 
-    /// The fill under a line: the series colour at the line, nothing at the floor.
+    /// Area fill from series colour at the line to clear at the floor.
     func softFill(_ area: Path, color: Color, top: CGFloat, bottom: CGFloat, strength: Double = 0.22) {
         fill(area, with: .linearGradient(Gradient(colors: [color.opacity(strength), color.opacity(strength * 0.35), color.opacity(0)]),
                                          startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: bottom)))
     }
 }
 
-// MARK: Pieces shared by every chart
+// MARK: Shared chart parts
 
-/// The ring a series is known by, in legends and read-outs.
+/// Series identifier ring for legends and readouts.
 struct SeriesRing: View {
     let color: Color
     var size: CGFloat = 9
@@ -172,7 +170,6 @@ struct SeriesRing: View {
     }
 }
 
-/// A row of series names, each after its ring.
 struct ChartLegend: View {
     let items: [(String, Color)]
     var body: some View {
@@ -187,7 +184,7 @@ struct ChartLegend: View {
     }
 }
 
-/// The read-out card that follows the pointer.
+/// Hover readout card.
 struct ChartReadout: View {
     let title: String
     let rows: [(label: String, value: String, color: Color?)]
@@ -207,18 +204,18 @@ struct ChartReadout: View {
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(Color(hex: 0x1E2025, opacity: 0.96), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.fg.opacity(0.1)))
-        // One shape casts the shadow. Without this the words and pills inside each cast their own, as smudges.
+        // Single shadow for the whole card.
         .compositingGroup()
         .shadow(color: Color.shade.opacity(0.45), radius: 16, y: 10)
         .allowsHitTesting(false)
     }
 }
 
-/// Up or down by a share, in a small tinted capsule: ↑ 18.4%.
+/// Change badge in a tinted capsule: "↑ 18.4%".
 struct TrendBadge: View {
     let change: Double
     var good: Bool? = nil
-    /// Words to show in place of the share, such as "+$1,240".
+    /// Replaces the percentage, e.g. "+$1,240".
     var label: String? = nil
     var body: some View {
         let up = change >= 0
@@ -237,7 +234,7 @@ struct TrendBadge: View {
     }
 }
 
-/// True where charts must be drawn whole at once: pictures made for sharing, printing and snapshots.
+/// Charts render fully at once (share images, print, snapshots).
 private struct ChartsStillKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     var chartsStill: Bool {
@@ -246,7 +243,7 @@ extension EnvironmentValues {
     }
 }
 
-/// Draws a chart in from the left the first time it shows, and again when its data changes.
+/// Draws a chart in from the left on first appearance and on data change.
 struct DrawIn: ViewModifier {
     let key: AnyHashable
     var duration: Double = 0.9
@@ -275,9 +272,9 @@ extension View {
     func drawsIn(key: AnyHashable = 0, duration: Double = 0.9) -> some View { modifier(DrawIn(key: key, duration: duration)) }
 }
 
-// MARK: A line chart
+// MARK: Line chart
 
-/// One or more series over the same points. Smooth or stepped, with a soft fill under the first series.
+/// One series over shared x points. Smooth or stepped; the first series gets an area fill.
 struct LineSeries: Identifiable {
     let id: String
     let name: String
@@ -295,7 +292,7 @@ struct LineChart: View {
     var format: (Double) -> String = ChartLabel.count
     var lines = 4
     var includeZero = true
-    /// Labels shown under the chart; the rest are only in the read-out.
+    /// Label every Nth point on the axis; the rest appear only in the readout.
     var axisEvery: Int? = nil
     @State private var hover: Int?
 
@@ -376,9 +373,9 @@ struct LineChart: View {
     }
 }
 
-// MARK: A sparkline
+// MARK: Sparkline
 
-/// A small line with its soft fill and no axes: the shape of a number over time.
+/// Axis-less line with area fill.
 struct Sparkline: View {
     let values: [Double]
     var color: Color = ChartInk.color(0)
@@ -399,13 +396,13 @@ struct Sparkline: View {
     }
 }
 
-// MARK: Pieces more than one screen shares
+// MARK: Shared across screens
 
-/// A chance as a number and a bar. The number starts on the column's left edge, under its heading, and keeps its
-/// width so the bars of every row start on one line; the bar takes what is left of `width`.
+/// Probability as number plus bar. The number has a fixed width so bars start on one line across rows; the bar
+/// takes the remainder of `width`.
 struct ChanceLine: View {
     let value: Double
-    /// The room the whole line has: the width of its column.
+    /// Column width.
     let width: CGFloat
     var tone: Color = ChartInk.color(0)
     @Environment(\.textScale) private var scale
@@ -429,15 +426,14 @@ struct ChanceLine: View {
 }
 
 extension View {
-    /// For whatever stands at the right of a page's title (a counter, a pair of chips): centred on the title's
-    /// capitals instead of sitting on its baseline, and without making the title row any taller.
+    /// Vertically centres trailing title-row content on the title's cap height without growing the row.
     func centredOnTitleRow() -> some View { modifier(CentredOnTitleRow()) }
 }
 
 private struct CentredOnTitleRow: ViewModifier {
     @Environment(\.textScale) private var scale
     func body(content: Content) -> some View {
-        // The middle of a capital in the 32-point title is about 11.5 points above its baseline.
+        // Cap midline of the 32pt title sits ~11.5pt above the baseline.
         let rise = 11.5 * scale
         return content
             .fixedSize()

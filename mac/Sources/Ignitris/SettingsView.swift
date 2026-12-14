@@ -2,22 +2,21 @@ import SwiftUI
 import IgnitrisCore
 import IgnitrisStore
 
-/// The Settings window: a 560 pt column of glass panes on the same dark glass as the rest of Ignitris. Each section
-/// has a caption in wide capitals and one pane under it. Nothing here is a default Mac form.
+/// Settings window: a 560pt column of panes, each under a wide-caps caption. Custom controls throughout, no
+/// standard Form.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmReset = false
-    /// How tall the panes are, measured, so the window can be exactly as tall as what is in it.
+    /// Measured content height, so the window fits it exactly.
     @State private var fitted: CGFloat = 0
-    /// Where each pane ends, measured from the top of the column, so a window too tall for the screen can stop
-    /// between two panes.
+    /// Bottom edge of each pane from the column top, so an over-tall window can stop between panes.
     @State private var ends: [String: CGFloat] = [:]
     @State private var menuHover = false
     private static let column = "settings.column"
     @AppStorage("signInOnOpen") private var signInOnOpen = true
     @Environment(\.textScale) private var scale
 
-    /// The person's own gyms, newest last, and the newest sample.
+    /// The user's own gyms (newest last) plus the newest sample.
     private var workspaceChoices: [WorkspaceRecord] {
         let all = model.allWorkspaces
         return all.filter { !$0.isSample } + (all.last(where: \.isSample).map { [$0] } ?? [])
@@ -27,7 +26,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 section("Display") { display }
-                // The lock is the one lit thing in the window, and only while Ignitris is guarding the door.
+                // Lit only while sign-in is required.
                 section("Signing in", lit: signInOnOpen) { signingIn }
                 section("Your gym") { gym }
                     .disabled(model.locked)
@@ -46,14 +45,13 @@ struct SettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        // Whenever the window is shorter than the panes, the last of what shows fades out instead of being cut
-        // straight across. With everything in view, only the empty foot of the column is under the fade.
+        // When the window is shorter than the content, fade the last visible lines instead of a hard cut.
         .footFade(20)
         .background { ConsoleGround(kind: .glass, grid: 80) }
-        // The Settings window is its own scene, so it does not get the main window's button style.
+        // Separate scene; doesn't inherit the main window's button style.
         .buttonStyle(.secondaryAction)
         .frame(width: 560)
-        // As tall as what is in it, up to the height of the screen. Past that it scrolls.
+        // Fits content up to screen height, then scrolls.
         .frame(minHeight: 320, idealHeight: idealHeight, maxHeight: .infinity)
         .confirmationDialog("Start the sample gym over?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Start Over") { model.resetSample() }
@@ -63,23 +61,20 @@ struct SettingsView: View {
         }
     }
 
-    /// The height the window asks for: what its panes need, once they have been measured, and never more than fits
-    /// on the screen under the title bar.
+    /// Measured content height, capped to the screen's visible height below the title bar.
     private var idealHeight: CGFloat {
         let room = (NSScreen.main?.visibleFrame.height ?? 900) - 44
-        // Before the first measure: what the panes come to at this text size.
+        // Estimate until the first measurement arrives.
         let rows = (workspaceChoices.count > 1 ? 1 : 0) - (model.isSample ? 0 : 1)
         let guess = 480 + 380 * scale + CGFloat(rows) * (36 + 10 * scale)
         let whole = fitted > 0 ? fitted : guess
         guard whole > room else { return max(360, whole) }
-        // Too tall for this screen: the window stops in the gap under the last pane that fits whole, so its edge
-        // never runs through a caption or half a line. The rest scrolls.
+        // Too tall: stop in the gap below the last pane that fits whole, so the edge never cuts a caption or line.
         let stop = ends.values.map { $0 + 8 }.filter { $0 <= room }.max()
         return max(360, stop ?? room)
     }
 
-    /// A section: its caption in wide capitals on the glass, and its pane below. The caption of the lit thing
-    /// carries the sheen bar; every other caption has the plain tick.
+    /// Caption plus pane. The lit section's caption carries the sheen bar; others the plain tick.
     private func section<Content: View>(_ title: String, lit: Bool = false, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 9) {
@@ -87,7 +82,7 @@ struct SettingsView: View {
                 Text(title).eyebrow(Theme.text).fixedSize()
                     .accessibilityAddTraits(.isHeader)
             }
-            // On the line every pane's own words start on: 16 in from the pane's edge.
+            // Align with pane text (16pt inset).
             .padding(.leading, 16)
             content()
         }
@@ -103,7 +98,6 @@ struct SettingsView: View {
     private var display: some View {
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 10) {
-            // What is being set and how large it is now.
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Text size").textStyle(.bodyStrong).foregroundStyle(Theme.text)
@@ -115,13 +109,12 @@ struct SettingsView: View {
                 Numeral(Format.pct(Double(model.textSize.scale), 0), style: .bigMetric, tone: Theme.text, rigid: true)
                     .accessibilityHidden(true)
             }
-            // The four steps in four equal columns, and under each one its "Aa" at that size.
+            // Four equal columns, each with its "Aa" sample below.
             ChoicePills(options: TextSize.allCases, label: \.label, name: "Text size", selection: $model.textSize)
             TypeSpecimen(selection: $model.textSize)
                 .frame(height: Specimen.height)
                 .padding(.horizontal, Specimen.inset)
                 .well(radius: 14)
-            // Dark or light: Zinc either way.
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Appearance").textStyle(.bodyStrong).foregroundStyle(Theme.text)
@@ -134,7 +127,7 @@ struct SettingsView: View {
             .padding(.top, 8)
             ChoicePills(options: Appearance.allCases, label: \.label, name: "Appearance", selection: $model.appearance)
         }
-        // 16, as the lines of the panes below: the words, the pills and the drawing all start on one line.
+        // Shared 16pt inset aligns text, pills and drawing.
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .panel(radius: 20)
@@ -152,7 +145,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        // 4 in, so the corner of the drawing's floor stands on the line the words of the other panes start on.
+        // 4pt leading puts the drawing's floor corner on the shared text inset.
         .padding(.leading, 4).padding(.trailing, 16).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .panel(radius: 20)
@@ -164,7 +157,6 @@ struct SettingsView: View {
         let showOpen = workspaceChoices.count > 1
         let name = model.workspace?.meta.workspace
         return VStack(spacing: 0) {
-            // Which gym this is.
             HStack(alignment: .center, spacing: 12) {
                 if let name { Initials(name: name, size: 38) }
                 VStack(alignment: .leading, spacing: 2) {
@@ -200,7 +192,7 @@ struct SettingsView: View {
                 }
             }
             Row(label: "Your own gym") {
-                // The one thing to do next, until there is a gym of the person's own.
+                // Next-step prompt until the user has their own gym.
                 if model.newestLive == nil {
                     setUpButton.buttonStyle(.primaryAction)
                 } else {
@@ -213,7 +205,7 @@ struct SettingsView: View {
 
     // MARK: New member lists
 
-    /// A folder new member lists are picked up from, and a reminder when one is due. Both off until turned on.
+    /// Watched folder and due reminders; both opt-in.
     private var memberLists: some View {
         VStack(spacing: 0) {
             Row(label: "Folder", line: false) {
@@ -245,7 +237,7 @@ struct SettingsView: View {
         .panel(radius: 20)
     }
 
-    /// The kind of gym and how many locations it has: "Gyms and fitness clubs · 14 locations".
+    /// e.g. "Gyms and fitness clubs · 14 locations".
     private var kind: String {
         let sites = model.workspace?.meta.clubs.count ?? 0
         return sites > 0 ? "\(model.vertical.name) · \(Format.plural(sites, model.vertical.site, model.vertical.sites))" : model.vertical.name
@@ -264,9 +256,8 @@ struct SettingsView: View {
 
     private func name(_ r: WorkspaceRecord) -> String { r.isSample ? "Sample gym" : r.name }
 
-    /// Which gym is open, as a button that opens the list of them. It is the box of the two buttons under it (see
-    /// ConsoleButton): their letters, room, corner, fill and edge, so the three controls in this pane are one
-    /// shape and one height. It used to be a rounder, shaded pill.
+    /// Workspace picker. Uses ConsoleButton's metrics (type, padding, radius, fill, border) so the pane's three
+    /// controls share one shape and height.
     private var workspaceMenu: some View {
         let current = workspaceChoices.first { $0.id == model.record?.id }
         let title = current.map(name) ?? (model.isSample ? "Sample gym" : model.workspace?.meta.workspace ?? "")
@@ -320,7 +311,7 @@ struct SettingsView: View {
                                 .multilineTextAlignment(.trailing)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        // How many changes it holds, only once there are some.
+                        // Entry count, only when non-zero.
                         if l.isIntact, l.entries > 0 {
                             Text("\(Format.plural(l.entries, "change", "changes")) recorded")
                                 .textStyle(.label).foregroundStyle(Theme.muted)
@@ -336,7 +327,7 @@ struct SettingsView: View {
 
 // MARK: Pieces
 
-/// One line of a settings pane: what it is on the left, its value or its button on the right, a hairline above.
+/// Settings row: label leading, value or control trailing, hairline above.
 private struct Row<Trailing: View>: View {
     let label: String
     var line = true
@@ -357,9 +348,8 @@ private struct Row<Trailing: View>: View {
     }
 }
 
-/// An on/off switch with its sentence. On is the fill of a chosen button with the knob in that button's ink (a
-/// white knob on black in the light look, black on white in the dark) and the word "On"; off is an empty well
-/// with the word "Off". Each is one flat colour: shaded grey, the light look's On read as switched off.
+/// On/off switch with label. On uses the selected-button fill with its ink for the knob; off is an empty well.
+/// Flat colours only: a grey gradient made light-mode On read as off.
 private struct Switch: View {
     @Binding var isOn: Bool
     let label: String
@@ -368,7 +358,7 @@ private struct Switch: View {
     @Environment(\.textScale) private var scale
 
     var body: some View {
-        // The switch grows a little with the text, so it stays easy to hit.
+        // Scales with text, capped, to stay an easy target.
         let k = min(scale, 1.25)
         Button { isOn.toggle() } label: {
             HStack(alignment: .center, spacing: 12) {
@@ -399,8 +389,7 @@ private struct Switch: View {
     }
 }
 
-/// The door of Ignitris as a slab with a lock on it. While it asks for Touch ID it is lit; with the switch off it
-/// is plain graphite and the lock stands open.
+/// Lock slab illustration: lit while sign-in is required; plain graphite with an open lock when off.
 private struct GuardSlab: View {
     let on: Bool
 
@@ -417,9 +406,8 @@ private struct GuardSlab: View {
     }
 }
 
-/// The four text sizes as pill tabs in four equal columns, so whatever is drawn under them in the same columns
-/// lines up at every text size. The chosen one is the raised pill with a plain white edge.
-/// A row of choices in one capsule, the chosen one raised: text size, and dark or light.
+/// Segmented capsule with a raised selection (text size, appearance). Equal-width columns so content drawn below
+/// aligns at every text size.
 private struct ChoicePills<Value: Hashable>: View {
     let options: [Value]
     let label: (Value) -> String
@@ -462,27 +450,25 @@ private struct ChoicePills<Value: Hashable>: View {
     }
 }
 
-/// The measures of the type specimen that the pills above it share.
+/// Metrics shared by the type specimen and the pills above it.
 private enum Specimen {
     static let height: CGFloat = 98
-    /// How far the baseline sits above the bottom of the drawing: room for the marks and the sizes under it.
+    /// Baseline offset from the bottom, leaving room for ticks and size labels.
     static let foot: CGFloat = 30
-    /// The space inside the row of pills and inside the well, left and right. The same for both, so their four
-    /// columns are the same four columns.
+    /// Horizontal inset for both the pill row and the well, so their columns coincide.
     static let inset: CGFloat = 4
 }
 
-/// The four text sizes as type on one baseline, like a specimen sheet: each "Aa" is drawn at its real size, in the
-/// column of its own pill, and marked with its size under the line. A dashed line carries the height of the chosen
-/// one across all four, and the chosen one is marked with a plain white bar. Click a size to choose it.
+/// Type specimen: each size's "Aa" at its real point size on a shared baseline, in its pill's column, labelled
+/// below. A dashed line carries the selected cap height across; the selection gets a white bar. Click to select.
 private struct TypeSpecimen: View {
     @Binding var selection: TextSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.textScale) private var scale
-    /// The size under the pointer, which brightens to show it can be chosen.
+    /// Hovered size, brightened to show it's clickable.
     @State private var hover: TextSize?
 
-    /// The size of "Aa" at Standard, in points.
+    /// "Aa" point size at Standard.
     private let base: CGFloat = 30
 
     var body: some View {
@@ -493,7 +479,7 @@ private struct TypeSpecimen: View {
             let baseline = geo.size.height - Specimen.foot
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, size in
-                    // The line the type stands on, and the cap height of the chosen size carried across the sheet.
+                    // Baseline, plus the selected size's cap height carried across.
                     var line = Path()
                     line.move(to: CGPoint(x: 8, y: baseline + 0.5)); line.addLine(to: CGPoint(x: size.width - 8, y: baseline + 0.5))
                     ctx.stroke(line, with: .color(Color.fg.opacity(0.18)), lineWidth: 1)
@@ -509,7 +495,7 @@ private struct TypeSpecimen: View {
                             .foregroundColor(on ? Theme.text : near ? Theme.text.opacity(0.85) : Theme.muted.opacity(0.7)))
                         let box = text.measure(in: size)
                         ctx.draw(text, at: CGPoint(x: x - box.width / 2, y: baseline - text.firstBaseline(in: size)), anchor: .topLeading)
-                        // Where each size stands on the line, and what it is.
+                        // Size ticks and labels on the baseline.
                         var tick = Path()
                         tick.move(to: CGPoint(x: x + 0.5, y: baseline + 1)); tick.addLine(to: CGPoint(x: x + 0.5, y: baseline + 6))
                         ctx.stroke(tick, with: .color(Color.fg.opacity(on ? 0.7 : 0.3)), lineWidth: 1)
@@ -519,7 +505,7 @@ private struct TypeSpecimen: View {
                         ctx.draw(mark, at: CGPoint(x: x, y: baseline + 10), anchor: .top)
                     }
                 }
-                // The stretch of the line under the chosen size, in plain white: it is the person's choice.
+                // Selected segment of the baseline.
                 Capsule().fill(Theme.text)
                     .frame(width: 44, height: 2)
                     .position(x: xs[selection.rawValue], y: baseline + 1)
@@ -536,7 +522,7 @@ private struct TypeSpecimen: View {
                 }
             }
         }
-        // The pill tabs above the drawing say the same thing to VoiceOver.
+        // The pills above already expose this to VoiceOver.
         .accessibilityHidden(true)
     }
 }

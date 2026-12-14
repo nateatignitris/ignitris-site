@@ -2,8 +2,8 @@ import SwiftUI
 import AppKit
 import IgnitrisCore
 
-// ConsoleList: the one list in Ignitris. People, Approvals and Members all use it, so a list looks and behaves the
-// same wherever it is: wide-capital headings that sort, glass rows, one selection, the same keys.
+// ConsoleList: shared list component for People, Approvals and Members. Sortable headers, single selection,
+// keyboard navigation, column folding.
 //
 //     private enum Col { case name, plan, visits }
 //     @State private var sort = [KeyPathComparator(\Member.name)]
@@ -27,28 +27,23 @@ import IgnitrisCore
 //     .emptyState { Text("No members match").textStyle(.title).foregroundStyle(Theme.text) }
 //     .footer { Text(Format.plural(shown.count, "member", "members")).eyebrow() }
 //
-// What to know:
-//  • You own the rows and their order. A click on a heading only writes to `sort`; sort the rows yourself, and
-//    keep the sorted array (in @State or a cache) rather than building it on every pass of `body`. The list does
-//    no work in proportion to the number of rows when the selection or the pointer moves, as long as it is
-//    handed the same array.
-//  • Widths are in points. Multiply by the textScale environment value for anything that holds words.
-//  • When the columns can't all fit, a column with `foldsInto` gives up its own column and is drawn under the
-//    one it names (lowest `foldOrder` first, then from the right). Its heading moves under that heading too. The
-//    cell is told with `cell.folded`, so it can draw a smaller version. Nothing is ever dropped.
-//  • The list has the card, the focus ring and the scrolling. It fills the room it is given.
-//  • Keys, when the list has focus: Up, Down, Home, End, Page Up, Page Down, Option-Up and Option-Down move the
-//    selection; Return opens; typing letters jumps to the first row whose `rowLabel` starts with them.
-//  • A selection that is not in `rows` is cleared, so it never points at a row that has gone. Don't show the list
-//    with an empty array while the real rows are still loading.
-//  • It reads nothing from AppModel: everything it shows is passed in.
+// Contract:
+//  • Caller owns row order. Header clicks only write `sort`; sort the rows yourself and cache the result rather
+//    than re-sorting in `body`. Selection and hover changes are O(1) as long as the same array is passed in.
+//  • Widths are points; scale anything holding text by `textScale`.
+//  • When columns don't fit, a column with `foldsInto` is drawn under its host (lowest `foldOrder` first, ties
+//    from the right) and its cell gets `cell.folded == true`. Columns are never dropped.
+//  • Owns the card, focus ring and scrolling, and fills the proposed size.
+//  • Keys: Up/Down, Home/End, Page Up/Down, Option-Up/Down move the selection; Return opens; typing jumps by
+//    `rowLabel` prefix.
+//  • A selection missing from `rows` is cleared. Don't pass an empty array while real rows are still loading.
+//  • Reads nothing from AppModel.
 
 // MARK: Columns
 
-/// How wide a column is, in points.
 enum ConsoleColumnWidth: Equatable {
     case fixed(CGFloat)
-    /// Shares out the room left over by `weight`, never under `min` and never over `max`.
+    /// Splits leftover width by `weight`, clamped to `min`...`max`.
     case flexible(min: CGFloat, max: CGFloat = .infinity, weight: CGFloat = 1)
 
     fileprivate var least: CGFloat {
@@ -71,18 +66,17 @@ enum ConsoleColumnWidth: Equatable {
     }
 }
 
-/// One column of a ConsoleList. `ID` is usually a small enum of the screen's own.
+/// `ID` is typically a screen-local enum.
 struct ConsoleColumn<Row, ID: Hashable> {
     let id: ID
     var title: String
     var width: ConsoleColumnWidth
-    /// Where the heading and the cell sit in the column.
     var alignment: HorizontalAlignment
-    /// Set to let the heading sort. The first click uses this comparator as it is; the next turns it round.
+    /// Enables header sorting. First click applies the comparator as given; subsequent clicks reverse it.
     var sort: KeyPathComparator<Row>?
-    /// The column this one is drawn under when the list is too narrow for it to have a column of its own.
+    /// Host column when this one has to fold.
     var foldsInto: ID?
-    /// Which column folds first when room runs out: the lowest. Ties fold from the right.
+    /// Lowest folds first; ties fold right-to-left.
     var foldOrder: Int
 
     init(_ id: ID, _ title: String, width: ConsoleColumnWidth, alignment: HorizontalAlignment = .leading,
@@ -97,14 +91,12 @@ struct ConsoleColumn<Row, ID: Hashable> {
     }
 }
 
-/// What a cell is told about where it is being drawn.
 struct ConsoleCell<ID: Hashable> {
     let column: ID
-    /// The room the cell has, in points: its column's width, or the width of the column it is folded under.
+    /// Column width, or the host's width when folded.
     let width: CGFloat
-    /// True when the column has no room of its own and the cell is drawn as a line under another column.
     let folded: Bool
-    /// The columns that are folded under this one right now.
+    /// Columns currently folded under this one.
     let holds: Set<ID>
 }
 
@@ -125,23 +117,22 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
     private var footer: AnyView?
     private var scope: AnyHashable?
 
-    /// The selection, when the screen keeps none of its own: the keys still need somewhere to be.
+    /// Fallback selection storage when the caller passes no binding; keyboard navigation still needs one.
     @State private var own: Row.ID?
-    /// Where the selected row is in `rows`, when that is known.
+    /// Cached index of the selection in `rows`.
     @State private var cursor: Int?
     @State private var memo = ConsoleListMemo<Row>()
-    /// The width a standing scroll bar takes from the rows; 0 when bars only show while scrolling.
+    /// Width taken by a legacy (always-visible) scroller; 0 for overlay scrollers.
     @State private var gutter: CGFloat = 0
     @FocusState private var focused: Bool
     @Environment(\.controlActiveState) private var window
 
     /// - Parameters:
-    ///   - rows: what to list, already filtered and sorted.
-    ///   - selection: the one selected row. Leave it out and the list keeps its own.
-    ///   - sort: written when a heading is clicked. Leave it out and no heading sorts.
-    ///   - label: what VoiceOver calls the list ("People").
-    ///   - rowLabel: what VoiceOver reads for a row, built from the row's data and starting with its name.
-    ///   - cell: what to draw for one row in one column.
+    ///   - rows: Already filtered and sorted.
+    ///   - selection: Omit to let the list own selection.
+    ///   - sort: Written on header click. Omit to disable sorting.
+    ///   - label: VoiceOver label for the list.
+    ///   - rowLabel: VoiceOver label per row; should start with the row's name (also used for type-to-select).
     init(_ rows: [Row], columns: [ConsoleColumn<Row, ID>], selection: Binding<Row.ID?>? = nil,
          sort: Binding<[KeyPathComparator<Row>]>? = nil, label: String, rowLabel: @escaping (Row) -> String,
          @ViewBuilder cell: @escaping (Row, ConsoleCell<ID>) -> Cell) {
@@ -154,44 +145,42 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
         self.cell = cell
     }
 
-    /// What a double-click on a row, or Return, does.
+    /// Double-click or Return.
     func onOpen(_ action: @escaping (Row) -> Void) -> ConsoleList {
         var list = self
         list.open = action
         return list
     }
 
-    /// Buttons for a row's right-click menu. VoiceOver is offered the same buttons as the row's actions, so
-    /// anything a cell can do with a click (Approve, Decline) belongs here too.
+    /// Context menu, also exposed as VoiceOver actions. Put any click-only cell action (Approve, Decline) here too.
     func rowMenu<Menu: View>(@ViewBuilder _ menu: @escaping (Row) -> Menu) -> ConsoleList {
         var list = self
         list.menu = { AnyView(menu($0)) }
         return list
     }
 
-    /// What the rows were chosen by (the filters and the search). When it changes the list starts again from
-    /// the top, unless the picked row is still listed: then that row is brought into view.
+    /// Identity of the current filter/search. A change scrolls to top unless the selection is still present, in
+    /// which case it is revealed.
     func scope<Key: Hashable>(_ key: Key) -> ConsoleList {
         var list = self
         list.scope = AnyHashable(key)
         return list
     }
 
-    /// A strip inside the card, above the headings.
+    /// Strip inside the card above the headers.
     func banner<Banner: View>(@ViewBuilder _ banner: () -> Banner) -> ConsoleList {
         var list = self
         list.banner = AnyView(banner())
         return list
     }
 
-    /// Shown in place of the headings and rows when there are no rows.
     func emptyState<Empty: View>(@ViewBuilder _ empty: () -> Empty) -> ConsoleList {
         var list = self
         list.empty = AnyView(empty())
         return list
     }
 
-    /// A line that stays at the foot of the card, under the rows: a count, say.
+    /// Pinned below the rows.
     func footer<Footer: View>(@ViewBuilder _ footer: () -> Footer) -> ConsoleList {
         var list = self
         list.footer = AnyView(footer())
@@ -202,14 +191,13 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
 
     var body: some View {
         let picked = self.picked
-        // A whole number that only changes when the list is handed a different array.
+        // Changes only when a different array is passed in.
         let generation = memo.note(rows)
-        // The same 15 as .panel() below, so the clip, the edge and the focus ring are one curve.
+        // Must match .panel()'s radius so clip, edge and focus ring share one curve.
         let card = RoundedRectangle(cornerRadius: 15, style: .continuous)
         GeometryReader { geo in
-            // With scroll bars set to always show (or a mouse plugged in), the bar takes about 15 points from the
-            // rows but not from the headings: the columns are fitted to what the rows really have, and the
-            // headings stop where the rows stop, so every heading stays over its column.
+            // A legacy scroller (~15 pt) narrows the rows but not the header, so fit columns to the row width to keep
+            // headers aligned.
             let layout = ConsoleListLayout.fit(columns, width: geo.size.width - gutter - ConsoleListMetrics.pad * 2)
             VStack(spacing: 0) {
                 if let banner {
@@ -239,8 +227,7 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
         .clipShape(card)
         .panel()
         .overlay {
-            // The list has the keys: a plain white edge, as on a field with the cursor in it. Only in the window
-            // that has the keyboard.
+            // Focus edge only in the key window.
             if (focused && window == .key) || ConsoleListMetrics.showsFocus {
                 card.strokeBorder(Color.fg.opacity(0.62), lineWidth: 1.25)
                     .background(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(Color.fg.opacity(0.1), lineWidth: 3).padding(-2))
@@ -257,7 +244,7 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(label), \(Format.plural(rows.count, "row", "rows"))")
         .accessibilityRotor("Rows") {
-            // Every row, not only the ones that have been drawn so far.
+            // Covers every row, not just the realised ones.
             ForEach(ConsoleListNumbered(rows: rows)) { item in
                 AccessibilityRotorEntry(Text(rowLabel(item.row)), id: item.id)
             }
@@ -267,36 +254,33 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
     private var hairline: some View { Rectangle().fill(Theme.line).frame(height: 1) }
 
     private func scroller(_ layout: ConsoleListLayout<ID>, picked: Row.ID?, width: CGFloat) -> some View {
-        // The row above the selected one drops its rule, so nothing runs along the top of the glass.
+        // The row above the selection drops its rule so nothing draws along the glass's top edge.
         let at = picked == nil ? nil : cursor.flatMap { $0 < rows.count && rows[$0].id == picked ? $0 : nil }
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    // One view for each row, so the stack can count and place rows it has not built.
+                    // One view per row so the lazy stack can measure and place unbuilt rows.
                     ForEach(ConsoleListNumbered(rows: rows)) { item in
                         ConsoleListRow(row: item.row, index: item.index, count: rows.count, columns: columns, layout: layout,
                                        selected: item.id == picked, ruled: item.index + 1 < rows.count && item.index + 1 != at,
                                        label: rowLabel, cell: cell, tap: tapped, open: open, menu: menu, memo: memo)
                     }
                 }
-                // What a standing scroll bar takes from the rows (nothing, when bars only show while scrolling).
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowsWidth in
                     let taken = max(0, (width - rowsWidth).rounded())
                     if taken != gutter { gutter = taken }
                 }
             }
-            // Margins of the scroll view, not padding on the rows: a jump to the first row then leaves the list
-            // exactly where it rests, instead of 4 points up. The foot margin is the height of the fade below, so
-            // the last row of all is read at full strength.
+            // Content margins rather than row padding: scrollTo(first) then lands exactly at rest instead of 4 pt high.
+            // Bottom margin equals the fade height so the last row is fully opaque.
             .contentMargins(.top, 4, for: .scrollContent)
             .contentMargins(.bottom, ConsoleListMetrics.fade, for: .scrollContent)
             .scrollContentBackground(.hidden)
-            // The window cuts the list wherever it happens to: the last points fade out, so a row cut through
-            // its second line reads as "more below" and no rule is left lying along the card's edge.
+            // Fade the clipped bottom edge so a cut row reads as "more below" and no rule sits on the card edge.
             .footFade(ConsoleListMetrics.fade)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { memo.viewport = $0 }
             .onChange(of: picked) { _, id in
-                // Picked with the keys, or from outside the list (a plot, another screen): bring it into view.
+                // Selection changed by keys or externally (plot, another screen).
                 if id != nil, let i = settle() { reveal(i, with: proxy) }
             }
             .onChange(of: scope) { _, _ in
@@ -304,7 +288,6 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
                 else if let first = rows.first { proxy.scrollTo(first.id, anchor: .top) }
             }
             .task {
-                // Opened with someone already picked.
                 if let i = settle() { reveal(i, with: proxy) }
             }
         }
@@ -318,15 +301,14 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
         if let selection { selection.wrappedValue = id } else { own = id }
     }
 
-    /// Where the selected row is. No search when the list itself made the selection.
+    /// Index of the selection; skips the linear search when the list made the selection itself.
     private func place() -> Int? {
         guard let id = picked else { return nil }
         if let cursor, cursor < rows.count, rows[cursor].id == id { return cursor }
         return rows.firstIndex { $0.id == id }
     }
 
-    /// Makes the selection and the rows agree: a selection that is not in the rows is cleared. Runs when the
-    /// list is handed different rows and when the selection changes. Gives the selected row's place, if any.
+    /// Clears a selection not in `rows`. Runs on rows and selection changes; returns the selection's index.
     @discardableResult private func settle() -> Int? {
         guard picked != nil else {
             if cursor != nil { cursor = nil }
@@ -341,11 +323,9 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
         return nil
     }
 
-    /// Scrolls the selected row into view. A row that is on screen, or next to one that is, moves the list no
-    /// further than it must: a click, or a step with an arrow key. Anything further off is a jump (Page Down, End,
-    /// typing a name, a pick from outside the list) and sets the row in the middle with its neighbours round it.
-    /// The jump is made by putting an earlier row at the top: SwiftUI builds the rows for where it first aims, and
-    /// aiming a far row at the middle or the foot of the list leaves a gap above it until the next scroll.
+    /// Minimal scroll for on-screen or adjacent rows; anything further is a jump that centres the row. Jumps aim
+    /// an earlier row at `.top`: aiming a distant row at center/bottom leaves a blank gap above it until the next
+    /// scroll, because SwiftUI only realises rows around the initial target.
     private func reveal(_ index: Int, with proxy: ScrollViewProxy) {
         let near = (max(index - 1, 0)...min(index + 1, rows.count - 1)).contains { memo.live.contains(rows[$0].id) }
         if near {
@@ -408,13 +388,13 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
         case .by(let n): next = place().map { min(max($0 + n, 0), last) } ?? (n > 0 ? 0 : last)
         }
         cursor = next
-        // A held key must not start an animation for every row it passes.
+        // Disable animations so a held arrow key doesn't animate every row it passes.
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) { pick(rows[next].id) }
     }
 
-    /// Letters typed quickly one after another jump to the first row that starts with them.
+    /// Type-to-select on `rowLabel` prefix.
     private func find(_ press: KeyPress) -> KeyPress.Result {
         guard !rows.isEmpty, press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
         let now = ProcessInfo.processInfo.systemUptime
@@ -433,17 +413,16 @@ struct ConsoleList<Row: Identifiable, ID: Hashable, Cell: View>: View {
 // MARK: The pieces
 
 private enum ConsoleListMetrics {
-    /// From the edge of the card to the first and last column.
+    /// Card edge to the first and last column.
     static let pad: CGFloat = 14
-    /// Between columns.
     static let gap: CGFloat = 12
-    /// How much of the foot of the rows fades out.
+    /// Height of the bottom fade.
     static let fade: CGFloat = 22
 
-    /// `--list-focus` draws the focus edge in a snapshot, where no window ever has the keys.
+    /// `--list-focus`: draw the focus edge in snapshots, where no window is key.
     #if DEBUG
     static let showsFocus = CommandLine.arguments.contains("--list-focus")
-    /// `--list-hover` draws the third row as it looks under the pointer.
+    /// `--list-hover`: render row 3 in its hover state.
     static let showsHover = CommandLine.arguments.contains("--list-hover")
     #else
     static let showsFocus = false
@@ -451,15 +430,14 @@ private enum ConsoleListMetrics {
     #endif
 }
 
-/// What the list remembers between passes that must not redraw anything when it changes.
+/// State that must not trigger redraws when it changes.
 @MainActor
 private final class ConsoleListMemo<Row: Identifiable> {
-    /// The array last handed in. Holding it keeps its storage alive, so "same storage" below can only mean
-    /// "same rows".
+    /// Retaining the last array keeps its buffer alive, so a storage-identity match implies the same rows.
     private var held: [Row] = []
     private var generation = 0
     var lastTap: (id: Row.ID, at: TimeInterval)?
-    /// The rows the list has built: those on screen, more or less.
+    /// Rows currently realised (roughly the visible ones).
     var live: Set<Row.ID> = []
     var typed = ""
     var typedAt: TimeInterval = 0
@@ -468,7 +446,7 @@ private final class ConsoleListMemo<Row: Identifiable> {
 
     nonisolated init() {}
 
-    /// A number that goes up each time the rows are a different array from the last. Constant time.
+    /// Increments when a different array is passed in. O(1).
     func note(_ rows: [Row]) -> Int {
         let same = held.count == rows.count && held.withUnsafeBufferPointer { a in
             rows.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
@@ -480,11 +458,11 @@ private final class ConsoleListMemo<Row: Identifiable> {
         return generation
     }
 
-    /// How many rows Page Up and Page Down move by: one less than fit, so the last one seen stays in sight.
+    /// Rows per Page Up/Down: one fewer than fit, so the last visible row stays in view.
     var page: Int { max(1, Int(viewport / max(rowHeight, 24)) - 1) }
 }
 
-/// The rows with their place in the list, made as they are asked for: nothing is copied or counted up front.
+/// Lazy (row, index) view over `rows`; nothing is copied up front.
 private struct ConsoleListNumbered<Row: Identifiable>: RandomAccessCollection {
     struct Item: Identifiable {
         let index: Int
@@ -502,13 +480,13 @@ private struct ConsoleListNumbered<Row: Identifiable>: RandomAccessCollection {
     subscript(i: Int) -> Item { Item(index: i, row: rows[i]) }
 }
 
-/// Which columns have a column of their own, how wide each is, and what is folded under it.
+/// Resolved layout: standing columns, their widths, and what folds under each.
 private struct ConsoleListLayout<ID: Hashable>: Equatable {
     struct Slot: Identifiable, Equatable {
-        /// The column's place in the list's columns.
+        /// Index into the list's columns.
         let column: Int
         let width: CGFloat
-        /// The columns drawn under this one, in their own order.
+        /// Folded columns, in declaration order.
         let folded: [Int]
         let holds: Set<ID>
         var id: Int { column }
@@ -522,7 +500,7 @@ private struct ConsoleListLayout<ID: Hashable>: Equatable {
         let places = Dictionary(columns.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         var folded = [Bool](repeating: false, count: n)
 
-        // The column a folded one ends up under: follow `foldsInto` to the first column that still stands.
+        // Follow `foldsInto` to the first standing column.
         func host(of i: Int) -> Int? {
             var at = i
             for _ in 0..<n {
@@ -534,11 +512,10 @@ private struct ConsoleListLayout<ID: Hashable>: Equatable {
         }
         func standing() -> [Int] { (0..<n).filter { !folded[$0] } }
         func held(by i: Int) -> [Int] { (0..<n).filter { folded[$0] && host(of: $0) == i } }
-        // A column is never narrower than the widest thing folded under it needs.
+        // A host is never narrower than the widest column folded into it.
         func least(_ i: Int) -> CGFloat { held(by: i).reduce(columns[i].width.least) { max($0, columns[$1].width.least) } }
         func need(_ cols: [Int]) -> CGFloat { cols.reduce(0) { $0 + least($1) } + gap * CGFloat(max(cols.count - 1, 0)) }
 
-        // Fold one column at a time until the rest fit.
         while need(standing()) > width {
             let able = standing().filter { host(of: $0) != nil }
             guard let next = able.min(by: { (columns[$0].foldOrder, -$0) < (columns[$1].foldOrder, -$1) }) else { break }
@@ -549,7 +526,7 @@ private struct ConsoleListLayout<ID: Hashable>: Equatable {
         var widths = cols.map(least)
         var spare = width - need(cols)
         if spare > 0 {
-            // Share out what is left among the columns that stretch, until each has all it will take.
+            // Distribute remaining width among flexible columns until each hits its max.
             var open = cols.indices.filter { columns[cols[$0]].width.weight > 0 && widths[$0] < columns[cols[$0]].width.most }
             while spare > 0.5, !open.isEmpty {
                 let total = open.reduce(CGFloat(0)) { $0 + columns[cols[$1]].width.weight }
@@ -564,7 +541,7 @@ private struct ConsoleListLayout<ID: Hashable>: Equatable {
                 if given < 0.01 { break }
             }
         } else if spare < 0 {
-            // Narrower than everything folded can stand: every column gives way a little. None is dropped.
+            // Too narrow even after folding: shrink every column proportionally. Nothing is dropped.
             let room = max(width - gap * CGFloat(cols.count - 1), CGFloat(cols.count) * 24)
             let all = widths.reduce(0, +)
             if all > 0 { widths = widths.map { $0 * room / all } }
@@ -576,9 +553,8 @@ private struct ConsoleListLayout<ID: Hashable>: Equatable {
     }
 }
 
-/// The headings: wide capitals that sort. A folded column's heading follows the heading it is folded into, on the
-/// same line when there is room and under it when there is not, so every heading that sorts can still be reached
-/// and the second line of a row is named.
+/// Sortable headers. A folded column's header follows its host's, inline when it fits and wrapped otherwise,
+/// so every sortable column stays reachable and the second row line stays labelled.
 private struct ConsoleListHeader<Row, ID: Hashable>: View {
     let columns: [ConsoleColumn<Row, ID>]
     let layout: ConsoleListLayout<ID>
@@ -615,9 +591,9 @@ private struct ConsoleListHeader<Row, ID: Hashable>: View {
 
 private struct ConsoleListHeading: View {
     let title: String
-    /// Set when the list is in this column's order.
+    /// Non-nil when the list is sorted by this column.
     let order: SortOrder?
-    /// A column's own heading. Headings folded under it are a step quieter.
+    /// True for the column's own header; folded headers render quieter.
     let lead: Bool
     let action: (() -> Void)?
     @State private var hover = false
@@ -626,7 +602,7 @@ private struct ConsoleListHeading: View {
     var body: some View {
         if let action {
             Button(action: action) {
-                // A taller target than the words themselves, without moving them.
+                // Larger hit target without shifting the text.
                 words.padding(.vertical, 6).contentShape(Rectangle()).padding(.vertical, -6)
             }
             .buttonStyle(.plain)
@@ -653,8 +629,7 @@ private struct ConsoleListHeading: View {
     }
 }
 
-/// One row: a cell for each column that stands, with whatever is folded under it. It is handed everything it
-/// shows; the pointer resting on it redraws this row and no other.
+/// One row. Receives everything it draws, so hover invalidates only this row.
 private struct ConsoleListRow<Row: Identifiable, ID: Hashable, Cell: View>: View {
     let row: Row
     let index: Int
@@ -662,7 +637,6 @@ private struct ConsoleListRow<Row: Identifiable, ID: Hashable, Cell: View>: View
     let columns: [ConsoleColumn<Row, ID>]
     let layout: ConsoleListLayout<ID>
     let selected: Bool
-    /// Whether a hairline is ruled under the row.
     let ruled: Bool
     let label: (Row) -> String
     let cell: (Row, ConsoleCell<ID>) -> Cell
@@ -693,7 +667,7 @@ private struct ConsoleListRow<Row: Identifiable, ID: Hashable, Cell: View>: View
             }
         }
         .padding(.horizontal, ConsoleListMetrics.pad).padding(.vertical, 9)
-        // Comfortable at any text size, and taller whenever a cell needs more lines: never a fixed height.
+        // Min height scales with text size; rows grow to fit wrapped cells.
         .frame(maxWidth: .infinity, minHeight: 40 + 18 * scale, alignment: .leading)
         .background { ConsoleListRowGlass(selected: selected, hover: pointed) }
         .overlay(alignment: .bottom) {
@@ -716,7 +690,7 @@ private struct ConsoleListRow<Row: Identifiable, ID: Hashable, Cell: View>: View
     }
 }
 
-/// Glass under the pointer; lighter glass with a plain white edge on the selected row.
+/// Hover and selection background.
 private struct ConsoleListRowGlass: View {
     let selected: Bool
     let hover: Bool
@@ -733,7 +707,6 @@ private struct ConsoleListRowGlass: View {
     }
 }
 
-/// The right-click menu, when the screen gave one.
 private struct ConsoleListRowMenu<Row>: ViewModifier {
     let row: Row
     let menu: ((Row) -> AnyView)?
@@ -742,7 +715,7 @@ private struct ConsoleListRowMenu<Row>: ViewModifier {
     }
 }
 
-/// What VoiceOver can do with a row besides select it: open it, and whatever is in its menu.
+/// VoiceOver actions: open, plus the context-menu items.
 private struct ConsoleListRowActions<Row>: ViewModifier {
     let row: Row
     let open: ((Row) -> Void)?
@@ -761,7 +734,7 @@ private struct ConsoleListRowActions<Row>: ViewModifier {
 
 private struct ConsoleFoldDotKey: LayoutValueKey { static let defaultValue = false }
 
-/// The small dot between two things folded on to one line. The flow hides it at the start and end of a line.
+/// Separator between folded items; hidden at line starts and ends by the flow layout.
 private struct ConsoleFoldDot: View {
     var body: some View {
         Circle().fill(Theme.faint).frame(maxWidth: 2.5, maxHeight: 2.5)
@@ -770,11 +743,9 @@ private struct ConsoleFoldDot: View {
     }
 }
 
-/// What is folded under a column: set on one line with a dot between, and on to further lines when the column is
-/// too narrow, so nothing is cut off.
+/// Wrapping flow for folded items, dot-separated, so nothing is truncated.
 private struct ConsoleFoldFlow: Layout {
     var alignment: HorizontalAlignment = .leading
-    /// Between two things on a line, where the dot sits.
     var gap: CGFloat = 13
     var lineSpacing: CGFloat = 2
 
@@ -797,7 +768,7 @@ private struct ConsoleFoldFlow: Layout {
                 continue
             }
             let size = subviews[i].sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
-            // A cell that draws nothing takes no room and no dot.
+            // Empty cells take no space and no separator.
             guard size.width > 0.5, size.height > 0.5 else {
                 hidden.append(i)
                 continue

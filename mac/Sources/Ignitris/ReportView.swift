@@ -3,9 +3,8 @@ import Charts
 import IgnitrisCore
 import IgnitrisStore
 
-/// The results report: two US Letter pages, the same on screen, in the PDF and on paper. On screen the pages lie
-/// like sheets of paper on the glass. Beside them is a panel: send or print, what each page covers, and the result
-/// at a glance with the two groups drawn as slabs. On a narrow window the panel folds to one strip above the pages.
+/// Results report: two US Letter pages, identical on screen, in PDF and on paper. A side panel holds send/print,
+/// page contents and the result at a glance; on narrow windows it collapses to a strip above the pages.
 struct ReportView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -14,7 +13,7 @@ struct ReportView: View {
 
     @State private var page = 0
     @State private var tops = PageTops()
-    /// The zoom the person picked. nil shows the pages as wide as the table allows.
+    /// User-selected zoom; nil fits pages to the table width.
     @State private var zoomPick: CGFloat? = Desk.snapshotZoom
 
     var body: some View {
@@ -29,7 +28,7 @@ struct ReportView: View {
                     }
                 }
                 .task {
-                    // Only when the screens are drawn into pictures: `--page 2` opens on the second page.
+                    // Snapshot builds only: `--page 2` opens on the second page.
                     guard Desk.snapshotPage > 0, Desk.snapshotPage < ReportPages.count else { return }
                     page = Desk.snapshotPage
                     tops.hold = Date().addingTimeInterval(0.5)
@@ -37,11 +36,11 @@ struct ReportView: View {
                 }
             }
         }
-        // minWidth/minHeight 0: the wrapped text here must never set the window's minimum size.
+        // Zero minimums so wrapped text never drives the window's minimum size.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
     }
 
-    // MARK: Wide: the title and the table on the left, the panel on the right
+    // MARK: Wide layout
 
     private func wide(_ size: CGSize, _ pick: Binding<Int>) -> some View {
         let beside = Desk.column(for: size.width, scale)
@@ -81,12 +80,11 @@ struct ReportView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-            // The panel never scrolls with the pages. It shows as much as fits (the tallest drawing first), and
-            // scrolls on its own, with its scroller showing, only when even the leanest does not.
+            // The panel scrolls independently of the pages. ViewThatFits picks the richest variant that fits; only if the
+            // leanest overflows does it scroll, with a visible scroller.
             ViewThatFits(in: .vertical) {
-                // Each choice takes up what room is left over, so the column ends level with the pages beside it
-                // rather than a little short of them. A choice is only used when the one above it is too tall, so
-                // what is left over is never much: the drawing takes it all.
+                // Each variant absorbs leftover height so the column ends level with the pages; the slack is always small and
+                // goes to the drawing.
                 panel(Fit(drawing: 240, notes: true, grow: 170), pick)
                 panel(Fit(drawing: 204, notes: true, grow: 150), pick)
                 panel(Fit(drawing: 204, grow: 150), pick)
@@ -105,13 +103,12 @@ struct ReportView: View {
         .padding(.horizontal, Desk.outer).padding(.top, PageSize.top).padding(.bottom, 16)
     }
 
-    /// How much the panel shows: how tall the drawing of the two groups is (nil leaves it out), whether each page
-    /// has a line saying what is on it, and whether the total and the two tiles are the short kind.
+    /// Panel density: group drawing height (nil omits it), per-page notes, and compact totals and tiles.
     private struct Fit {
         var drawing: CGFloat?
         var notes = false
         var compact = false
-        /// Spare room the drawing takes up, so the column ends level with the pages.
+        /// Extra height absorbed by the drawing so the column ends level with the pages.
         var grow: CGFloat = 0
     }
 
@@ -123,7 +120,7 @@ struct ReportView: View {
                 exportButton(wide: true)
                 printButton(wide: false)
             }
-            // The gain, its range and the fee are shown once there are enough people behind them to mean anything.
+            // Gain, range and fee appear only once the sample supports them.
             if let lead, let e = ws.estimate(lead), standing.hasResult {
                 Glance(ws: ws, prog: lead, e: e, drawing: fit.drawing, compact: fit.compact, grow: fit.grow)
                 HStack(spacing: 12) {
@@ -139,7 +136,7 @@ struct ReportView: View {
         .fixedSize(horizontal: false, vertical: fit.grow == 0)
     }
 
-    // MARK: Narrow: the title and the controls stay put, the numbers scroll away above the pages
+    // MARK: Narrow layout
 
     private func narrow(_ size: CGSize, _ pick: Binding<Int>) -> some View {
         let fit = Desk.fit(for: size.width, scale)
@@ -246,7 +243,6 @@ struct ReportView: View {
 
     private func feeTile(_ prog: Program, _ e: Estimate, compact: Bool = false) -> some View {
         let label = "Ignitris fee to date", value = Format.usd(ws.fee(prog))
-        // Nothing is owed until the gain is proven.
         let detail = ws.proven(prog) ? "\(Format.pct(ws.meta.feeShare, 0)) of the low end of the likely gain" : "Nothing is owed until the gain is proven"
         return Group {
             if compact {
@@ -260,12 +256,12 @@ struct ReportView: View {
         }
     }
 
-    /// The days the report covers, in a few words.
+    /// Report date range, briefly.
     private func covers(_ prog: Program?) -> String {
-        // Each date stays whole on its line.
+        // Non-breaking spaces keep each date on one line.
         func whole(_ s: String) -> String { s.replacingOccurrences(of: " ", with: "\u{00A0}") }
         let cal = ws.clock.calendar
-        // A stretch that began today is a single day; one that crosses a new year names both years.
+        // A range starting today is one day; one spanning a new year names both years.
         if let prog, let from = ws.start(prog), !cal.isDate(from, inSameDayAs: ws.asOf) {
             let sameYear = cal.component(.year, from: from) == cal.component(.year, from: ws.asOf)
             return "\(whole(sameYear ? Format.day(from) : Format.dayYear(from))) to \(whole(Format.dayYear(ws.asOf)))."
@@ -273,18 +269,18 @@ struct ReportView: View {
         return "As of \(whole(Format.dayYear(ws.asOf)))."
     }
 
-    // MARK: Which page is in view
+    // MARK: Page in view
 
     private func jump(to p: Int, with proxy: ScrollViewProxy) {
         page = p
-        // While the table slides to the page, the pages passing by must not change the pick back.
+        // Suppress pick updates from pages scrolling past during the programmatic scroll.
         tops.hold = Date().addingTimeInterval(0.6)
         withAnimation(reduceMotion || AppModel.isSnapshot ? nil : .easeInOut(duration: 0.4)) {
             proxy.scrollTo(Desk.id(p), anchor: .top)
         }
     }
 
-    /// A page's top edge moved. The page in view is the last one whose top has come up past the reach line.
+    /// The page in view is the last one whose top has crossed the reach line.
     private func moved(_ i: Int, to y: CGFloat) {
         tops.y[i] = y
         guard Date() >= tops.hold else { return }
@@ -293,8 +289,7 @@ struct ReportView: View {
     }
 }
 
-/// The line under a tile's number. It always keeps room for two lines, so the numbers of two tiles side by side
-/// sit on one line whether their words wrap or not.
+/// Tile detail line. Always reserves two lines so adjacent tile numerals share a baseline.
 private struct TileDetail: View {
     let text: String
     var body: some View {
@@ -306,60 +301,57 @@ private struct TileDetail: View {
     }
 }
 
-/// Where each page's top edge is on the table. Kept out of the view's state so scrolling redraws nothing until the
-/// page in view changes.
+/// Page top offsets, held outside view state so scrolling invalidates nothing until the visible page changes.
 @MainActor
 private final class PageTops {
     var y: [Int: CGFloat] = [:]
     var hold = Date.distantPast
 }
 
-/// The measurements of the report screen.
+/// Report screen metrics.
 private enum Desk {
     static let space = "report.table"
     static let lede = "Two pages to print or send to a partner. They show the same numbers as the app."
     static var paper: String { "\(Format.plural(ReportPages.count, "page", "pages")) · US Letter" }
-    /// The panel of numbers at standard text, and the widest it grows on a wide window.
+    /// Panel width at standard text size.
     static let column: CGFloat = 344
     static let columnMax: CGFloat = 430
-    /// The gap between the table and the panel, and the space around both (the same as every other page).
+    /// Table-to-panel gap and outer padding, matching other pages.
     static let gap: CGFloat = 16
     static let outer: CGFloat = PageSize.side
-    /// The least room either side of a page.
+    /// Minimum space either side of a page.
     static let margin: CGFloat = 20
-    /// How far outside a page its corner marks sit.
+    /// Corner mark offset outside a page.
     static let mark: CGFloat = 7
-    /// A page's top edge counts as in view once it is this close to the top of the table.
+    /// Distance from the table top at which a page counts as in view.
     static let reach: CGFloat = 240
-    /// The zooms the plus and minus buttons stop at.
+    /// Zoom stops for the plus/minus buttons.
     static let steps: [CGFloat] = [1, 1.25, 1.5, 1.75, 2]
 
     static func id(_ page: Int) -> String { "report.page.\(page)" }
 
-    /// The panel is wider at larger text, so its tiles and buttons keep their room.
+    /// Panel widens with text scale so tiles and buttons keep their room.
     static func column(for width: CGFloat, _ scale: CGFloat) -> CGFloat {
         let least = leastColumn(scale)
         return min(max(columnMax, least), max(least, (width * 0.3).rounded()))
     }
 
-    /// The narrowest the panel can be and still hold its largest number whole at this text size.
+    /// Narrowest panel that keeps its largest numeral unclipped at this scale.
     static func leastColumn(_ scale: CGFloat) -> CGFloat { (column + 200 * (min(scale, 1.4) - 1)).rounded() }
 
-    /// The least room for a page at full size with the panel beside it. Narrower than this and the panel folds
-    /// to a strip above the pages.
+    /// Minimum width for a full-size page beside the panel; below it the panel collapses to a strip.
     static func sideBySide(_ scale: CGFloat) -> CGFloat {
         ReportPages.size.width + margin * 2 + gap + leastColumn(scale) + outer * 2
     }
 
-    /// Fit to width: pages are never shown smaller than they print, and with room to spare they grow until the
-    /// words on the paper are as large as the words in the app at this text size (the paper's are two thirds the
-    /// size), so the print is easy to read.
+    /// Fit-to-width zoom: never below print size, and with spare room grown until paper text (2/3 of UI size) matches
+    /// UI text at this scale.
     static func fit(for width: CGFloat, _ scale: CGFloat) -> CGFloat {
         let z = min(max((width - margin * 2) / ReportPages.size.width, 1), 1.5 * scale, 2)
         return (z * 100).rounded(.down) / 100
     }
 
-    // Only when the screens are drawn into pictures (development builds): `--zoom 150` and `--page 2`.
+    // Snapshot builds only: `--zoom 150` and `--page 2`.
     @MainActor private static func snapshotNumber(_ name: String) -> Double? {
         guard AppModel.isSnapshot else { return nil }
         let a = CommandLine.arguments
@@ -372,8 +364,8 @@ private enum Desk {
 
 // MARK: Title and controls
 
-/// The title of the screen on a narrow window, drawn like `PageHeader`. The controls go beside the title when they
-/// fit there, and on lines of their own under the sentence when they do not (larger text). None is ever cut.
+/// Narrow-window title styled like `PageHeader`. Controls sit beside the title when they fit, otherwise on their
+/// own lines below; never truncated.
 private struct NarrowHeader<Controls: View>: View {
     @ViewBuilder var controls: Controls
 
@@ -399,11 +391,10 @@ private struct NarrowHeader<Controls: View>: View {
             if beside {
                 Text(Desk.lede).textStyle(.body).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                    // The sentence wraps to whatever width there is, so it must not count when the row is measured.
+                    // Zero ideal width so the wrapping sentence doesn't affect row measurement.
                     .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
             } else {
-                // No room beside the title (larger text): the controls take the sentence's place, so the pages
-                // keep as much of the window as they can.
+                // No room beside the title: controls replace the sentence to preserve page area.
                 ChipFlow(spacing: 8) { controls }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
@@ -412,7 +403,7 @@ private struct NarrowHeader<Controls: View>: View {
     }
 }
 
-/// How large the pages are shown: smaller, the size now, larger. A click on the size goes back to fit-to-width.
+/// Zoom out, current size, zoom in. Clicking the size resets to fit-to-width.
 private struct ZoomControl: View {
     let zoom: CGFloat
     let fit: CGFloat
@@ -423,8 +414,7 @@ private struct ZoomControl: View {
     private var higher: CGFloat? { ([fit] + Desk.steps).filter { $0 > zoom + 0.004 }.min() }
 
     var body: some View {
-        // The same box as the page tabs beside it (see Segments): their corner, fill and edge, and their height,
-        // which comes from the same letters with the same room round them. It was a taller pill next to a box.
+        // Matches the Segments page tabs beside it: corner, fill, border and text-derived height.
         let box = RoundedRectangle(cornerRadius: 9, style: .continuous)
         HStack(spacing: 0) {
             step("minus", "Show the pages smaller", to: lower)
@@ -441,7 +431,6 @@ private struct ZoomControl: View {
             .accessibilityHint("Fits the pages to the width")
             step("plus", "Show the pages larger", to: higher)
         }
-        // As tall as the number and its room: the two steps stretch to that.
         .fixedSize()
         .padding(3)
         .background(Color(hex: 0x1C1D21), in: box)
@@ -455,7 +444,7 @@ private struct ZoomControl: View {
         } label: {
             Glyph(icon, size: 11 * scale)
                 .foregroundStyle(target == nil ? Theme.faint.opacity(0.5) : Theme.text)
-                // At least 40 wide, so the step is an easy click and not a 26-point sliver.
+                // 40pt minimum hit target.
                 .frame(width: max(40, 26 * scale)).frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
@@ -466,20 +455,19 @@ private struct ZoomControl: View {
     }
 }
 
-// MARK: The panel beside the pages
+// MARK: Side panel
 
-/// What is on each page of the report.
+/// Report page titles and summaries.
 private let reportContents: [(title: String, note: String)] = [
     ("Results", "Extra value, the chart and every program"),
     ("How it is measured", "The comparison group, the fee, fairness and the audit trail"),
 ]
 
-/// Send or print, and what each page covers. A click on a page's line turns the table to it; the page in view is
-/// marked with a plain white edge.
+/// Send/print and page contents. Clicking a line scrolls to that page; the visible page gets a white outline.
 private struct SendCard<Buttons: View>: View {
     let covers: String
     @Binding var page: Int
-    /// Whether there is room for the line under each page's name.
+    /// Room for each page's summary line.
     var notes = true
     @ViewBuilder var buttons: Buttons
 
@@ -520,7 +508,7 @@ private struct SendCard<Buttons: View>: View {
     }
 }
 
-/// One page of the report as a line in the panel: its number, its name and what is on it.
+/// One report page as a panel line: number, title, summary.
 private struct ContentsLine: View {
     let number: Int
     let title: String
@@ -547,8 +535,7 @@ private struct ContentsLine: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // The line ends on the card's inset, where the two buttons above it end, with their corner and one
-            // plain hairline. It used to reach 6 points past them on each side.
+            // Inset to the card's content edge to align with the buttons above.
             .background(Color.fg.opacity(on ? 0.07 : hover ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.fg.opacity(on ? 0.34 : 0)))
             .contentShape(Rectangle())
@@ -562,18 +549,17 @@ private struct ContentsLine: View {
     }
 }
 
-/// The report in one card: the total so far with its likely range, then the two groups it was measured between,
-/// each as a slab as tall as what it gave away for every success. The slab Ignitris decided for is the one lit
-/// thing on the screen.
+/// Report glance card: total with likely range, then both groups as slabs sized by cost per success. The Ignitris
+/// slab is the only lit element.
 private struct Glance: View {
     let ws: Workspace
     let prog: Program
     let e: Estimate
-    /// Height of the drawing of the two groups. nil leaves the drawing out and keeps its two numbers.
+    /// Group drawing height; nil omits the drawing but keeps its numbers.
     var drawing: CGFloat?
-    /// A smaller total, where the panel is short of room and the drawing needs it more.
+    /// Smaller total when the panel is short and the drawing needs the room.
     var compact = false
-    /// Spare room the drawing may take, so the card ends level with the pages beside it.
+    /// Extra height the drawing may absorb so the card ends level with the pages.
     var grow: CGFloat = 0
 
     var body: some View {
@@ -582,8 +568,7 @@ private struct Glance: View {
                 Text("Extra value from \(prog.name.lowercased())").eyebrow()
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
-                // Pulled out by the 9 points of air at the side of its 30-point button, so the drawing itself ends on
-                // the card's inset, as on the Overview.
+                // Offset by the 9pt padding inside its 30pt button so the drawing ends on the card inset, as on Overview.
                 if let f = ShareFigures.impact(ws) {
                     ShareResultButton(figures: f).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                         .padding(.trailing, -9)
@@ -607,7 +592,7 @@ private struct Glance: View {
         let mine = e.ignitris.givenPerSuccess, theirs = e.control.givenPerSuccess
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
-                // The bar beside the caption of the one lit thing.
+                // Sheen bar marks the caption of the lit element.
                 if drawing != nil { SheenBar(height: 11) } else { EyebrowTick() }
                 Text("Given per \(prog.successNoun)").eyebrow(Theme.text)
             }
@@ -626,7 +611,7 @@ private struct Glance: View {
         }
     }
 
-    /// What to write on the difference between the two groups, such as "55% less".
+    /// Label for the gap between groups, e.g. "55% less".
     static func gap(_ mine: Double, _ theirs: Double) -> String? {
         guard theirs > 0, mine != theirs else { return nil }
         let less = 1 - mine / theirs
@@ -646,7 +631,7 @@ private struct Glance: View {
     }
 }
 
-/// The program's stage as a chip, and since when: "Proven since Nov 1".
+/// Stage chip with its start date: "Proven since Nov 1".
 private struct StageLine: View {
     let ws: Workspace
     let prog: Program
@@ -671,8 +656,8 @@ private struct StageLine: View {
 }
 
 extension Workspace {
-    /// A program's stage as the report shows it. One read list by list is proven as soon as its own results say
-    /// so and "Running" until then; one a gym can't run from files has not started.
+    /// Stage as shown on the report. List-based programs are "Running" until their own results prove them; programs a
+    /// gym can't run from files are not started.
     func shownStage(_ p: Program) -> (stage: Stage, label: String) {
         let s = stage(p)
         if p.proofs != nil {
@@ -683,8 +668,7 @@ extension Workspace {
     }
 }
 
-/// On a gym's own report while there is no gain to show: what has happened so far and the plain counts behind it,
-/// in the place of the total and the two groups.
+/// Gym report before there is a gain: progress so far and its counts, in place of the total and groups.
 private struct NotYetCard: View {
     let ws: Workspace
     let prog: Program?
@@ -726,8 +710,7 @@ private struct NotYetCard: View {
     }
 }
 
-/// The glance on a narrow window: one strip above the pages. The total with its likely range, then the two tiles.
-/// At the largest text the tiles go on a line of their own.
+/// Narrow-window glance strip: total with range, then two tiles (on their own line at the largest text sizes).
 private struct GlanceStrip<Tiles: View>: View {
     let ws: Workspace
     let prog: Program
@@ -766,7 +749,7 @@ private struct GlanceStrip<Tiles: View>: View {
     }
 }
 
-/// A short tile for a strip: the kit's `StatTile` at a third of the height.
+/// Compact strip tile: `StatTile` at one third height.
 private struct CompactTile: View {
     let label: String
     let value: String
@@ -781,7 +764,7 @@ private struct CompactTile: View {
                 Text(label).textStyle(.eyebrow).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // The tile numeral at seven tenths of its size.
+            // Tile numeral at 70% size.
             Numeral(value, style: .tile, tone: Theme.text)
                 .environment(\.textScale, scale * 0.7)
                 .padding(.top, 3)
@@ -796,40 +779,38 @@ private struct CompactTile: View {
     }
 }
 
-/// The two groups as slabs on one floor: on the left the group kept on today's offer, plain graphite; on the right
-/// the group Ignitris decided for, lit and carrying the eyes. Each is as tall as what it gave away for every
-/// success, and the drop between their tops is measured off between them. Their names are on plates above, each
-/// joined to its slab by a leader.
+/// Both groups as slabs on one floor: control (left, graphite) and Ignitris (right, lit, with eyes). Heights are
+/// cost per success, with the difference dimensioned between them. Plates on leaders name each group.
 private struct GroupPair: View {
     let ignitris: Double
     let today: Double
-    /// What to write on the difference, such as "55% less".
+    /// Gap label, e.g. "55% less".
     var gap: String? = nil
     var height: CGFloat = 164
-    /// How far it may grow past `height` when the column has room to spare. Zero keeps it fixed.
+    /// Extra growth allowed past `height` when the column has slack; zero fixes it.
     var grow: CGFloat = 0
     @Environment(\.textScale) private var scale
 
     var body: some View {
-        // The room a name plate takes at the top, and the leader under it.
+        // Plate plus leader height.
         let plate = 14 * scale + 10
         ZStack(alignment: .top) {
             Canvas { ctx, size in
                 let w = size.width / 2
                 let head = plate + 12
                 let side = min(w * 0.36, 60, (size.height - head) * 0.34)
-                // Room under the slabs for the pads they stand on and for the pool of light round the lit one.
+                // Room below the slabs for pads and the lit slab's glow.
                 let base = (size.height - side * 0.73 - 2).rounded()
                 let room = max(12, base - side * Iso.cy - head)
                 let top = max(ignitris, today, 0.01)
                 func tall(_ v: Double) -> CGFloat { (6 + CGFloat(max(v, 0) / top) * (room - 6)).rounded() }
-                // On whole points, so the hairlines and the small squares of the leaders are drawn sharp.
+                // Pixel-aligned so hairlines and leader squares stay crisp.
                 let a = CGPoint(x: (w * 0.5).rounded(), y: base), b = CGPoint(x: (w * 1.5).rounded(), y: base)
                 let ha = tall(today), hb = tall(ignitris)
-                // Half the width of a slab as drawn, to the rounded tips of its corners.
+                // Half the drawn slab width, to its rounded corners.
                 let reach = Iso.footprint(side: side, corner: side * 0.2, at: .zero).boundingRect.width / 2
 
-                // The floor: a pad under each slab and a dashed line joining them.
+                // Floor: pads plus a dashed connector.
                 var pads = Path()
                 pads.addPath(Iso.footprint(side: side * 1.34, corner: side * 0.3, at: a))
                 pads.addPath(Iso.footprint(side: side * 1.34, corner: side * 0.3, at: b))
@@ -841,12 +822,12 @@ private struct GroupPair: View {
                 Iso.draw(IsoSlab(center: a, side: side, height: ha, look: .solid), in: &ctx)
                 Iso.draw(IsoSlab(center: b, side: side, height: hb, look: .lit, glyph: .eyes), in: &ctx)
 
-                // Leaders from the plates down to the far corner of each slab's top.
+                // Leaders from plates to each slab's far top corner.
                 for (c, h) in [(a, ha), (b, hb)] {
                     Iso.leader(from: CGPoint(x: c.x, y: plate), to: CGPoint(x: c.x, y: (c.y - h - side * Iso.cy * 0.74).rounded()), in: &ctx)
                 }
 
-                // The drop from the taller top to the shorter one, measured off in the air between the slabs.
+                // Height difference dimensioned between the slabs.
                 let (low, high, lowH, highH) = ha <= hb ? (a, b, ha, hb) : (b, a, hb, ha)
                 guard highH - lowH > 8 else { return }
                 let toLow: CGFloat = low.x > high.x ? 1 : -1
@@ -862,7 +843,7 @@ private struct GroupPair: View {
                 post.move(to: CGPoint(x: xPost - 4, y: yLow)); post.addLine(to: CGPoint(x: xPost + 4, y: yLow))
                 ctx.stroke(post, with: .color(Color.fg.opacity(0.85)), lineWidth: 1)
                 if let gap, yLow - yHigh >= 18 * scale {
-                    // Beside the post, in the clear air above the dashed line.
+                    // Label beside the post, above the dashed line.
                     let words = ctx.resolve(Text(gap).font(.ig(12.5 * scale, .medium)).foregroundColor(Theme.text))
                     let room = abs(low.x - toLow * reach - xPost) - 10
                     if words.measure(in: size).width <= room + reach * 0.9 {
@@ -882,9 +863,9 @@ private struct GroupPair: View {
     }
 }
 
-// MARK: The table the pages lie on
+// MARK: Table
 
-/// The surface the pages lie on: a darker pane of the glass, lit from above, ruled like a cutting mat.
+/// Page backdrop: darker glass, top-lit, ruled like a cutting mat.
 private struct TableGround: View {
     var body: some View {
         ZStack {
@@ -899,9 +880,8 @@ private struct TableGround: View {
     }
 }
 
-/// One page on the table: its number above it, hairline marks at its corners, and dashed guides up to the page
-/// before. The paper itself is exactly what prints, in a warmer white than the printer's; `zoom` only enlarges
-/// the view of it.
+/// Page on the table: number above, corner marks, dashed guides to the previous page. The paper is the print
+/// output in a warmer white; `zoom` only scales the view.
 private struct PaperOnTable<Paper: View>: View {
     let index: Int
     let zoom: CGFloat
@@ -917,8 +897,7 @@ private struct PaperOnTable<Paper: View>: View {
             }
             .padding(.top, index == 0 ? 18 : 34).padding(.bottom, 14)
             .overlay { if index > 0 { Guides().padding(.horizontal, -Desk.mark) } }
-            // The page is drawn at the size it is shown. Drawn at its printed size and then stretched, its letters
-            // were a picture pulled larger, and soft: here every letter is drawn afresh at the zoom.
+            // Rendered at display size, not scaled up from print size, so text stays sharp at any zoom.
             Canvas { ctx, _ in
                 guard let sheet = ctx.resolveSymbol(id: 0) else { return }
                 ctx.scaleBy(x: zoom, y: zoom)
@@ -930,10 +909,10 @@ private struct PaperOnTable<Paper: View>: View {
                     .tag(0)
             }
                 .frame(width: w, height: h, alignment: .topLeading)
-                // A drawing has no words for VoiceOver: it reads the page itself.
+                // Canvas has no accessibility content; expose the page view instead.
                 .accessibilityRepresentation { paper.environment(\.paperTone, Ink.warm) }
                 .background {
-                    // A sheet lying on glass: a soft shadow under it, and its own light spilling a little round it.
+                    // Soft shadow plus a slight glow around the sheet.
                     ZStack {
                         Rectangle().fill(Color.fg.opacity(0.16)).blur(radius: 38).padding(-6)
                         Rectangle().fill(Color.shade.opacity(0.6)).blur(radius: 14).offset(y: 10).padding(.horizontal, 6)
@@ -946,7 +925,7 @@ private struct PaperOnTable<Paper: View>: View {
     }
 }
 
-/// Hairline marks just outside the four corners of a page, and a tick at the middle of each edge.
+/// Hairline corner marks outside the page, plus a tick at each edge midpoint.
 private struct CornerMarks: View {
     var arm: CGFloat = 18
     var body: some View {
@@ -971,7 +950,7 @@ private struct CornerMarks: View {
     }
 }
 
-/// Dashed uprights joining the corner marks of one page to those of the next.
+/// Dashed verticals joining one page's corner marks to the next.
 private struct Guides: View {
     var body: some View {
         Canvas { ctx, size in
@@ -986,7 +965,7 @@ private struct Guides: View {
     }
 }
 
-// MARK: The pages
+// MARK: Pages
 
 enum ReportPages {
     static let size = CGSize(width: 612, height: 792)
@@ -1002,8 +981,7 @@ enum ReportPages {
     }
 }
 
-/// What the pages are printed in: graphite ink and its greys, and green for a proven result. Nothing on the paper
-/// is blue but the Ignitris eyes.
+/// Print palette: graphite and greys, green for proven. Only the Ignitris eyes are blue.
 private enum Ink {
     static let text = Color(fixed: 0x17181A)
     static let muted = Color(fixed: 0x5C5D61)
@@ -1011,15 +989,14 @@ private enum Ink {
     static let rule = Color(fixed: 0xD7D7DA)
     static let wash = Color(fixed: 0xF1F1F2)
     static let green = Color(fixed: 0x17784A)
-    /// The paper as it is printed, and as it is shown on screen: a little warm, so the sheet sits in the dark
-    /// window without glaring.
+    /// Paper colour; the on-screen tone is slightly warm to avoid glare against the dark window.
     static let paper = Color.white
     static let warm = Color(fixed: 0xF4F1EA)
 }
 
 private struct PaperToneKey: EnvironmentKey { static let defaultValue = Ink.paper }
 private extension EnvironmentValues {
-    /// The colour of the sheet. White unless the page is being shown on screen.
+    /// Sheet colour: white except on screen.
     var paperTone: Color {
         get { self[PaperToneKey.self] }
         set { self[PaperToneKey.self] = newValue }
@@ -1027,14 +1004,14 @@ private extension EnvironmentValues {
 }
 
 private extension View {
-    /// A caption on paper: small wide capitals, like the captions in the app.
+    /// Paper caption: small wide-tracked caps, matching the app.
     func paperCaption(_ color: Color = Ink.muted, size: CGFloat = 7) -> some View {
         font(.ig(size, .medium)).tracking(size * 0.07).foregroundStyle(color)
     }
 }
 
 private extension String {
-    /// The words of older entries, in the words the app uses now.
+    /// Legacy entry text mapped to current terminology.
     var inTodaysWords: String {
         var s = self
         for (old, new) in [("your current rule", "your usual offer"), ("the current rule", "your usual offer"), ("the current offer", "your usual offer"),
@@ -1046,7 +1023,7 @@ private extension String {
     }
 }
 
-/// A number on paper, set large and light with its sign, currency mark and cents stepped back, as in the app.
+/// Paper numeral: large and light, with sign, currency and cents de-emphasised, as in the app.
 private struct PaperNumeral: View {
     let value: String
     var size: CGFloat = 20
@@ -1084,7 +1061,7 @@ private struct PaperNumeral: View {
     }
 }
 
-/// The logo for paper: flat colours only, because gradients and soft light don't survive printing to PDF.
+/// Print logo: flat fills only, since gradients and soft light don't survive PDF output.
 private struct PrintedMark: View {
     let size: CGFloat
     var body: some View { MarkArtwork(size: size) }
@@ -1100,7 +1077,7 @@ private struct PageFrame<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center) {
-                // The mark alone: no wordmark beside it.
+                // Mark only, no wordmark.
                 PrintedMark(size: 13)
                     .accessibilityLabel("Ignitris")
                 Spacer()
@@ -1124,7 +1101,7 @@ private struct PageFrame<Content: View>: View {
     }
 }
 
-/// One of the four numbers across the first page: its caption, the number, and two short lines under it.
+/// One of the four first-page metrics: caption, number, two detail lines.
 private struct PaperMetric: View {
     let label: String, value: String, detail: [String]
     var body: some View {
@@ -1187,7 +1164,7 @@ private struct ReportPageOne: View {
                         key { Rectangle().fill(Ink.text.opacity(0.13)).frame(width: 12, height: 7) } text: { "Likely range" }
                     }
                     .padding(.top, 17)
-                    // The chart is the one thing on the page that can give up height, so a longer page still fits.
+                    // The chart is the only element that yields height, so longer pages still fit.
                     PaperChart(points: series, proven: proven).frame(minHeight: 82, maxHeight: 112).padding(.top, 5)
                         .layoutPriority(1)
                 }
@@ -1204,7 +1181,7 @@ private struct ReportPageOne: View {
             VStack(spacing: 0) {
                 let all = ws.snapshot.programs
                 row("Program", "Stage", "Gain", "Likely range", head: true)
-                // A gym's own running program first.
+                // Gym's running program first.
                 ForEach(sample ? all : all.filter { $0.proofs != nil } + all.filter { $0.proofs == nil }) { p in
                     let (stage, label) = ws.shownStage(p)
                     let standing = ws.standing(p)
@@ -1214,7 +1191,7 @@ private struct ReportPageOne: View {
                     } else if sample {
                         row(p.name, label, "\(Format.usdSigned(ws.simulate(p).gain, 2)) per \(p.person)", "Projected. Not started yet", stage: stage)
                     } else {
-                        // A gym's own report never carries a projected figure, or one from too few people.
+                        // A gym's own report never shows a projected or underpowered figure.
                         row(p.name, label, "\u{2013}", unmeasured(p, standing), stage: stage)
                     }
                 }
@@ -1222,7 +1199,7 @@ private struct ReportPageOne: View {
         }
     }
 
-    /// Why a gym's program has no figure yet.
+    /// Reason a gym program has no figure yet.
     private func unmeasured(_ p: Program, _ standing: Standing) -> String {
         guard p.proofs != nil else { return "Needs daily data from the gym’s system" }
         switch standing {
@@ -1234,7 +1211,7 @@ private struct ReportPageOne: View {
         }
     }
 
-    /// A gym's own first page while there is no gain to report: what has happened, and the plain counts behind it.
+    /// Gym first page before there is a gain: progress and its counts.
     @ViewBuilder private func notYet(_ p: Program?, _ standing: Standing) -> some View {
         let words = ResultWords(ws: ws, prog: p, today: String(ws.meta.asOf.prefix(10)))
         HStack(alignment: .firstTextBaseline) {
@@ -1249,7 +1226,7 @@ private struct ReportPageOne: View {
         if !cells.isEmpty { ruled(cells).padding(.top, 15) }
     }
 
-    /// The counts on a gym's first page before there is a gain: who was asked and when, then who came back.
+    /// Pre-gain counts: who was asked and when, then who returned.
     private func counts(_ p: Program?, _ standing: Standing) -> [PaperMetric] {
         guard let p, let l = p.lists else { return [] }
         let drifting = p.id == Drifting.programID
@@ -1280,7 +1257,7 @@ private struct ReportPageOne: View {
     private func summary(_ p: Program, _ e: Estimate, _ proven: Date?) -> String {
         let since = ws.start(p).map { "Since \(Format.day($0)), " } ?? ""
         let worth = "After the cost of offers, each \(p.person) Ignitris decided for was worth \(Format.usdSigned(e.diff, 2)) more (likely between \(Format.usdSigned(e.lo, 2)) and \(Format.usdSigned(e.hi, 2)))."
-        // A program read list by list counts only the lists whose 30 days have passed.
+        // List-based programs count only lists whose 30 days have elapsed.
         if let l = p.lists {
             let end = proven.map { " That range has been above zero since \(Format.day($0)), so the result is proven." }
                 ?? " That range still includes zero, so the result is not proven and nothing is owed."
@@ -1289,7 +1266,7 @@ private struct ReportPageOne: View {
         return "\(since)Ignitris has chosen the offer for \(Format.int(e.nt)) \(p.people) and kept a random \(Format.int(e.nc)) on your usual offer as a comparison group. \(worth)\(proven.map { " That range has been above zero since \(Format.day($0)), so the result is proven." } ?? "")"
     }
 
-    /// The same four numbers as the tiles on Today, ruled off like a line of a specification.
+    /// The Today tile metrics, ruled like a spec line.
     private func metrics(_ p: Program, _ e: Estimate) -> some View {
         let gap = e.rateGap
         let mine = e.ignitris.givenPerSuccess, theirs = e.control.givenPerSuccess
@@ -1307,7 +1284,7 @@ private struct ReportPageOne: View {
         return ruled(cells)
     }
 
-    /// Four numbers across the page, ruled off like a line of a specification.
+    /// Four ruled metrics across the page.
     private func ruled(_ cells: [PaperMetric]) -> some View {
         VStack(spacing: 0) {
             Rectangle().fill(Ink.text).frame(height: 0.75)
@@ -1360,7 +1337,7 @@ private struct ReportPageOne: View {
     }
 }
 
-/// A program's stage as a mark beside its name: full and green once proven, half for a pilot, a ring for a draft.
+/// Stage marker: filled green when proven, half for pilot, ring for draft.
 private struct StageDot: View {
     let stage: Stage
     var body: some View {
@@ -1378,8 +1355,7 @@ private struct StageDot: View {
     }
 }
 
-/// The gain over time, in ink: the likely range is a grey band, zero a dashed line, the gain a black line, and the
-/// morning the result was proven is ruled in green.
+/// Gain over time in ink: grey band for the likely range, dashed zero, black gain line, green rule on the day proven.
 private struct PaperChart: View {
     let points: [(date: Date, estimate: Estimate)]
     let proven: Date?
@@ -1442,7 +1418,7 @@ private struct PaperChart: View {
     }
 }
 
-/// A slab drawn flat for paper, with no gradients, so it prints as it looks.
+/// Flat slab for print, no gradients.
 private struct FlatSlab {
     var center: CGPoint
     var side: CGFloat
@@ -1454,9 +1430,9 @@ private struct FlatSlab {
     var box: CGRect { bottom.boundingRect }
     var reach: CGFloat { box.width / 2 }
     var walls: Path { bottom.union(Path(CGRect(x: box.minX, y: topCenter.y, width: box.width, height: height))) }
-    /// Everything to the right of the slab's middle: the half of the walls that is in shade.
+    /// Right half of the walls, drawn in shade.
     var rightHalf: RightOf { RightOf(x: center.x) }
-    /// Short slots near the far ends of the two walls.
+    /// Short vent slots near the far ends of both walls.
     var vents: Path {
         var p = Path()
         guard height >= 14 else { return p }
@@ -1472,15 +1448,14 @@ private struct FlatSlab {
     }
 }
 
-/// The part of a view to the right of a line.
+/// Region right of a vertical line.
 private struct RightOf: Shape {
     let x: CGFloat
     func path(in rect: CGRect) -> Path { Path(CGRect(x: x, y: rect.minY, width: max(rect.maxX - x, 0), height: rect.height)) }
 }
 
-/// The two groups on paper, in the same order as on screen: the comparison group kept on today's offer as a white
-/// slab, the group Ignitris decided for as a black one carrying the eyes. Each is as tall as what it gave away for
-/// every success, and a leader runs from each top to its numbers.
+/// Both groups on paper, in screen order: control as a white slab, Ignitris as a black one with eyes. Heights are
+/// cost per success; a leader runs from each top to its numbers.
 private struct PaperGroups: View {
     let prog: Program
     let e: Estimate
@@ -1499,23 +1474,21 @@ private struct PaperGroups: View {
         let gap = e.rateGap
         VStack(alignment: .leading, spacing: 7) {
             ZStack(alignment: .topLeading) {
-                // The floor.
                 Iso.footprint(side: side * 1.34, corner: side * 0.3, at: a.center).stroke(Ink.rule, lineWidth: 0.6)
                 Iso.footprint(side: side * 1.34, corner: side * 0.3, at: b.center).stroke(Ink.rule, lineWidth: 0.6)
                 Path { p in p.move(to: a.center); p.addLine(to: b.center) }
                     .stroke(Ink.faint, style: StrokeStyle(lineWidth: 0.6, dash: [2, 3]))
-                // Leaders: from the right-hand corner of each top to the bar beside its numbers. They run behind
-                // the slabs.
+                // Leaders from each top's right corner to the bar beside its numbers, drawn behind the slabs.
                 leader(from: a, to: textX - 9, into: 2...(height / 2 - 4))
                 leader(from: b, to: textX - 9, into: (height / 2 + 2)...(height - 4))
-                // Today's offer: paper white, outlined in ink.
+                // Control: white, ink outline.
                 a.walls.fill(Color.white)
                 a.walls.fill(Ink.wash).clipShape(a.rightHalf)
                 a.vents.stroke(Ink.faint, lineWidth: 0.6)
                 a.walls.stroke(Ink.text, lineWidth: 0.75)
                 a.top.fill(Color.white)
                 a.top.stroke(Ink.text, lineWidth: 0.75)
-                // Ignitris: solid ink, with the eyes in white on its top.
+                // Ignitris: solid ink, white eyes on top.
                 b.walls.fill(Color(fixed: 0x3A3B3F))
                 b.walls.fill(Ink.text).clipShape(b.rightHalf)
                 b.vents.stroke(Color.white.opacity(0.4), lineWidth: 0.6)
@@ -1547,8 +1520,7 @@ private struct PaperGroups: View {
         .position(s.topCenter)
     }
 
-    /// A hairline from the right-hand corner of a slab's top across to the bar beside its numbers. When the
-    /// corner is not level with the bar, the line steps down or up to it just before it arrives.
+    /// Hairline from a slab top's right corner to the numbers' bar, with a step when the two aren't level.
     private func leader(from s: FlatSlab, to x: CGFloat, into bar: ClosedRange<CGFloat>) -> some View {
         let start = CGPoint(x: s.center.x + s.reach, y: s.topCenter.y)
         let y = min(max(start.y, bar.lowerBound + 6), bar.upperBound - 6)
@@ -1563,14 +1535,14 @@ private struct PaperGroups: View {
         .stroke(Ink.muted, lineWidth: 0.5)
     }
 
-    /// The small square where a leader leaves its slab.
+    /// Square where a leader leaves its slab.
     private func corner(of s: FlatSlab) -> some View {
         Rectangle().fill(Color.white).frame(width: 4.5, height: 4.5)
             .overlay(Rectangle().strokeBorder(Ink.text, lineWidth: 0.75))
             .position(x: s.center.x + s.reach, y: s.topCenter.y)
     }
 
-    /// A group's numbers beside the drawing, with a bar down their left edge where the leader arrives.
+    /// Group numbers beside the drawing, with an edge bar where the leader lands.
     private func block(name: String, count: Double, amount: Double, extra: String?, strong: Bool) -> some View {
         HStack(spacing: 9) {
             Rectangle().fill(strong ? Ink.text : Ink.faint).frame(width: strong ? 1.6 : 0.8)
@@ -1595,7 +1567,7 @@ private struct ReportPageTwo: View {
     let sample: Bool
 
     var body: some View {
-        // A gym's own programs are read list by list, whether or not one is running yet.
+        // Gym programs are always list-based, running or not.
         let intro = ws.lead ?? (sample ? nil : ws.snapshot.setup?.program(Winback.programID))
         let e = intro.flatMap { ws.estimate($0) }
         let listed = !sample
@@ -1662,7 +1634,7 @@ private struct ReportPageTwo: View {
             if log.isEmpty {
                 para("No changes have been made yet.")
             } else {
-                // The newest seven, or as many of them as the page has room for.
+                // Newest seven, or as many as fit.
                 ViewThatFits(in: .vertical) {
                     ForEach(Array(stride(from: min(log.count, 7), through: 1, by: -1)), id: \.self) { n in
                         changes(Array(log.prefix(n)), of: log.count)
@@ -1704,8 +1676,8 @@ private struct ReportPageTwo: View {
         }
     }
 
-    /// The audit trail holds only what was done in this app. The list of changes above it also holds the history
-    /// that came with the gym's data, so the two are told apart in words.
+    /// The audit trail covers only in-app actions; the change list above also includes imported history, so the
+    /// wording distinguishes them.
     private func audit(_ l: LedgerCheck, listed: Bool) -> String {
         let how = "Every approval, change of offer and setting made in this app is written to an audit trail, each entry sealed to the one before it (SHA-256)."
         guard l.isIntact else { return "\(how) The audit trail did NOT pass its check when this report was made: change \(l.brokenAt ?? 0) has been altered." }
@@ -1724,8 +1696,7 @@ private struct ReportPageTwo: View {
 
     private let site = "location"
 
-    /// A gym's own result at each location: who did what in each group, and the gain per person with its likely
-    /// range once both groups there are large enough to tell anything.
+    /// Per-location result: group counts and per-person gain, with range once both groups are large enough.
     private func locations(_ prog: Program, _ clubs: [ClubTotals]) -> some View {
         let verb = prog.id == Drifting.programID ? "stayed" : "back"
         return VStack(spacing: 0) {
@@ -1744,7 +1715,7 @@ private struct ReportPageTwo: View {
                         Text(c.club).fontWeight(.medium).lineLimit(1)
                         Spacer(minLength: 6)
                         if let e, told {
-                            // One ink for every location: each is one of several looks, and green would call one proven.
+                            // Single ink for all locations: each is one of several looks, and green would imply a proven result.
                             Text("\(Format.usdSigned(e.lo)) to \(Format.usdSigned(e.hi))").foregroundStyle(Ink.text).fixedSize()
                         } else {
                             Text("Too few to tell").foregroundStyle(Ink.muted).fixedSize()
@@ -1760,7 +1731,7 @@ private struct ReportPageTwo: View {
         }
     }
 
-    /// Offers by age band. The share is of people given no offer at all, which should be alike in every band.
+    /// Offers by age band. The no-offer share should be similar across bands.
     private func fairness(_ rows: [FairnessRow]) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -1790,7 +1761,7 @@ private struct ReportPageTwo: View {
         .padding(.bottom, 12)
     }
 
-    /// How far apart the age bands are, worked out from the figures as they are printed in the table.
+    /// Age-band spread, computed from the figures as printed.
     private func spread(_ rows: [FairnessRow]) -> String? {
         guard rows.count > 1 else { return nil }
         let offers = rows.map { ($0.avgOffer * 100).rounded() / 100 }
@@ -1807,8 +1778,7 @@ private struct ReportPageTwo: View {
     }
 }
 
-/// Everyone counted, as one bar split between the two groups in proportion: solid ink for the people Ignitris
-/// decided for, hatched for the comparison group.
+/// Everyone counted as one proportional bar: solid for Ignitris, hatched for control.
 private struct PaperSplit: View {
     let prog: Program
     let e: Estimate
@@ -1850,7 +1820,7 @@ private struct PaperSplit: View {
     }
 }
 
-/// Fine diagonal lines across whatever room there is.
+/// Fine diagonal hatching filling the bounds.
 private struct Hatch: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()

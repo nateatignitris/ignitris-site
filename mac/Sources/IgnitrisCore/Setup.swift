@@ -1,8 +1,7 @@
 import Foundation
 
-// The answers a gym gives when it sets up Ignitris, and how they become a workspace.
-// While setup is open the answers are kept as a draft on disk. Once the gym starts, they are stored in
-// the workspace's snapshot, fixed and fingerprinted like everything else Ignitris keeps.
+// Onboarding answers and their conversion into a workspace snapshot. Persisted as an on-disk draft while
+// setup is open; on completion they are frozen into `Snapshot.setup` and fingerprinted with the rest.
 
 public enum SetupStep: Int, CaseIterable, Codable, Sendable, Identifiable {
     case gym, members, offers, review
@@ -19,8 +18,7 @@ public enum SetupStep: Int, CaseIterable, Codable, Sendable, Identifiable {
     }
 }
 
-/// The system that holds a gym's member records. Ignitris works from the member file each one exports, so any
-/// system will do; these are the ones whose files it knows, in the order a gym is offered them.
+/// Vendors with known export formats; any other system works via `.other`. Case order is picker order.
 public enum MemberSystem: String, CaseIterable, Codable, Sendable, Identifiable {
     case mindbody, abc, clubReady, clubAutomation, marianaTek, walla, arketa, glofox, zenPlanner, rockGymPro, redpoint, other
 
@@ -43,7 +41,7 @@ public enum MemberSystem: String, CaseIterable, Codable, Sendable, Identifiable 
         }
     }
 
-    /// Who mostly runs it, in a few words.
+    /// Picker subtitle: typical customer base.
     public var who: String {
         switch self {
         case .mindbody: "Studios and gyms"
@@ -59,8 +57,7 @@ public enum MemberSystem: String, CaseIterable, Codable, Sendable, Identifiable 
         }
     }
 
-    /// Which file to export from it, as one step: the report, and the setting that keeps former members in, as each
-    /// system's own help describes them. `named` is what the gym calls a system Ignitris doesn't know.
+    /// Export instructions per vendor docs, including the filter that keeps former members. `named` labels `.other`.
     public func exportStep(named: String = "your system") -> String {
         switch self {
         case .mindbody: "In Mindbody, export the Members report with every status. It arrives as an Excel file in Requested Reports."
@@ -78,7 +75,7 @@ public enum MemberSystem: String, CaseIterable, Codable, Sendable, Identifiable 
         }
     }
 
-    /// How many files its step asks for: more than one where members and memberships come out apart.
+    /// Expected file count; >1 where the vendor exports members and memberships separately.
     public var files: Int {
         switch self {
         case .clubReady: 3
@@ -87,13 +84,13 @@ public enum MemberSystem: String, CaseIterable, Codable, Sendable, Identifiable 
         }
     }
 
-    /// The system a workspace was set up with, from the name it keeps. Nil for one Ignitris doesn't know.
+    /// Reverse lookup from `Meta.system`; nil for unknown names.
     public static func named(_ name: String?) -> MemberSystem? {
         allCases.first { $0 != .other && $0.name == name }
     }
 }
 
-/// One offer a gym can make, priced from its own dues and joining fee.
+/// Offer priced from the gym's dues and joining fee.
 public struct Offer: Sendable, Hashable, Identifiable {
     public let id: String
     public let label: String
@@ -102,15 +99,14 @@ public struct Offer: Sendable, Hashable, Identifiable {
     init(_ id: String, _ label: String, _ cost: Double) { self.id = id; self.label = label; self.cost = cost }
 }
 
-/// How a gym wants one program run.
 public struct ProgramSetup: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var on: Bool
-    /// The offer most people get today, by offer id. "none" is no offer.
+    /// Incumbent offer ID; "none" for no offer.
     public var today: String
-    /// Offers the owner doesn't want Ignitris to use.
+    /// Offer IDs excluded by the owner.
     public var off: [String]
-    /// The most to give away in offers each month. nil means no limit.
+    /// Monthly spend cap; nil is unlimited.
     public var budget: Double?
 
     public init(id: String, on: Bool, today: String, off: [String] = [], budget: Double? = nil) {
@@ -118,7 +114,7 @@ public struct ProgramSetup: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// The plain words for one gym program.
+/// Static display copy for a program.
 public struct ProgramInfo: Sendable {
     public let name: String
     public let who: String
@@ -131,11 +127,11 @@ public struct ProgramInfo: Sendable {
     public let people: String
     public let valueLabel: String
     public let volumeLabel: String
-    /// Days after the offer before the result counts.
+    /// Days after the offer before an outcome is final.
     public let mature: Int
 }
 
-/// A location found by searching for it: its address as one line, and its spot on the map.
+/// Place-search result. Coordinates are filled lazily.
 public struct SetupPlace: Codable, Sendable, Equatable {
     public var address: String
     public var latitude: Double?
@@ -150,42 +146,41 @@ public struct SetupPlace: Codable, Sendable, Equatable {
 
 public struct GymSetup: Codable, Sendable, Equatable {
     public var step: SetupStep = .gym
-    /// The furthest step reached, so the step list can jump back and forth.
+    /// High-water mark for step navigation.
     public var reached: SetupStep = .gym
 
-    // Your gym
+    // Step: gym
     public var business = ""
     public var ownerName = ""
     /// "owner" or "manager".
     public var role = "owner"
     public var locations: [String] = []
-    /// The locations that were picked from the place search, by the name each has in `locations`: its address, and
-    /// where it stands on the map once that is known. One typed by hand has none.
+    /// Keyed by `locations` entry. Only place-search picks have one; hand-typed locations don't.
     public var places: [String: SetupPlace]?
     public var members: Int?
     public var dues: Double?
     public var joiningFee: Double?
-    /// How many months a member usually stays.
+    /// Typical membership length in months.
     public var stayMonths = 12
 
-    // Your members
+    // Step: members
     public var system: MemberSystem?
     public var otherSystem = ""
     public var siteID = ""
-    /// The Site ID as Mindbody knows it: spaces typed by mistake don't count.
+    /// `siteID` with whitespace removed.
     public var siteNumber: String { siteID.filter { !$0.isWhitespace } }
-    /// The name of the member file brought in, if any. The file itself is kept beside the draft.
+    /// Imported file name; the file is stored next to the draft.
     public var importFile: String?
-    /// For a member list read from several files: what reading those files found (see `MemberTable.carried`).
+    /// Multi-file imports only; see `MemberTable.carried`.
     public var importCarried: MemberTable.Carried?
-    /// Ignitris field (raw value) → column number in the file.
+    /// `MemberField.rawValue` -> column index.
     public var mapping: [String: Int] = [:]
 
-    // Offers and limits
+    // Step: offers
     public var programs: [ProgramSetup] = GymSetup.defaultPrograms
     public var approvalOver: Double? = 100
     public var approver = ""
-    /// Percent of people kept on today's offers so the gain can be proven.
+    /// Holdout percent.
     public var control = 20
     public var textsConsent = false
     public var easyCancel = false
@@ -208,8 +203,7 @@ public struct GymSetup: Codable, Sendable, Equatable {
         ProgramSetup(id: "drifting", on: false, today: "none"),
     ]
 
-    /// The shares a gym can keep on today's offers. One in two proves a gain with about a third fewer people than
-    /// one in five; the share is set once, before the first list, so every list is split the same way.
+    /// Holdout options. Fixed before the first round so pooled rounds share one split.
     public static let controlChoices = [10, 15, 20, 25, 30, 50]
 
     // MARK: Programs and offers
@@ -242,7 +236,6 @@ public struct GymSetup: Codable, Sendable, Equatable {
         }
     }
 
-    /// Every offer the program can make, priced from this gym's dues and joining fee.
     public func offers(_ id: String) -> [Offer] {
         let d = dues ?? 0, f = joiningFee ?? 0
         let none = Offer("none", "No offer", 0)
@@ -262,13 +255,13 @@ public struct GymSetup: Codable, Sendable, Equatable {
         }
     }
 
-    /// What most people get today. Falls back to no offer if the old choice no longer exists.
+    /// Falls back to "none" if the stored ID no longer exists.
     public func todayOffer(_ p: ProgramSetup) -> Offer {
         let all = offers(p.id)
         return all.first { $0.id == p.today } ?? all[0]
     }
 
-    /// The offers Ignitris may choose from: no offer and today's offer always, plus those the owner allows.
+    /// "none" and the incumbent are always allowed, regardless of `off`.
     public func allowedOffers(_ p: ProgramSetup) -> [Offer] {
         let today = todayOffer(p).id
         return offers(p.id).filter { $0.id == "none" || $0.id == today || !p.off.contains($0.id) }
@@ -276,8 +269,7 @@ public struct GymSetup: Codable, Sendable, Equatable {
 
     public var newMemberValue: Double { (joiningFee ?? 0) + (dues ?? 0) * Double(stayMonths) }
 
-    /// What one success is worth to the gym.
-    /// A member kept, by a save or on a drifting list, is worth half a usual stay of dues.
+    /// Retention successes (saves, drifting) are valued at half a typical stay; acquisitions at the full value.
     public func value(_ id: String) -> Double { id == "saves" || id == "drifting" ? (dues ?? 0) * Double(stayMonths) / 2 : newMemberValue }
 
     public func valueNote(_ id: String) -> String {
@@ -296,7 +288,6 @@ public struct GymSetup: Codable, Sendable, Equatable {
         return system.name
     }
 
-    /// Which file to export, as one step, for the system chosen.
     public var exportStep: String {
         (system ?? .other).exportStep(named: systemName)
     }
@@ -315,15 +306,14 @@ public struct GymSetup: Codable, Sendable, Equatable {
         mapping = Dictionary(uniqueKeysWithValues: m.map { ($0.key.rawValue, $0.value) })
     }
 
-    // MARK: Checking the answers
+    // MARK: Validation
 
-    /// Above these, an answer is almost surely a typo (an extra digit, a key held down), and offers priced from it
-    /// would be wrong. The biggest single clubs have about 10,000 members; the dearest memberships about $1,000 a month.
+    /// Typo guards (extra digit, held key). Largest real clubs are ~10k members; top-end dues ~$1k/month.
     public static let mostMembersPerLocation = 25_000
     public static let highestDues = 5_000.0
     public static let highestJoiningFee = 10_000.0
 
-    /// What still needs an answer before this step is done, in plain words. Empty when it's ready.
+    /// User-facing validation messages; empty when the step is complete.
     public func problems(_ step: SetupStep) -> [String] {
         var out: [String] = []
         switch step {
@@ -361,14 +351,13 @@ public struct GymSetup: Codable, Sendable, Equatable {
         return out
     }
 
-    /// The first step that still needs something, if any.
     public var firstUnfinished: SetupStep? {
         SetupStep.allCases.first { $0 != .review && !problems($0).isEmpty }
     }
 
-    // MARK: Becoming a workspace
+    // MARK: Snapshot
 
-    /// One sentence for the audit trail.
+    /// Audit-log line for `setupCompleted`.
     public var summary: String {
         let on = programs.filter(\.on).map { Self.info($0.id).name.lowercased() }
         return "Set up Ignitris for \(business.trimmed): \(Format.plural(locations.count, "location", "locations")), about "
@@ -385,8 +374,7 @@ public struct GymSetup: Codable, Sendable, Equatable {
         }
     }
 
-    /// One program as these answers describe it: its offers priced from the gym's dues and fee, what most people
-    /// get today, and what a success is worth. It starts with no people and no results.
+    /// Draft program with priced rungs and no population or results.
     public func program(_ p: ProgramSetup) -> Program {
         let info = Self.info(p.id)
         let allowed = allowedOffers(p)
@@ -400,8 +388,7 @@ public struct GymSetup: Codable, Sendable, Equatable {
                        volume: 0, volumeLabel: info.volumeLabel, population: [])
     }
 
-    /// The workspace's starting snapshot: the gym, its programs and limits, and these answers. People, offers
-    /// and results arrive later from the gym's data.
+    /// Initial snapshot; people, actions and results arrive from later imports.
     public func snapshot(now: Date, calendar: Calendar = WallClock.localCalendar) -> Snapshot {
         var budgets: [String: Double] = [:]
         for p in programs { if let b = p.budget, b > 0 { budgets[p.id] = b } }
@@ -419,12 +406,12 @@ public struct GymSetup: Codable, Sendable, Equatable {
 // MARK: Locations
 
 extension GymSetup {
-    /// Whether a location already has this name, whatever its capitals.
+    /// Case-insensitive, trimmed.
     public func hasLocation(_ name: String) -> Bool {
         locations.contains { $0.caseInsensitiveCompare(name.trimmed) == .orderedSame }
     }
 
-    /// Adds a location by the name typed. False when the name is empty or already in the list.
+    /// False when empty or duplicate.
     @discardableResult
     public mutating func addLocation(_ name: String) -> Bool {
         let n = name.trimmed
@@ -433,19 +420,18 @@ extension GymSetup {
         return true
     }
 
-    /// Adds a place picked from the search and returns the name it was given, or nil when it is already in the list.
+    /// Returns the assigned name, or nil if already present.
     ///
-    /// A place goes by its own name. A group's gyms often share one ("Larkhill Fitness" five times), so from the
-    /// second on each is told apart by its street: "Larkhill Fitness – River Rd". The first is renamed the same way
-    /// at that moment, so the list reads as one set.
+    /// Chains often share a name across sites, so duplicates get a street suffix ("Larkhill Fitness – River Rd"),
+    /// and the first one is retroactively suffixed too so the set stays consistent.
     @discardableResult
     public mutating func addPlace(title: String, address: String) -> String? {
         let t = title.trimmed, a = address.trimmed
         guard !t.isEmpty else { return nil }
-        // The same place a second time.
+        // Exact duplicate.
         if placeName(title: t, address: a) != nil { return nil }
         var name = t
-        // Shared once another location has the name, or once earlier ones were renamed for sharing it.
+        // Name collides with an existing location or an already-suffixed sibling.
         if hasLocation(t) || places?.keys.contains(where: { $0.hasPrefix(t + Self.branch) }) == true {
             let street = Self.street(a), first = Self.firstPart(a)
             guard let free = [street, first].filter({ !$0.isEmpty }).map({ t + Self.branch + $0 }).first(where: { !hasLocation($0) }) else { return nil }
@@ -465,28 +451,26 @@ extension GymSetup {
         return name
     }
 
-    /// Whether a place fits what is typed, judged here without asking anyone. Every word typed has to start a word
-    /// of the place's name or of its address, and at least one of them a word of its name: "riv", "riverside mill"
-    /// and "river 2218" fit Riverside Strength on Mill Pond Rd; "mill" alone does not, since that is about a street
-    /// and not about this gym.
+    /// Local filter for search results. Every query token must prefix a word in the name or address, and at least
+    /// one must hit the name: "riv", "riverside mill", "river 2218" match Riverside Strength on Mill Pond Rd;
+    /// "mill" alone doesn't.
     public static func placeFits(title: String, address: String, typed: String) -> Bool {
         let wanted = words(typed), name = words(title), where_ = words(address)
         func starts(_ list: [String], _ w: String) -> Bool { list.contains { $0.hasPrefix(w) } }
         return wanted.contains { starts(name, $0) } && wanted.allSatisfy { starts(name, $0) || starts(where_, $0) }
     }
 
-    /// Plain lower-case words, without accents. An apostrophe joins: "Gold’s Gym" is golds, gym.
+    /// Case- and diacritic-folded tokens; apostrophes are removed, not split ("Gold’s" -> "golds").
     static func words(_ text: String) -> [String] {
         text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
             .replacingOccurrences(of: "’", with: "").replacingOccurrences(of: "'", with: "")
             .split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
-    /// Between a shared name and the street that tells one gym from the next, the way groups write their own
-    /// locations ("Larkhill Fitness – River Rd"). Not a comma: names are listed with commas between them.
+    /// En dash, not a comma, because location names are joined with commas elsewhere.
     static let branch = " – "
 
-    /// The name a picked place has in the list: its own, or its own with its street.
+    /// Existing list name for a picked place, with or without street suffix.
     public func placeName(title: String, address: String) -> String? {
         let t = title.trimmed, a = address.trimmed
         return places?.first { $0.value.address == a && ($0.key == t || $0.key.hasPrefix(t + Self.branch)) }?.key
@@ -498,12 +482,12 @@ extension GymSetup {
         if places?.isEmpty == true { places = nil }
     }
 
-    /// The first part of an address: "12 River Rd" of "12 River Rd, Portland, OR".
+    /// "12 River Rd, Portland, OR" -> "12 River Rd".
     static func firstPart(_ address: String) -> String {
         address.split(separator: ",").first.map { String($0).trimmed } ?? ""
     }
 
-    /// The street without its number: "River Rd" of "12 River Rd, Portland, OR", "High St" of "5-7 High St".
+    /// Drops a leading house number: "12 River Rd" -> "River Rd", "5-7 High St" -> "High St".
     static func street(_ address: String) -> String {
         let words = firstPart(address).split(separator: " ")
         guard words.count > 1, let lead = words.first, lead.first?.isNumber == true else { return firstPart(address) }

@@ -2,10 +2,9 @@ import SwiftUI
 import Charts
 import IgnitrisCore
 
-// Programs, in the plain look. One program at a time: the programs are tabs under the title, and the chosen one
-// reads from top to bottom as a sum that can be followed. What it has earned; the two groups side by side, line by
-// line, down to the two sums that make the gain; how the figure has held up day by day; where it stands; what was
-// given. Under that, the limits it works within, the checks behind the result and everything decided about it.
+// Programs: one program at a time, selected by tabs under the title. Reads top to bottom as a derivation:
+// earnings, treatment vs. control line by line down to the gain, daily stability, stage, offers given; then
+// constraints, validity checks and decision history.
 
 struct ProgramsView: View {
     @Environment(AppModel.self) private var model
@@ -13,12 +12,12 @@ struct ProgramsView: View {
     let ws: Workspace
 
     var body: some View {
-        // The reader has no smallest size of its own, so nothing on the page can set the window's.
+        // The reader sets no minimum size, so page content can't constrain the window.
         GeometryReader { geo in
             let inner = max(min(geo.size.width, PageSize.widest) - PageSize.side * 2, 280)
             Page {
                 if let prog = ws.programs[model.programID] ?? ws.snapshot.programs.first {
-                    // A new gym or a new program starts with clean settings: nothing typed for the last one stays.
+                    // Fresh settings state per workspace/program; unsaved input never carries over.
                     ProgramDetail(ws: ws, prog: prog, inner: inner)
                         .id("\(model.record?.id ?? "")/\(prog.id)")
                 } else {
@@ -36,15 +35,14 @@ private struct ProgramDetail: View {
     @Environment(\.textScale) private var scale
     let ws: Workspace
     let prog: Program
-    /// The width of the page between its margins.
+    /// Page width inside the margins.
     let inner: CGFloat
-    /// True while the settings have changes that are not saved. Saving is then the one thing to do next.
+    /// Unsaved settings; while true, Save becomes the primary action.
     @State private var unsaved = false
 
     var body: some View {
         let e = ws.estimate(prog)
-        // The same three columns as Overview, all the way down the page: the wide part of each block takes two of
-        // them and what stands beside it the third.
+        // Same three-column grid as Overview throughout: wide content spans two, its sidebar the third.
         let wide = inner >= 860 * min(scale, 1.3)
         let gap: CGFloat = inner >= 1040 ? 64 : 44
         let grid = PageGrid(wide: wide, gap: gap, column: max((inner - gap * 2) / 3, 300 * min(scale, 1.2)))
@@ -73,7 +71,7 @@ private struct ProgramDetail: View {
         part { HistoryCard(ws: ws, prog: prog) }.railMark("History")
     }
 
-    /// A part of the page under the first: a hairline above it, and the same air round it as the parts higher up.
+    /// Section below the first: hairline above, standard spacing.
     private func part<V: View>(@ViewBuilder _ content: () -> V) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             PlainRule()
@@ -83,7 +81,7 @@ private struct ProgramDetail: View {
         .padding(.bottom, 20)
     }
 
-    /// The wide column: the gain as sums and as a line. A draft has nothing measured, so its offers stand here.
+    /// Wide column: gain as sums and as a line. Drafts have no measurements, so offers go here instead.
     @ViewBuilder private func sums(_ e: Estimate?) -> some View {
         if let e {
             VStack(alignment: .leading, spacing: 36) {
@@ -96,7 +94,7 @@ private struct ProgramDetail: View {
         }
     }
 
-    /// The narrow column: the stage and its next step, and what Ignitris gave.
+    /// Narrow column: stage, next step, offers given.
     @ViewBuilder private func side(_ e: Estimate?) -> some View {
         VStack(alignment: .leading, spacing: 28) {
             StageBlock(ws: ws, prog: prog, stepsBack: unsaved)
@@ -113,29 +111,27 @@ private struct ProgramDetail: View {
 private struct RoomyKey: EnvironmentKey { static let defaultValue = true }
 private struct RoomKey: EnvironmentKey { static let defaultValue: CGFloat = 1068 }
 private extension EnvironmentValues {
-    /// How wide the page is, counted in points of standard-size text.
+    /// Page width in standard-text-size points.
     var room: CGFloat {
         get { self[RoomKey.self] }
         set { self[RoomKey.self] = newValue }
     }
-    /// True when the page is wide enough for a card to put its parts side by side.
+    /// Wide enough for side-by-side card content.
     var roomy: Bool {
         get { self[RoomyKey.self] }
         set { self[RoomyKey.self] = newValue }
     }
 }
 
-/// The page's columns: three, with the same gap between them all the way down.
+/// Three equal columns with a uniform gap.
 struct PageGrid {
-    /// False on a narrow page, where the two sides of a split stand one above the other.
+    /// False on narrow pages, where splits stack.
     let wide: Bool
     let gap: CGFloat
-    /// The width of one column.
     let column: CGFloat
 }
 
-/// The page's one split: the wide part of a block across two columns and what stands beside it in the third. On
-/// a narrow page the second goes under the first, with a hairline between.
+/// Two-column span plus one-column sidebar; stacks with a hairline on narrow pages.
 struct Split<Left: View, Right: View>: View {
     let grid: PageGrid
     @ViewBuilder var left: Left
@@ -156,17 +152,15 @@ struct Split<Left: View, Right: View>: View {
     }
 }
 
-/// One row of the bento: pieces side by side, each as wide as its weight and all as tall as the tallest. Narrower
-/// than `stackBelow`, the pieces stack instead.
+/// Bento row: width by weight, equal heights. Stacks below `stackBelow`.
 private struct Bento: Layout {
     var weights: [CGFloat] = []
     var spacing: CGFloat = 16
     var stackBelow: CGFloat = 0
-    /// Keeps a piece within a width range; the others share what is left.
+    /// Per-index width clamps; unclamped pieces share the remainder.
     var limits: [Int: ClosedRange<CGFloat>] = [:]
-    /// The row is at least this tall, however little its pieces need.
     var minHeight: CGFloat = 0
-    /// Take all the height that is offered, so the pieces stretch to the foot of the card they are in.
+    /// Take the full proposed height so pieces stretch to the card's bottom.
     var fills = false
 
     private func columns(_ total: CGFloat, _ n: Int) -> [CGFloat] {
@@ -220,7 +214,7 @@ private struct Bento: Layout {
     }
 }
 
-/// A block of a page. It was a card once: now it has no box, and space and hairlines set it apart.
+/// Page block without chrome; separated by spacing and hairlines.
 struct Tile<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
@@ -229,8 +223,7 @@ struct Tile<Content: View>: View {
     }
 }
 
-/// The name of a block: small and semibold, as every block's title is. A block inside another block's part of the
-/// page is `minor`, a step lighter.
+/// Block title. `minor` is one weight lighter for nested blocks.
 struct Caption: View {
     let title: String
     var minor = false
@@ -246,7 +239,7 @@ private struct Hairline: View {
     var body: some View { Rectangle().fill(Theme.line).frame(height: 1) }
 }
 
-/// Whole percentages that always add up to 100, however the halves fall.
+/// Integer percentages that always sum to 100 (largest-remainder rounding).
 private func wholeShares(_ counts: [Double]) -> [Int] {
     let total = counts.reduce(0, +)
     guard total > 0 else { return counts.map { _ in 0 } }
@@ -258,16 +251,14 @@ private func wholeShares(_ counts: [Double]) -> [Int] {
     return out
 }
 
-/// The difference between two rates, worked out from the two percentages as they are shown, so "34.6%" beside
-/// "32.1%" always reads "+2.5 pts".
+/// Point difference computed from the rounded displayed percentages, so "34.6%" vs "32.1%" always reads "+2.5 pts".
 private func shownPoints(_ a: Double, _ b: Double) -> String {
     let ra = (a * 1000).rounded() / 1000, rb = (b * 1000).rounded() / 1000
     return Format.pts(ra - rb)
 }
 
 private extension String {
-    /// Notes and older entries in a gym's data still use earlier words for a few things. They are shown in the
-    /// words the rest of the app uses.
+    /// Maps legacy wording in workspace notes and older entries to current terminology.
     var inPlainWords: String {
         var s = self
         for (old, new) in [("Result clear: the 95% range", "Result proven: the whole likely range"),
@@ -277,10 +268,10 @@ private extension String {
                            ("control group", "comparison group"), ("95% range", "likely range"),
                            ("within noise", "too close to call"), ("manager's approval", "manager’s yes"),
                            ("manager’s approval", "manager’s yes"),
-                           // Notes written before the comparison group's offer was called the usual one.
+                           // Pre-rename notes for the control group's offer.
                            ("Today\u{2019}s offer", "Your usual offer"), ("today\u{2019}s offer", "your usual offer"),
                            ("Today's offer", "Your usual offer"), ("today's offer", "your usual offer"),
-                           // The same thing has one name everywhere, and the trade's words give way to plain ones.
+                           // Canonical names; trade jargon mapped to plain terms.
                            ("for gain per", "for the extra per"), ("Back-tested on", "Tested first on"),
                            ("as a signal", "as something Ignitris looks at"),
                            ("matched across systems", "matched between your systems")] {
@@ -298,13 +289,13 @@ private extension Program {
         }
         return valueLabel
     }
-    /// "in the next 30 days", "on the next quarterly email".
+    /// e.g. "in the next 30 days", "on the next quarterly email".
     var volumePhrase: String { "\(isPerSend ? "on" : "in") the \(volumeLabel)" }
 }
 
 // MARK: Title, tabs and the three numbers
 
-/// The page is named for what it holds, with how long the chosen program has run at the far end of the line.
+/// Page title with the selected program's runtime trailing.
 private struct ProgramHeading: View {
     let ws: Workspace
     let prog: Program
@@ -336,8 +327,7 @@ private struct ProgramHeading: View {
     }
 }
 
-/// The programs as plain tabs on one hairline: each a name and the word for its stage. The open one is blue with
-/// a blue line under it.
+/// Program tabs on a shared hairline; the selected tab is blue with an underline.
 private struct ProgramTabs: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
@@ -346,7 +336,6 @@ private struct ProgramTabs: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 28) { tabs }.fixedSize()
-            // No room for one row: the tabs wrap.
             ChipFlow(spacing: 20) { tabs }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -392,8 +381,7 @@ private struct ProgramTab: View {
     }
 }
 
-/// The three numbers the program stands on, each with a line saying how sure it is or what it is made of. A draft
-/// has nothing measured: its three are when it would start, who it would reach and how they would be split.
+/// Three headline figures with confidence or composition notes. Drafts show start date, reach and split instead.
 private struct ProgramStats: View {
     let ws: Workspace
     let prog: Program
@@ -404,7 +392,7 @@ private struct ProgramStats: View {
     private struct Stat {
         let label: String
         let value: String
-        /// A figure that is not proven yet is written in grey, so it never passes for one that is.
+        /// Unproven figures render grey so they can't pass for measured ones.
         var quiet = false
         var lines: [Text] = []
     }
@@ -463,8 +451,8 @@ private struct ProgramStats: View {
 
 // MARK: The gain as sums
 
-/// The two groups side by side, line by line, and under them the two sums that make the gain: what one person is
-/// worth with Ignitris less what they are worth on the usual offer, and that times the people Ignitris decided for.
+/// Treatment vs. control line by line, then the gain: (value per person with Ignitris - value on the usual
+/// offer) x people decided.
 private struct GainTable: View {
     @Environment(\.textScale) private var scale
     let ws: Workspace
@@ -498,7 +486,7 @@ private struct GainTable: View {
         }
     }
 
-    /// One line of the table. `working` says in grey how the line comes from the ones above it.
+    /// Table row; `working` shows the derivation in grey.
     private func row(_ label: String, _ a: String, _ b: String, _ col: CGFloat, working: String? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
@@ -518,7 +506,7 @@ private struct GainTable: View {
         .accessibilityLabel("\(label): \(a) with Ignitris, \(b) on your usual offer")
     }
 
-    /// A line of the sum: its name, the working in grey and the answer in black.
+    /// Sum line: label, grey working, answer.
     private func sum(_ label: String, _ working: String, _ answer: String) -> some View {
         let name = Text(label).ov(14, .semibold).foregroundStyle(Ov.text)
         let figures = (Text(working + " ").foregroundStyle(Ov.text3) + Text(answer).fontWeight(.semibold).foregroundStyle(Ov.text))
@@ -541,7 +529,7 @@ private struct GainTable: View {
         .accessibilityLabel("\(label): \(working) \(answer)")
     }
 
-    /// What a success is worth, who is not counted yet, and why a line can be a few dollars off.
+    /// Footnote: value per success, uncounted people, and rounding drift.
     private var note: String {
         let s = ws.settings(prog)
         let out = (prog.mix?.ignitris.reduce(0, +) ?? e.nt) + (prog.mix?.control.reduce(0, +) ?? e.nc)
@@ -556,7 +544,7 @@ private struct GainTable: View {
     }
 }
 
-/// How the gain per person has stood each morning: one plain line against zero, which is the usual offer.
+/// Gain per person by day, against a zero baseline (the usual offer).
 private struct GainLine: View {
     @Environment(\.textScale) private var scale
     let ws: Workspace
@@ -597,7 +585,7 @@ private struct GainLine: View {
                                spoken: "Extra per \(prog.person) over time, now \(Format.usdSigned(e.diff, 2))")
                     .frame(height: 196 * min(scale, 1.2))
                     .padding(.top, 16)
-                // A line above $0 is not proof on its own: say so while the range still reaches below it.
+                // Above $0 isn't conclusive while the interval still spans zero; say so.
                 if since == nil, e.lo < 0, e.hi > 0 {
                     Text("Not proven yet: the likely range, \(Format.usdSigned(e.lo, 2)) to \(Format.usdSigned(e.hi, 2)), still reaches below $0.".keepAmountsTogether)
                         .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
@@ -622,7 +610,7 @@ private struct GainLine: View {
 
 // MARK: Stage
 
-/// Draft, Pilot, Proven, Always on as four dots on one line: blue as far as the program has come, open after.
+/// Draft, Pilot, Proven, Always on: filled up to the current stage, open after.
 private struct StageLine: View {
     @Environment(\.textScale) private var scale
     let stage: Stage
@@ -633,7 +621,6 @@ private struct StageLine: View {
         GeometryReader { geo in
             let w = geo.size.width
             let x0: CGFloat = 5, x1 = w - 5
-            // Where each stage's dot stands along the line.
             let xs = all.indices.map { x0 + (x1 - x0) * CGFloat($0) / CGFloat(max(all.count - 1, 1)) }
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, _ in
@@ -657,7 +644,7 @@ private struct StageLine: View {
                 ForEach(Array(all.enumerated()), id: \.offset) { i, st in
                     Text(st.label).ov(13, st == stage ? .semibold : .regular).foregroundStyle(st == stage ? Ov.text : Ov.text3)
                         .lineLimit(1).fixedSize()
-                        // Each name under its own dot; the first and last stay inside the line's ends.
+                        // Labels centred under dots, clamped inside the line's ends.
                         .alignmentGuide(.leading) { d in -min(max(0, xs[i] - d.width / 2), w - d.width) }
                         .alignmentGuide(.top) { _ in -(22 * s) }
                 }
@@ -669,12 +656,12 @@ private struct StageLine: View {
     }
 }
 
-/// Where the program stands, in a sentence, and the one step that can be taken next with what it would change.
+/// Current stage in prose, plus the next available step and its effect.
 private struct StageBlock: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
     let prog: Program
-    /// While settings have unsaved changes, saving them is the one thing to do next, so this button steps back.
+    /// Demoted to secondary while there are unsaved settings.
     var stepsBack = false
     @State private var confirming: Stage?
 
@@ -716,7 +703,7 @@ private struct StageBlock: View {
         }
     }
 
-    /// Where it stands and why, in a sentence or two.
+    /// One or two sentences on the current stage.
     private func status(_ s: Stage) -> String {
         let e = ws.estimate(prog)
         if e?.isClear == true || ws.clearSince(prog) != nil {
@@ -739,7 +726,7 @@ private struct StageBlock: View {
         }
     }
 
-    /// What the next step would change, said before it is taken.
+    /// Effect of advancing to `to`, stated before the action.
     private func after(_ to: Stage) -> String {
         let s = ws.settings(prog)
         let now = Format.pct(1 - s.control / 100, 0)
@@ -753,7 +740,7 @@ private struct StageBlock: View {
         }
     }
 
-    /// "about 8 more months": how long is left, in the largest unit that fits.
+    /// e.g. "about 8 more months", in the largest unit that fits.
     static func more(_ days: Int) -> String {
         if days < 21 { return "about \(Format.plural(days, "more day", "more days"))" }
         if days < 75 { return "about \(Int((Double(days) / 7).rounded())) more weeks" }
@@ -789,12 +776,12 @@ private struct StageBlock: View {
 
 // MARK: Numbers for the report
 
-/// The four numbers that matter most, on colour tiles. Each is a measure that stands nowhere else on the page.
+/// Four headline measures on tiles; none is repeated elsewhere on the page.
 struct ResultTiles: View {
     let ws: Workspace
     let prog: Program
     let e: Estimate
-    /// Four in a row, or two rows of two on a narrow page.
+    /// 4 across, or 2x2 on narrow pages.
     var columns = 4
 
     var body: some View {
@@ -836,7 +823,7 @@ struct ResultTiles: View {
 }
 
 extension ResultTiles {
-    /// At most 48 points from a long run, the last always kept, so a small line stays smooth.
+    /// Downsamples to at most 48 points, always keeping the last, for sparklines.
     static func thin<T>(_ a: [T]) -> [T] {
         guard a.count > 48 else { return a }
         let step = Double(a.count - 1) / 47
@@ -844,13 +831,13 @@ extension ResultTiles {
     }
 }
 
-/// The shape of a tile's number since launch, under it.
+/// Sparkline of the tile's metric since launch.
 struct TileSpark: View {
     let values: [Double]
     let color: Color
     var body: some View {
         if values.count > 2 {
-            // Sits on the tile's floor, so the lines in a row of tiles stand level whatever the words above them.
+            // Pinned to the tile floor so sparklines align across a row regardless of label height.
             Sparkline(values: values, color: color).frame(height: 30).padding(.top, 12)
         }
     }
@@ -859,15 +846,14 @@ struct TileSpark: View {
 // MARK: Offers
 
 private extension Program {
-    /// People Ignitris gave each offer to and how many of them it worked for, among those counted. nil for a draft.
+    /// Per offer: people given it and conversions among those counted. nil for drafts.
     var counted: [[Double]]? {
         guard let v = rungStats?.ignitris, v.count == rungs.count, v.contains(where: { ($0.first ?? 0) > 0 }) else { return nil }
         return v
     }
 }
 
-/// The small grey words that mark an offer: the one everyone gets today, one that waits for a person's yes, one
-/// the settings do not allow.
+/// Grey tags on an offer: default, needs approval, disallowed by settings.
 private func offerMarks(_ prog: Program, _ k: Int, _ s: PolicySettings) -> [String] {
     var out: [String] = []
     if k == prog.current { out.append("your usual offer") }
@@ -876,8 +862,7 @@ private func offerMarks(_ prog: Program, _ k: Int, _ s: PolicySettings) -> [Stri
     return out
 }
 
-/// What Ignitris gave, offer by offer: the share of people who got it, how many that is, what it costs and how
-/// many of them it worked for. The bar is filled to the share written beside it.
+/// Per offer: share, count, cost, conversions. Bar fill equals the stated share.
 private struct OffersGiven: View {
     let ws: Workspace
     let prog: Program
@@ -888,8 +873,8 @@ private struct OffersGiven: View {
         let people = stats.map { $0.first ?? 0 }
         let won = stats.map { $0.count > 1 ? $0[1] : 0 }
         let shares = wholeShares(people)
-        // The offer that costs nothing goes to the people likeliest to say yes anyway, so its row shows the highest
-        // share. Without a word on why, the list reads as if offers put people off.
+        // The free offer goes to people already likeliest to convert, so it shows the highest rate. Without a note
+        // the list implies offers suppress conversion.
         let rates = people.indices.map { people[$0] > 0 ? won[$0] / people[$0] : 0 }
         let free = prog.rungs.indices.first { $0 < people.count && prog.rungs[$0].cost <= 0 && people[$0] > 0 }
         let freeLeads = free.map { f in rates.indices.allSatisfy { $0 == f || people[$0] <= 0 || rates[f] > rates[$0] } } ?? false
@@ -909,7 +894,7 @@ private struct OffersGiven: View {
                         let marks = offerMarks(prog, k, s)
                         let share = Text("\(shares[k])%").ov(14).monospacedDigit().foregroundStyle(Ov.text).lineLimit(1).fixedSize()
                         VStack(alignment: .leading, spacing: 0) {
-                            // The marks sit beside the offer's name, or under it where the column is too narrow.
+                            // Tags beside the offer name, or under it when the column is narrow.
                             ViewThatFits(in: .horizontal) {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                                     Text(r.label).ov(14).foregroundStyle(Ov.text).lineLimit(1).fixedSize()
@@ -941,7 +926,7 @@ private struct OffersGiven: View {
     }
 }
 
-/// The offers themselves and what each costs the gym, for a program where nobody has been given one yet.
+/// Offers and their cost, for a program that hasn't assigned any yet.
 private struct OffersTable: View {
     @Environment(\.textScale) private var scale
     let ws: Workspace
@@ -1003,7 +988,7 @@ private struct SettingsCard: View {
     let prog: Program
     let e: Estimate?
     let grid: PageGrid
-    /// Told whenever the form starts or stops having changes that are not saved.
+    /// Called when the form's dirty state flips.
     var onUnsaved: (Bool) -> Void = { _ in }
     @State private var draft: PolicySettings?
 
@@ -1083,7 +1068,7 @@ private struct SettingsForm: View {
         }
     }
 
-    /// The control sits beside its label when there is room and under it when there isn't.
+    /// Control beside its label when it fits, otherwise below.
     private func field<C: View>(_ label: String, note: String, @ViewBuilder control: () -> C) -> some View {
         let words = VStack(alignment: .leading, spacing: 3) {
             Text(label).textStyle(.bodyStrong).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
@@ -1092,7 +1077,7 @@ private struct SettingsForm: View {
         let made = control()
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: 20) {
-                // A wrapped paragraph's natural width is one long line, so it is given a modest one to be judged by.
+                // A wrapping paragraph's ideal width is one long line; give ViewThatFits a modest ideal to measure against.
                 words.frame(minWidth: 170 * scale, idealWidth: 190 * scale, maxWidth: .infinity, alignment: .leading)
                 made
             }
@@ -1106,7 +1091,6 @@ private struct SettingsForm: View {
     }
 }
 
-/// A dollar amount in a well.
 private struct MoneyField: View {
     let label: String
     @Binding var value: Double
@@ -1124,7 +1108,7 @@ private struct MoneyField: View {
     }
 }
 
-/// Picks one of the program's offers from a menu, drawn as a well.
+/// Offer picker styled as a well.
 private struct OfferMenu: View {
     let prog: Program
     @Binding var selection: Int
@@ -1164,7 +1148,7 @@ private struct OfferMenu: View {
     }
 }
 
-/// A share stepped up and down in fives: a field like the others, with a step each side of the number.
+/// Percentage stepper in increments of 5.
 private struct ShareStepper: View {
     @Environment(\.textScale) private var scale
     let label: String
@@ -1198,7 +1182,7 @@ private struct ShareStepper: View {
     }
 }
 
-/// The minus or plus at one end of a stepped field.
+/// Minus/plus key at either end of a stepper.
 private struct StepKey: View {
     @Environment(\.textScale) private var scale
     let symbol: String
@@ -1222,20 +1206,19 @@ private struct StepKey: View {
     }
 }
 
-/// What the settings are projected to do over the program's next period, worked out from its recent people.
-/// Every figure here says it is projected. For a program that is already measured the card never restates a
-/// measured figure with the model's own estimate of it: it shows what the next period would bring at the measured
-/// gain, and, once a setting is changed, how far each measure is projected to move.
+/// Projection for the next period from recent people. Every figure is labelled projected. For measured programs
+/// it never replaces a measured figure with a model estimate: it applies the measured gain, and shows deltas once
+/// a setting changes.
 private struct Projection: View {
     @Environment(\.room) private var room
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let ws: Workspace
     let prog: Program
-    /// The settings in the form, saved or not.
+    /// Current form values, saved or not.
     let s: PolicySettings
     let saved: PolicySettings
     let e: Estimate?
-    /// True when it stands in the page's third column, beside the form.
+    /// True when placed in the third column beside the form.
     let wide: Bool
 
     var body: some View {
@@ -1251,7 +1234,7 @@ private struct Projection: View {
                 moves(sim, was).padding(.top, 16)
                 foot.padding(.top, 14)
             } else {
-                // Under the form instead of beside it: two columns.
+                // Below the form: two columns.
                 HStack(alignment: .top, spacing: 28) {
                     VStack(alignment: .leading, spacing: 0) {
                         spend(sim)
@@ -1267,7 +1250,7 @@ private struct Projection: View {
         }
     }
 
-    /// The spend as a number, and how much of the budget it is as a thin bar.
+    /// Spend figure with a thin budget-share bar.
     private func spend(_ sim: Simulation) -> some View {
         let share = s.budget > 0 ? sim.totalSpend / s.budget : 0
         let words = s.budget > 0
@@ -1294,7 +1277,7 @@ private struct Projection: View {
 
     @ViewBuilder private func facts(_ sim: Simulation, _ was: Simulation) -> some View {
         if let e {
-            // Measured already: the next period at the measured gain, moved by whatever the form has changed.
+            // Measured: next period at the measured gain, adjusted by any form changes.
             Fact(label: "\(prog.people.upperFirst) for Ignitris to decide", value: Format.int(sim.decided))
             Hairline()
             Fact(label: "Extra money, projected", value: Format.usdSigned((e.diff + sim.gain - was.gain) * sim.decided))
@@ -1319,8 +1302,7 @@ private struct Projection: View {
         }
     }
 
-    /// Once a setting is changed on a measured program: how far each measure is projected to move. Then the offers
-    /// that would go out.
+    /// Measured program with changed settings: projected deltas per measure, then the resulting offer mix.
     private func moves(_ sim: Simulation, _ was: Simulation) -> some View {
         let shares = mix(sim, was)
         let whole = wholeShares(shares)
@@ -1333,7 +1315,7 @@ private struct Projection: View {
                 Hairline()
                 Fact(label: prog.success, value: moved(Format.pts(sim.successRate - was.successRate), by: sim.successRate - was.successRate, small: 0.0005))
                 Hairline()
-                // From the two whole-dollar figures as they are shown, so the card adds up.
+                // Delta of the rounded displayed figures so the card adds up.
                 Fact(label: "Spend on offers", value: moved(Format.usdSigned(sim.totalSpend.rounded() - was.totalSpend.rounded()),
                                                             by: sim.totalSpend.rounded() - was.totalSpend.rounded(), small: 0.5))
                 Hairline().padding(.bottom, 14)
@@ -1349,9 +1331,8 @@ private struct Projection: View {
             .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The projected share of people given each offer. For a measured program it starts from what Ignitris has
-    /// given so far and moves by as much as the changed settings move the model, so with nothing changed it is
-    /// what was measured.
+    /// Projected offer mix. For measured programs it starts from the actual mix and shifts by the model's response
+    /// to changed settings, so with no changes it equals what was measured.
     private func mix(_ sim: Simulation, _ was: Simulation) -> [Double] {
         guard let stats = prog.counted else { return sim.mix }
         let people = stats.map { $0.first ?? 0 }
@@ -1387,11 +1368,11 @@ private struct Projection: View {
     }
 }
 
-/// The share of people given each offer: one bar cut into pieces, each in its offer's colour, and a key under it.
+/// Offer mix as a segmented bar with a legend.
 private struct MixBar: View {
     let mix: [Double]
     let labels: [String]
-    /// What stands at the end of each line of the key.
+    /// Trailing value per legend row.
     let values: [String]
 
     private func shade(_ k: Int) -> Color { ChartInk.rung(k) }
@@ -1435,7 +1416,6 @@ private struct TrustSection: View {
     let prog: Program
     let grid: PageGrid
 
-    /// True when the program has at least one check to show.
     static func has(_ prog: Program) -> Bool {
         prog.calibration?.isEmpty == false || prog.fairness?.isEmpty == false || prog.byClub?.isEmpty == false
     }
@@ -1455,10 +1435,10 @@ private struct TrustSection: View {
                     Text(lede(checks))
                         .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
                 }
-                // One small check fits beside the locations even on a narrower page; two need the full width.
+                // One small check fits beside the locations on a narrower page; two need full width.
                 let both = cal != nil && fair != nil
                 if let clubs, cal != nil || fair != nil, roomy || (!both && room >= 700) {
-                    // Two halves: the gap between them is the gap between the second and third tile above.
+                    // Gap matches the gutter between the second and third tiles above.
                     Bento(weights: [1, 1], spacing: grid.gap) {
                         VStack(spacing: 24) {
                             if let cal { CalibrationCard(prog: prog, points: cal) }
@@ -1468,7 +1448,7 @@ private struct TrustSection: View {
                         ClubsCard(prog: prog, clubs: clubs)
                     }
                 } else if let clubs, cal != nil || fair != nil {
-                    // Less room: the two small checks side by side (or one above the other), the locations below.
+                    // Narrower: checks side by side (or stacked), locations below.
                     Bento(spacing: 36, stackBelow: room >= 700 ? 0 : .infinity) {
                         if let cal { CalibrationCard(prog: prog, points: cal) }
                         if let fair { FairnessCard(prog: prog, rows: fair) }
@@ -1506,14 +1486,14 @@ private struct CalibrationCard: View {
             Text("Each ring is a group of \(prog.people) with a similar chance. On the dashed line, what Ignitris expected is exactly what happened.")
                 .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             Chart {
-                // On this line the chance given was exactly what happened.
+                // Diagonal: predicted equals observed.
                 ForEach([0.0, top], id: \.self) { v in
                     LineMark(x: .value("Given", v), y: .value("Happened", v), series: .value("Line", "right"))
                         .foregroundStyle(Color.fg.opacity(0.42))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 }
                 ForEach(Array(points.enumerated()), id: \.offset) { _, p in
-                    // How far off each group was.
+                    // Residual per group.
                     RuleMark(x: .value("Given", p.predicted), yStart: .value("Happened", p.predicted), yEnd: .value("Happened", p.actual))
                         .foregroundStyle(Color.fg.opacity(0.45))
                         .lineStyle(StrokeStyle(lineWidth: 1))
@@ -1557,11 +1537,10 @@ private struct FairnessCard: View {
     let rows: [FairnessRow]
 
     var body: some View {
-        // Every age together, each row counted by its people. The rows are then read against it, because that is
-        // the question: is any age treated differently from the rest?
+        // Pooled rate across ages, weighted by people; each row is compared against it to test for disparate treatment.
         let people = rows.reduce(0.0) { $0 + Double($1.n) }
         let all = people > 0 ? rows.reduce(0.0) { $0 + $1.rate * Double($1.n) } / people : 0
-        // In points, to the one decimal that is shown.
+        // Percentage points, rounded to the one decimal displayed.
         let gaps = rows.map { (($0.rate - all) * 1000).rounded() / 10 }
         let span = max(5, (gaps.map { abs($0) }.max() ?? 0).rounded(.up))
         Tile {
@@ -1569,8 +1548,7 @@ private struct FairnessCard: View {
             Text("Age is never used to decide. It’s kept only for this check, which covers the \(Format.int(people)) \(prog.people) whose age is on file. The middle line is all ages together; each dot is one age group.")
                 .ov(13).foregroundStyle(Ov.text3)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
-            // With room, each row has its dot on a rule; without, the numbers alone. A heading is never broken
-            // inside a word.
+            // Dot-on-rule rows when there's room, numbers only otherwise. Headings never break mid-word.
             ViewThatFits(in: .horizontal) {
                 table(gaps: gaps, span: span, strip: true)
                 table(gaps: gaps, span: span, strip: false)
@@ -1580,23 +1558,23 @@ private struct FairnessCard: View {
     }
 
     private func word(_ gap: Double) -> String { abs(gap) < 0.05 ? "The same" : points(Format.pts(gap / 100)) }
-    /// "+1.2 pts" in whole words.
+    /// Expands "pts" for readability.
     private func points(_ s: String) -> String { s.replacingOccurrences(of: "pts", with: "points").replacingOccurrences(of: "pt", with: "point") }
 
     private func table(gaps: [Double], span: Double, strip: Bool) -> some View {
         let head = "\(prog.successVerb.upperFirst), against all ages"
-        // Room for the widest figure, "+1.2 points".
+        // Fits the widest figure, "+1.2 points".
         let figure = 78 * scale
         return Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 0) {
             GridRow(alignment: .lastTextBaseline) {
                 Text("Age").eyebrow().fixedSize()
                 Text(prog.people.upperFirst).eyebrow().fixedSize().gridColumnAlignment(.trailing)
-                // Two short lines, so the rule keeps its room.
+                // Two lines max so the rule keeps its width.
                 Text("Average offer").eyebrow().multilineTextAlignment(.trailing).lineLimit(2)
                     .frame(width: 74 * scale, alignment: .trailing).fixedSize(horizontal: false, vertical: true)
                     .gridColumnAlignment(.trailing)
                 if strip {
-                    // Over the rule and the figure beside it. It takes the width they have and wraps inside it.
+                    // Spans the rule and figure, wrapping within their width.
                     Text(head).eyebrow().fixedSize(horizontal: false, vertical: true)
                         .frame(minWidth: 84 + 12 + figure, idealWidth: 84 + 12 + figure, maxWidth: .infinity, alignment: .leading)
                 } else {
@@ -1613,7 +1591,7 @@ private struct FairnessCard: View {
                     Text(Format.int(Double(r.n))).textStyle(.body).foregroundStyle(Theme.muted).fixedSize()
                     Text(Format.usd(r.avgOffer, 2)).textStyle(.body).foregroundStyle(Theme.text).fixedSize()
                     if strip {
-                        // The rule and its figure are one cell, so the rule takes every point the figure leaves.
+                        // Rule and figure share a cell so the rule takes all remaining width.
                         HStack(spacing: 12) {
                             GapRule(gap: gaps[k], span: span).frame(minWidth: 84, idealWidth: 84, maxWidth: .infinity)
                             Text(word(gaps[k])).textStyle(.body).foregroundStyle(Theme.text).monospacedDigit()
@@ -1632,7 +1610,7 @@ private struct FairnessCard: View {
                     Color.clear.frame(width: 1, height: 1)
                     Color.clear.frame(width: 1, height: 1)
                     Color.clear.frame(width: 1, height: 1)
-                    // The ends of the rule, in points.
+                    // Rule end labels, in points.
                     ZStack {
                         HStack(spacing: 0) {
                             Text(points(Format.pts(-span / 100, 0))).fixedSize()
@@ -1652,8 +1630,7 @@ private struct FairnessCard: View {
     }
 }
 
-/// One row of a check against an average: a rule with a tick at every point, a taller one in the middle, and a
-/// dot as far from the middle as this row is from the average.
+/// Deviation from the average: tick rule with a taller centre tick, dot offset by the row's gap.
 private struct GapRule: View {
     let gap: Double
     let span: Double
@@ -1684,7 +1661,7 @@ private struct ClubsCard: View {
     let prog: Program
     let clubs: [ClubTotals]
 
-    /// Round tick values inside lo...hi, about four or five of them.
+    /// About four or five round ticks within lo...hi.
     static func ticks(_ lo: Double, _ hi: Double) -> [Double] {
         let raw = max(hi - lo, 1) / 4
         let mag = pow(10, floor(log10(raw)))
@@ -1706,7 +1683,6 @@ private struct ClubsCard: View {
             Text(reading(rows.map(\.1)).keepAmountsTogether)
                 .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             GeometryReader { geo in
-                // The rows share whatever height the card is given.
                 let rowH = max(least, (geo.size.height - axisH) / CGFloat(max(rows.count, 1)))
                 HStack(alignment: .top, spacing: 10) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -1728,10 +1704,9 @@ private struct ClubsCard: View {
                         for (k, row) in rows.enumerated() {
                             let y = (CGFloat(k) + 0.5) * rowH
                             let a = x(row.1.lo), b = x(row.1.hi)
-                            // The likely range: a soft band with a hairline round it.
+                            // Confidence interval: soft band with a hairline.
                             let band = Path(roundedRect: CGRect(x: a, y: y - 3.5, width: max(b - a, 1), height: 7), cornerRadius: 3.5)
-                            // One ink for every row. A location under $0 whose range still reaches over it is not a
-                            // loss, and a red row would say it was: where each one stands against $0 says enough.
+                            // Single ink for all rows. A location below $0 whose interval spans zero isn't a loss, and red would imply one.
                             ctx.fill(band, with: .color(Ov.accent.opacity(0.14)))
                             ctx.stroke(band, with: .color(Ov.accent.opacity(0.34)), lineWidth: 1)
                             let c = CGPoint(x: x(row.1.diff), y: y)
@@ -1765,8 +1740,7 @@ private struct ClubsCard: View {
 }
 
 private extension ClubsCard {
-    /// How to read the rows: how many stand above $0, why each range is wide, and that one under $0 is not a
-    /// loss while its range still reaches over it.
+    /// Reading guide: count above $0, why intervals are wide, and why an interval spanning $0 isn't a loss.
     func reading(_ rows: [Estimate]) -> String {
         let site = model.vertical.site, sites = model.vertical.sites
         let above = rows.filter { $0.diff > 0 }.count
@@ -1793,7 +1767,7 @@ private struct HistoryCard: View {
             Text("Every decision about this program, newest first. The Data page keeps the full record.")
                 .ov(13).foregroundStyle(Ov.text3).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
-            // The newest entry has a dark dot; the rest are dim.
+            // Newest entry gets the dark dot.
             Rail(entries: entries.enumerated().map { i, c in
                 Rail.Entry(when: Format.when(c.at, now: .now), text: c.what.inPlainWords, detail: c.who, tone: i == 0 ? Theme.text : nil)
             })

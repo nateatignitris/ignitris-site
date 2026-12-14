@@ -5,13 +5,13 @@ import UniformTypeIdentifiers
 import IgnitrisCore
 import IgnitrisStore
 
-/// Files Ignitris writes for people: the report, CSV lists, and the audit trail.
+/// User-facing exports: report PDF, CSV lists, audit trail.
 @MainActor
 enum Exporter {
     // MARK: Report
 
     static func reportPDF(_ model: AppModel) -> Data? {
-        // A gym that has only just set up has nothing to report until a list has gone out.
+        // A newly set-up gym has nothing to report until a list has been handed over.
         guard let ws = model.workspace, model.canReport else { return nil }
         let data = NSMutableData()
         var box = CGRect(origin: .zero, size: ReportPages.size)
@@ -57,7 +57,7 @@ enum Exporter {
         return Data(text.utf8)
     }
 
-    /// Quotes a field when it needs it, and stops spreadsheet apps reading text as a formula.
+    /// Prefixes a non-numeric leading =, +, - or @ with an apostrophe (formula injection), then RFC 4180 quoting.
     static func field(_ s: String) -> String {
         var v = s
         if let first = v.first, "=+-@".contains(first), Double(v) == nil { v = "'" + v }

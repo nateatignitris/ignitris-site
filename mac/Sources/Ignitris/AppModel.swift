@@ -48,13 +48,12 @@ struct Problem: Identifiable {
     let message: String
 }
 
-/// Everything the window shows, and every change a person can make. Changes go to the ledger first;
-/// the screen only updates once the ledger has them.
+/// App state and every user-initiated mutation. Mutations go to the ledger first; the UI updates only after the
+/// ledger accepts them.
 @MainActor
 @Observable
 final class AppModel {
-    /// `welcome` is the first launch: no workspace yet, so the person chooses between setting up their gym
-    /// and looking around the sample.
+    /// `welcome`: first launch with no workspace; the user picks own-gym setup or the sample.
     enum Phase { case loading, welcome, ready, failed(String) }
 
     var phase: Phase = .loading
@@ -65,16 +64,15 @@ final class AppModel {
     var peopleFilter = PeopleFilter()
     var problem: Problem?
     var toast: String?
-    /// What the Undo button on the message does, when the change it reports can be taken back.
+    /// Undo action for the current toast, when the reported change is reversible.
     var toastUndo: (() -> Void)?
-    /// True while the search panel (⌘K) is open.
+    /// Search panel (⌘K) is open.
     var searching = false
     var textSize: TextSize {
-        // A snapshot run tries other text sizes; it must not change the size the person chose.
+        // Snapshot runs cycle text sizes; never persist those over the user's choice.
         didSet { if !Self.isSnapshot { UserDefaults.standard.set(textSize.rawValue, forKey: "textSize") } }
     }
 
-    /// Dark, light, or whatever the Mac is set to.
     var appearance: Appearance {
         didSet {
             if !Self.isSnapshot { UserDefaults.standard.set(appearance.rawValue, forKey: "appearance") }
@@ -89,20 +87,20 @@ final class AppModel {
     private(set) var allWorkspaces: [WorkspaceRecord] = []
     private var toastTask: Task<Void, Never>?
 
-    // A gym's own workspace
+    // Imported (own-gym) workspace
     var liveScreen: LiveScreen = .start
     var membersQuietOnly = false
-    /// The newest member list read for the open workspace, when it was stored, and its fingerprint.
+    /// Newest member list read for this workspace, with its storage time and fingerprint.
     private(set) var members: MemberRead?
     private(set) var membersStoredAt: Date?
     private(set) var membersSHA: String?
-    /// A gym's lists, for each job: each as made, as handed over, and as counted.
+    /// Per job: each list as generated, as handed over, and as scored.
     private(set) var books: [ListJob: WinbackBook] = [:]
-    /// For each job, who the newest member list puts on the next list, and who it leaves out.
+    /// Per job: who the newest member list puts on the next list, and who it excludes.
     private(set) var pools: [ListJob: WinbackPool] = [:]
-    /// The list on screen on each job's page. None: the newest.
+    /// Selected list per job page; nil is the newest.
     var shownLists: [ListJob: Int] = [:]
-    /// The come-back lists.
+    /// Win-back lists.
     var book: WinbackBook { book(.winback) }
     func book(_ job: ListJob) -> WinbackBook { books[job] ?? WinbackBook() }
     var winbackPool: WinbackPool? { pools[.winback] }
@@ -110,18 +108,17 @@ final class AppModel {
         get { shownLists[.winback] }
         set { shownLists[.winback] = newValue }
     }
-    /// The open workspace's snapshot exactly as stored. What the screens read is built on it afresh.
+    /// Snapshot as stored; screens read a fresh derivation built on top of it.
     private var stored: Snapshot?
 
-    // Setup. `setup` is non-nil while the setup assistant is open; its answers are saved to disk as they change.
+    // Non-nil while the setup assistant is open; answers persist to disk on change.
     var setup: GymSetup? { didSet { if setup != nil { draftChanged() } } }
     var setupTable: MemberTable?
     var setupPreview: MemberRead?
     var readingFile = false
-    /// The folder the open gym's new member lists are picked up from; nil until the person chooses one.
+    /// Watched folder for new member lists; nil until chosen.
     var listFolder: URL?
-    /// Whether the open gym gets a Mac notification when a handed-over list can be counted and no newer member
-    /// list has come in. Off until the person turns it on.
+    /// Notify when a handed-over list is due for scoring and no newer member list has arrived. Opt-in.
     var remindWhenDue = false
     @ObservationIgnored var listWatch: Timer?
     @ObservationIgnored var listWatchActive: NSObjectProtocol?
@@ -129,33 +126,32 @@ final class AppModel {
     var draftTask: Task<Void, Never>?
     var previewTask: Task<Void, Never>?
 
-    // Importing a newer member list into a gym's workspace.
     var choosingNewerFile = false
     var reimportTable: MemberTable?
     var reimportMapping: [MemberField: Int] = [:]
     var reimportPreview: MemberRead?
-    /// Member files opened from Finder before the data was ready; taken in once it is.
+    /// Files opened from Finder before load finished; ingested once ready.
     var fileFromFinder: [URL]?
 
-    // Signing in. A workspace opens behind the sign-in page; nothing in it shows, and no menu command reaches it,
-    // until the person has signed in with the Mac's Touch ID or password.
+    // Sign-in gate. A workspace may be loaded behind the sign-in page, but nothing renders and no menu command
+    // reaches it until Touch ID or password authentication succeeds.
     var signedIn = false
     var signingIn = false
-    /// When the character started leaning toward the Touch ID key, so a quick yes can let it straighten up first.
+    /// Start of the Touch ID lean, so a fast authentication can let the clip finish before entering.
     private var touchSince: Date?
-    /// The latest thing the character should react to; whichever character is showing plays it.
+    /// Latest orb reaction; played by whichever character is visible.
     private(set) var orbCue: OrbCue?
     var signInMessage: String?
     @ObservationIgnored private var authContext: LAContext?
-    /// True while a workspace is open but the person hasn't signed in yet.
+    /// A workspace is open but not yet authenticated.
     var locked: Bool {
         if case .ready = phase { return !signedIn }
         return false
     }
-    /// Test data opened with `--preview-data` lives in its own throwaway folder and needs no sign-in.
+    /// `--preview-data` test data uses its own throwaway folder and skips sign-in.
     static let isSnapshot = CommandLine.arguments.contains("--snapshot")
     static let isPreview = CommandLine.arguments.contains("--preview-data") || isSnapshot
-    /// Settings › Ask for Touch ID or your Mac password when Ignitris opens. On unless turned off.
+    /// Settings › require Touch ID or password on open. Defaults to on.
     var askToSignIn: Bool { UserDefaults.standard.object(forKey: "signInOnOpen") as? Bool ?? true }
     var signInMethod: SignInMethod {
         guard askToSignIn, !Self.isPreview else { return .open }
@@ -170,7 +166,7 @@ final class AppModel {
         return String(f)
     }
 
-    /// Who changes are recorded as.
+    /// Actor recorded on ledger entries.
     let actor: String = {
         if AppModel.isSnapshot { return "Jordan Pike" }
         let n = NSFullUserName().trimmingCharacters(in: .whitespaces)
@@ -181,7 +177,7 @@ final class AppModel {
         textSize = Self.isSnapshot ? .standard : TextSize(rawValue: UserDefaults.standard.integer(forKey: "textSize")) ?? .standard
         appearance = Self.isSnapshot ? .dark : Appearance(rawValue: UserDefaults.standard.integer(forKey: "appearance")) ?? .system
         draftExists = SetupDrafts.exists
-        // Setup answers are saved a moment after each change; make sure the last one lands when the app quits.
+        // Setup answers save on a debounce; flush the last one on quit.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.flushDraft() }
         }
@@ -189,34 +185,29 @@ final class AppModel {
 
     var vertical: Vertical { Vertical.named(record?.vertical ?? "fitness") }
     var isSample: Bool { record?.isSample ?? true }
-    /// True when the open workspace shows the full set of screens: the sample gym. A gym's own workspace has its
-    /// own screens (getting started, overview, win-backs, members, report, setup) until each of the others is
-    /// ready for real data.
+    /// Full screen set (sample only). Imported workspaces get their own reduced set until the rest support real data.
     var showsResults: Bool { isSample }
-    /// Whether there is a report to save or print: always for the sample; for a gym's own lists, once one of them
-    /// has gone to the front desk.
+    /// Sample always has a report; imported workspaces once a list has gone to the front desk.
     var canReport: Bool {
         guard let ws = workspace else { return false }
         return isSample || (ws.lead.map { ws.standing($0) != .none } ?? false)
     }
-    /// The newest of the person's own gyms, if they have set one up.
+    /// Most recent non-sample workspace.
     var newestLive: WorkspaceRecord? { allWorkspaces.last { !$0.isSample } }
 
-    /// The real time. Everything written to the audit trail is stamped with it. A sample workspace's data is
-    /// moved so its morning load is never later than this.
+    /// Wall clock for audit-trail timestamps. Sample data is shifted so its morning load is never later than this.
     var now: Date { Date().addingTimeInterval(Self.clockShift) }
-    /// Only ever moved by the development build's pictures, to draw a list a month after it was handed over.
+    /// Debug snapshots only: advances time to render a list a month after hand-over.
     nonisolated(unsafe) static var clockShift: TimeInterval = 0
 
-    /// Where Ignitris keeps its data. `--preview-data <name>` uses a separate, throwaway folder instead, so the
-    /// first-launch screens can be tried without touching real data.
+    /// Data root. `--preview-data <name>` uses a throwaway folder so first-launch flows can be tested safely.
     static let dataDirectory: URL = {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--preview-data"), i + 1 < args.count {
             return FileManager.default.temporaryDirectory.appendingPathComponent("Ignitris preview", isDirectory: true)
                 .appendingPathComponent(args[i + 1], isDirectory: true)
         }
-        // Drawing the screens into pictures (development builds) never touches real data either.
+        // Snapshot runs never touch real data either.
         if args.contains("--snapshot") {
             return FileManager.default.temporaryDirectory.appendingPathComponent("Ignitris preview", isDirectory: true)
                 .appendingPathComponent("snapshot-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
@@ -227,9 +218,7 @@ final class AppModel {
 
     // MARK: Loading
 
-    /// Opens the data. With no workspace yet, shows the welcome screen, unless `sampleIfEmpty` (for exports
-    /// run from the command line).
-    /// Asks the Mac to confirm it is the person (Touch ID, or the Mac's password), then opens the workspace.
+    /// Authenticates with Touch ID or the Mac password, then opens the workspace.
     func signIn() {
         guard locked, !signingIn else { return }
         guard signInMethod != .open else { enter(); return }
@@ -253,7 +242,7 @@ final class AppModel {
         let since = touchSince.map { Date.now.timeIntervalSince($0) } ?? 99
         touchSince = nil
         if ok && since < 3.2 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            // Still leaning toward the key: it straightens up, then the door opens.
+            // Still mid-lean: let it straighten up before entering.
             orb(.touchID, from: 3.3, at: .signIn)
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(0.42))
@@ -263,7 +252,7 @@ final class AppModel {
         else if !cancelled { signInMessage = "That didn’t work. Try again, or use your Mac’s password." }
     }
 
-    /// In, and anything opened from Finder while the door was shut is taken in now.
+    /// Completes sign-in and ingests any files opened from Finder while locked.
     func enter() {
         signInMessage = nil
         withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { signedIn = true }
@@ -273,7 +262,7 @@ final class AppModel {
         }
     }
 
-    /// Shuts the door: back to the sign-in page. Nothing is closed or lost.
+    /// Returns to the sign-in page; nothing is closed or discarded.
     func lock() {
         guard case .ready = phase, setup == nil else { return }
         personID = nil
@@ -281,11 +270,12 @@ final class AppModel {
         orb(.goodbye, at: .signIn)
     }
 
-    /// The character reacts: `clip` (then `next`), on the character at `spot`, or any that is showing.
+    /// Plays `clip` (then `next`) on the character at `spot`, or whichever is visible.
     func orb(_ clip: OrbClip, next: OrbClip? = nil, from: Double = 0, at spot: BrandSpot? = nil) {
         orbCue = OrbCue(clip: clip, from: from, next: next, spot: spot)
     }
 
+    /// Opens the data store. With no workspace, shows welcome unless `sampleIfEmpty` (CLI exports).
     func load(sampleIfEmpty: Bool = false) {
         do {
             let store = try Store(url: Self.dataDirectory.appendingPathComponent("Ignitris.sqlite"))
@@ -320,7 +310,7 @@ final class AppModel {
                 var book = WinbackBook()
                 book.rounds = try store.allReads(for: rec, source: job.listSource).map { try dec.decode(WinbackRound.self, from: $0.1) }
                 book.numbered = book.rounds.map(\.round).max() ?? 0
-                // A list set aside before it was handed over stays stored, and is no longer one of the gym's lists.
+                // A list discarded before hand-over stays stored but is no longer one of the gym's lists.
                 let dropped = Set(records.compactMap { r -> Int? in
                     if case .listDropped(let p, let n) = r.event, p == job.programID { return n }
                     return nil
@@ -330,7 +320,7 @@ final class AppModel {
                     let s = try dec.decode(WinbackSent.self, from: d)
                     book.sent[s.round] = s
                 }
-                // Oldest first, so the newest count of each list is the one kept.
+                // Oldest first so the newest score for each list wins.
                 for (_, d) in try store.allReads(for: rec, source: job.countSource) {
                     let c = try dec.decode(WinbackCount.self, from: d)
                     book.counts[c.round] = c
@@ -354,8 +344,7 @@ final class AppModel {
         startWatchingLists()
     }
 
-    /// Builds what the screens read: the stored snapshot, with a gym's come-back lists added to it, and the
-    /// ledger replayed on top.
+    /// Derives screen state: stored snapshot plus the gym's win-back lists, with the ledger replayed on top.
     private func build(_ records: [Recorded]) {
         guard let rec = record, let snap = stored else { return }
         var ws: Workspace
@@ -384,8 +373,7 @@ final class AppModel {
         workspace = ws
     }
 
-    /// Shows what was just stored: ledger entries, and with them any of a newer member list, a list just made,
-    /// its hand-over, or lists counted.
+    /// Applies freshly stored records: ledger entries plus any new member list, generated list, hand-over or scores.
     func adopt(records: [Recorded], members read: (MemberRead, ReadRecord)? = nil, made: WinbackRound? = nil,
                dropped: (ListJob, Int)? = nil, sent: (ListJob, WinbackSent)? = nil, counts: [(ListJob, WinbackCount)] = []) throws {
         guard let store, let rec = record else { return }
@@ -402,8 +390,7 @@ final class AppModel {
         ledger = try store.verify(rec)
     }
 
-    /// Opens another workspace, such as the sample or the person's own gym, and makes it the one Ignitris
-    /// opens next time.
+    /// Opens another workspace and makes it the default on next launch.
     func switchTo(_ rec: WorkspaceRecord) {
         guard let store else { return }
         do {
@@ -415,7 +402,7 @@ final class AppModel {
         }
     }
 
-    /// Opens the newest sample, making one if there is none.
+    /// Opens the newest sample, creating one if needed.
     func openSample() {
         guard let store else { return }
         signedIn = true
@@ -437,13 +424,13 @@ final class AppModel {
 
     static func sampleData() throws -> Data {
         if let url = Bundle.main.url(forResource: "sample_data", withExtension: "json") { return try Data(contentsOf: url) }
-        // Running from `swift run` during development: use the repository copy.
+        // `swift run` during development: use the repository copy.
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         return try Data(contentsOf: repo.appendingPathComponent("demo/sample_data.json"))
     }
 
-    /// Starts the sample workspace again from its first day. The old one, and its ledger, are kept.
+    /// Restarts the sample from day one. The previous workspace and its ledger are kept.
     func resetSample() {
         guard let store else { return }
         do {
@@ -481,7 +468,7 @@ final class AppModel {
         }
     }
 
-    /// Takes decisions back, so the offers wait for a yes again. Added to the ledger after the decisions.
+    /// Reverts decisions so the offers need approval again. Appended to the ledger after the originals.
     func reopen(_ people: [Person]) {
         guard !people.isEmpty, commit(people.map { .approvalReopened(person: $0.id) }) else { return }
         say(people.count == 1 ? "Taken back. \(firstName(people[0]))’s offer waits for a yes again."
@@ -495,7 +482,7 @@ final class AppModel {
         say("Declined. \(firstName(p)) will get \(offer) instead.", undo: { [weak self] in self?.reopen([p]) })
     }
 
-    /// Says yes to every offer waiting for one: all of them, or one program's only.
+    /// Approves every pending offer, optionally scoped to one program.
     func approveAll(in program: String? = nil) {
         guard let ws = workspace else { return }
         let rows = ws.actionRows.filter { $0.status == .approval && (program == nil || $0.program.id == program) }
@@ -528,7 +515,7 @@ final class AppModel {
         screen = s
     }
 
-    /// A short message at the foot of the window. With `undo`, it carries an Undo button and stays a little longer.
+    /// Toast at the window's foot. With `undo` it shows an Undo button and stays up longer.
     func say(_ message: String, undo: (() -> Void)? = nil) {
         toast = message
         toastUndo = undo
@@ -541,7 +528,7 @@ final class AppModel {
         }
     }
 
-    /// The Undo button on the message: once only, then the message goes.
+    /// Single-use: performs the undo and dismisses the toast.
     func undoFromToast() {
         guard let undo = toastUndo else { return }
         toastUndo = nil

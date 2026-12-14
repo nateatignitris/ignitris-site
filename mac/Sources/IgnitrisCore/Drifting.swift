@@ -1,37 +1,30 @@
 import Foundation
 
-// Drifting members, worked from the gym's member lists alone, the same way as win-backs (see Winback.swift).
+// At-risk active members; same round pipeline and holdout hash as win-back (see Winback.swift). A member list
+// dated 60+ days after hand-off settles the round. Discounts to members who would have stayed are pure cost, so
+// the optimizer often picks a no-discount front-desk touch.
 //
-// A paying member who has stopped coming in usually cancels within a few months. A drifting list holds every member
-// who hasn't been in for 30 days, or for 14 days in their first 90 days. A share of it, drawn by the same fixed
-// shuffle, stays on what the gym does today: the comparison group. For everyone else Ignitris chooses the offer with
-// the most value after its cost, inside the gym's limits. The list is handed to the front desk, and a member list
-// read 60 days or more after the hand-over settles it: whoever is still a member then stayed.
-//
-// An offer to someone who stays costs the gym whether or not it was what kept them, so a discount is chosen only for
-// people likely enough to leave without it. Often the best choice is no offer at all: a word from the front desk.
-//
-// The state rules on discounts that must be open to everyone cover people who might join, not current members (see
-// StateRules), so nobody is left off a drifting list for them. New York's rule spares a price below the member's own.
+// StateRules' open-to-all statutes cover prospects, not current members, so nobody is excluded here on that basis.
+// NY's disclosure rule exempts prices below the member's current rate.
 
-/// What a list is for: people who left, or members drifting away. Each job keeps its own lists, numbers and proof.
+/// List purpose. Each job has independent rounds, IDs and proof.
 public enum ListJob: String, Codable, Sendable, CaseIterable {
     case winback, drifting
 
     public init?(program: String) { self.init(rawValue: program) }
 
     public var programID: String { rawValue }
-    /// What each kind of stored read is filed under.
+    /// Persistence source keys.
     public var listSource: String { "\(rawValue).list" }
     public var sentSource: String { "\(rawValue).sent" }
     public var countSource: String { "\(rawValue).count" }
-    /// The first letter of a person's number on a list: "w2-17", "d2-17".
+    /// Row-ID prefix: "w2-17", "d2-17".
     var idPrefix: String { self == .winback ? "w" : "d" }
     public var rules: WinbackRules { self == .winback ? .standard : .drifting }
 }
 
 public extension WinbackRules {
-    /// Members who haven't come in for 30 days, or 14 in their first 90; settled by a member list 60 days on.
+    /// 30 days idle (14 for members under 90 days); settles after 60 days.
     static let drifting = WinbackRules(minDays: 30, maxDays: 365, window: 60, newMinDays: 14)
 }
 
@@ -39,12 +32,12 @@ public extension WinbackRules {
 
 public enum Drifting {
     public static let programID = ListJob.drifting.programID
-    /// A member goes on a drifting list at most once in this many days.
+    /// Minimum days between listings of the same member.
     public static let gap = 90
-    /// A member who joined less than this many days ago is a new member.
+    /// Tenure below this counts as a new member.
     public static let newDays = 90
 
-    /// Members the newest list shows drifting away, and who it leaves out and why.
+    /// Eligible drifting members plus exclusion counts by reason.
     public static func pool(_ read: MemberRead, today: String, book: WinbackBook = WinbackBook(), rules: WinbackRules = .drifting) -> WinbackPool {
         var pool = WinbackPool()
         pool.job = .drifting
@@ -54,9 +47,9 @@ public enum Drifting {
             guard let d = DayNumber.of(r.madeDay) else { continue }
             for e in r.entries { for k in e.keys { listedOn[k] = max(listedOn[k] ?? d, d) } }
         }
-        // A file can have a row for each membership: each person once, by their latest visit.
+        // Exports may have one row per membership; dedupe by identity, keeping the latest visit.
         var seen = Set<String>()
-        // Members only: someone the file doesn't mark as one (a prospect, a drop-in, a lapsed client) has no membership to keep.
+        // Prospects, drop-ins and lapsed clients have no membership to retain.
         let members = read.members.filter { $0.status == .active || $0.status == .frozen }.sorted { ($0.lastVisit ?? "") > ($1.lastVisit ?? "") }
         for m in members {
             let ids = Identity.keys(m)
@@ -81,22 +74,21 @@ public enum Drifting {
 
 // MARK: How likely a drifting member is to stay
 
-/// The chance a drifting member is still a member when the list settles, under each offer.
+/// P(still a member at settlement) per rung.
 ///
-/// With no results of its own yet, a gym starts from about three in four: members who stop coming in tend to keep
-/// paying for a couple of months, then cancel. New members, and people gone longest, are likelier to leave; members
-/// of long standing likelier to stay. An offer lowers the odds of leaving, more the bigger it is. Once lists settle,
-/// each offer's leaving is scaled by how it actually did here, held close to 1 until there are enough results.
+/// Cold-start prior is 0.75: idle members typically keep paying a couple of months before cancelling. New members
+/// and long-idle members skew toward churn; long-tenured ones toward retention. Offer lift scales with sqrt(cost/dues).
+/// Settled results rescale each rung's churn via `learned`, shrunk toward 1 until there is enough data.
 public struct DriftModel: Sendable {
     public static let baseChance = 0.75
-    /// A result is worth trusting once about this many people have left on an offer.
+    /// Shrinkage pseudo-count of churned members per rung.
     static let trust = 4.0
-    /// How much an offer lowers the odds of leaving, for an offer worth one month's dues.
+    /// Log-odds lift for an offer equal to one month's dues.
     static let liftPerMonth = 0.3
 
     public let costs: [Double]
     public let dues: Double
-    /// Each offer's leaving, against what was first expected.
+    /// Per-rung observed/expected churn multiplier.
     public let learned: [Double]
 
     public init(costs: [Double], dues: Double, learned: [Double]? = nil) {
@@ -105,9 +97,7 @@ public struct DriftModel: Sendable {
         self.learned = learned.flatMap { $0.count == costs.count ? $0 : nil } ?? Array(repeating: 1, count: costs.count)
     }
 
-    /// - Parameters:
-    ///   - idle: days since they last came in.
-    ///   - tenure: days they have been a member, when the join date is known.
+    /// `idle`: days since last visit. `tenure`: days since joining, if known.
     public func read(idle: Int, tenure: Int?, learning: Bool = true) -> WinbackModel.Reading {
         var z = log(Self.baseChance / (1 - Self.baseChance))
         var p = Self.baseChance
@@ -136,9 +126,7 @@ public struct DriftModel: Sendable {
 // MARK: One reading for either job
 
 extension Winback {
-    /// What the model said about one person, from the facts on the list: for a come-back list, how long ago they
-    /// left, how long they had been a member and how long since they last came in before leaving; for a drifting
-    /// list, how long since they last came in and how long they have been a member.
+    /// Dispatches to the job's model. `daysSince` is days since leaving (win-back) or since last visit (drifting).
     static func reading(_ job: ListJob, costs: [Double], dues: Double, learned: [Double]?, since: String, daysSince: Int,
                         joined: String?, lastVisit: String?, learning: Bool = true) -> WinbackModel.Reading {
         switch job {
