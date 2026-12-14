@@ -363,7 +363,11 @@ public final class Store {
         // Written under a name the pruning and once-a-day checks ignore, then renamed once verified, so a crash or
         // full disk mid-copy can't leave a truncated file that counts as today's backup or pushes a good one out.
         let partial = directory.appendingPathComponent(".partial-\(UUID().uuidString).sqlite")
-        defer { try? fm.removeItem(at: partial) }
+        defer {
+            for suffix in ["", "-wal", "-shm", "-journal"] {
+                try? fm.removeItem(at: URL(fileURLWithPath: partial.path + suffix))
+            }
+        }
         try copyVerified(to: partial)
         if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
         try fm.moveItem(at: partial, to: dest)
@@ -382,6 +386,9 @@ public final class Store {
         let rc = sqlite3_backup_step(b, -1)
         sqlite3_backup_finish(b)
         guard rc == SQLITE_DONE else { throw StoreError(db: target.handle, code: rc) }
+        // The copy inherits WAL mode from the live database; switch it back so it is one self-contained file
+        // with no -wal/-shm sidecars for the rename to strand.
+        try target.exec("PRAGMA journal_mode = DELETE")
         let check = try target.scalarString("PRAGMA integrity_check") ?? "no answer"
         guard check == "ok" else { throw StoreError(SQLITE_CORRUPT, "The backup failed its check: \(check)") }
     }
