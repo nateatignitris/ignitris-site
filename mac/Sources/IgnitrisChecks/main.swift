@@ -251,6 +251,8 @@ storageChecks: do {
         let b = try reopened.backup(to: dir.appendingPathComponent("Backups"))
         let copy = try Store(url: b)
         check(try copy.records(for: w2).count == 1, "a backup opens and holds the ledger")
+        let backups = try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("Backups").path)
+        check(!backups.contains { $0.hasPrefix(".partial-") }, "a backup leaves no partial copy behind")
     } catch {
         check(false, "storage: \(error)")
     }
