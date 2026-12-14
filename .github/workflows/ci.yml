@@ -36,7 +36,8 @@ jobs:
 
   mac:
     name: Mac app checks
-    runs-on: macos-15
+    # Matches the macOS 26 / Xcode 26 toolchain the app is developed on; Xcode 16 rejects some Swift 6.2 code.
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

@@ -25,7 +25,7 @@ the debugger, Instruments and asset catalogs, and it is required for App Store b
 
 ## What the checks cover
 
-`IgnitrisChecks` runs over 700 checks before every build, and CI runs them on every pull request:
+`IgnitrisChecks` runs about 1,500 checks before every build, and CI runs them on every pull request:
 
 - **The same numbers as the web demo.** `Tools/make_reference.mjs` runs the demo's own JavaScript
   (`demo/dashboard.js`) on `demo/sample_data.json` and writes `Tests/reference.json`. The Swift engine has to
