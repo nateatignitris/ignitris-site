@@ -3,3 +3,7 @@
 
 # Not part of the site: the native Mac app
 /mac
+
+# Not part of the site: tests and CI
+/tests
+/.github

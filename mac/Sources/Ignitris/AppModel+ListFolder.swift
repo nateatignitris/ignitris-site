@@ -2,12 +2,10 @@ import AppKit
 import UserNotifications
 import IgnitrisCore
 
-/// The next member list: picked up from a folder the gym chose, and a reminder when one is due. Both are off
-/// until the person turns them on in Settings, both are kept for each gym on this Mac, and neither brings anything
-/// in by itself: a file found in the folder opens the same check as one chosen by hand.
+/// Folder watching for new member lists, and due-date reminders. Both opt-in in Settings and stored per gym on this
+/// Mac. Neither imports on its own: a file found in the folder opens the same review as a manual pick.
 extension AppModel {
-    /// Picks up the open gym's folder and reminder setting, and checks both now, whenever Ignitris comes to the
-    /// front, and every ten minutes.
+    /// Loads the gym's folder and reminder settings and checks both now, on app activation, and every ten minutes.
     func startWatchingLists() {
         listFolder = nil
         remindWhenDue = false
@@ -16,7 +14,7 @@ extension AppModel {
             var stale = false
             if let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &stale) {
                 listFolder = url
-                // A folder moved or renamed: kept by its new place.
+                // Folder moved or renamed: refresh the stale bookmark.
                 if stale, let fresh = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) {
                     UserDefaults.standard.set(fresh, forKey: "listFolder.\(rec.id)")
                 }
@@ -39,7 +37,7 @@ extension AppModel {
         checkDue()
     }
 
-    // MARK: The folder
+    // MARK: Folder
 
     func chooseListFolder() {
         guard let rec = record, !rec.isSample else { return }
@@ -69,9 +67,8 @@ extension AppModel {
         say("Ignitris no longer watches a folder for member lists.")
     }
 
-    /// Opens the newest member list saved to the folder since the last one came in, if there is one and nothing
-    /// else is open. Each file is offered once; one that doesn't read as a member list is passed over quietly,
-    /// since a folder can hold other spreadsheets.
+    /// Opens the newest member list saved since the last import, if nothing else is open. Each file is offered once;
+    /// files that don't parse as member lists are skipped silently, since the folder may hold other spreadsheets.
     func checkListFolder() {
         guard let folder = listFolder, let rec = record, !rec.isSample, case .ready = phase, !locked, setup == nil,
               reimportTable == nil, !readingFile, problem == nil else { return }
@@ -112,7 +109,7 @@ extension AppModel {
         }
     }
 
-    // MARK: The reminder
+    // MARK: Reminder
 
     func setRemindWhenDue(_ on: Bool) {
         guard let rec = record, !rec.isSample else { return }
@@ -127,7 +124,7 @@ extension AppModel {
         }
     }
 
-    /// A notification for each handed-over list that has had its days with no newer member list since, once each.
+    /// One notification per handed-over list whose window has elapsed with no newer member list.
     func checkDue() {
         guard remindWhenDue, Self.canNotify, let rec = record, !rec.isSample, let ws = workspace else { return }
         let today = DateText.iso(now, calendar: WallClock.localCalendar)
@@ -150,6 +147,6 @@ extension AppModel {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "due.\(rec.id).\(first.key)", content: content, trigger: nil))
     }
 
-    /// Notifications need Ignitris running as an app, not as a bare program built for testing.
+    /// UNUserNotificationCenter requires a bundled .app, not a bare test binary.
     static var canNotify: Bool { Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil }
 }

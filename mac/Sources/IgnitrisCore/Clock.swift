@@ -1,10 +1,10 @@
 import Foundation
 
-/// Dates in a snapshot are local wall-clock times ("2026-12-01T09:12:00"). A sample workspace can be
-/// moved forward by whole days so its last moment lands on today; durations never change.
+/// Snapshot dates are local wall-clock strings ("2026-12-01T09:12:00"). `dayShift` slides a sample
+/// workspace forward by whole days so it ends today; intervals are preserved.
 public struct WallClock: Sendable {
     public let calendar: Calendar
-    /// Whole days added to every date in the snapshot when it is shown.
+    /// Whole days added to every snapshot date on read.
     public let dayShift: Int
 
     public init(dayShift: Int = 0, calendar: Calendar = WallClock.localCalendar) {
@@ -19,7 +19,7 @@ public struct WallClock: Sendable {
         return c
     }
 
-    /// Parses "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM[:SS]" as a local time, without the day shift.
+    /// Parses "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM[:SS]" as local time. Ignores `dayShift`.
     public func parse(_ s: String) -> Date? {
         let parts = s.split(separator: "T", maxSplits: 1).map(String.init)
         let d = parts[0].split(separator: "-").compactMap { Int($0) }
@@ -35,7 +35,7 @@ public struct WallClock: Sendable {
         return calendar.date(from: c)
     }
 
-    /// A snapshot time as shown: parsed and moved by the day shift.
+    /// Parsed and shifted; `.distantPast` on malformed input.
     public func at(_ s: String) -> Date {
         guard let d = parse(s) else { return .distantPast }
         return addDays(d, dayShift)
@@ -53,7 +53,7 @@ public struct WallClock: Sendable {
 
     public func sameDay(_ a: Date, _ b: Date) -> Bool { calendar.isDate(a, inSameDayAs: b) }
 
-    /// The shift that moves `asOf` to the most recent matching time of day at or before `now`.
+    /// Day shift that maps `asOf` to the latest same time-of-day at or before `now`.
     public static func shift(asOf: String, now: Date, calendar: Calendar = WallClock.localCalendar) -> Int {
         let base = WallClock(dayShift: 0, calendar: calendar)
         guard let a = base.parse(asOf) else { return 0 }

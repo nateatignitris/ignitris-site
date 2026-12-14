@@ -1,26 +1,22 @@
 import Foundation
 
-// Win-backs for a gym's own data, worked from its member lists alone. No connection and no server.
+// Offline win-back experiments driven entirely by member-list files; no integration or server.
 //
-// 1. A list. Every former member who can be asked back goes on a come-back list once for each time they leave.
-//    A share of the list, drawn by a fixed shuffle nobody can steer, stays on the offer the gym makes today: the
-//    comparison group. For everyone else Ignitris chooses the offer with the most value after its cost, inside the
-//    gym's limits. The list is stored whole, fingerprinted and entered in the ledger before anyone on it has been
-//    contacted, so the groups can't be redrawn once results are known.
-// 2. A hand-over. The list is saved as a file for the front desk or the gym's own email tool. What each person was
-//    finally given (after a manager's yes or no) is stored the same way, and the list's clock starts.
-// 3. A count. When a newer member list comes in, the people on each handed-over list are looked up in it. A list's
-//    result is settled by the first member list read 30 days or more after its hand-over: whoever was seen as a
-//    member again by then came back. Both groups are counted by the same list on the same day.
+// 1. Build. Each eligible former member enters a round once per exit. Holdout assignment uses a deterministic
+//    hash, so it can't be steered. Treatment gets the value-maximizing offer within limits. The round is persisted,
+//    hashed and logged to the ledger before any contact, so assignment can't be redrawn after outcomes are known.
+// 2. Hand-off. Exported for the front desk or the gym's ESP. Final per-person offers (post-approval) are persisted
+//    the same way; the settlement window starts.
+// 3. Count. Each newer member list is matched against sent rounds. The first list dated >= window days after
+//    hand-off settles the round. Both arms are measured by the same list on the same day.
 //
-// The proof is the one the sample gym shows: net value per person in the Ignitris group against the comparison
-// group (see Stats.swift), from settled lists only.
+// Estimand matches the sample workspace: per-person net value, treatment vs holdout (Stats.swift), settled rounds only.
 
-// MARK: Small tools
+// MARK: Utilities
 
-/// A fixed shuffle: the same text gives the same number on every Mac and in every version.
+/// Deterministic hash; output must never change across platforms or versions or past assignments shift.
 public enum Shuffle {
-    /// FNV-1a over the text's bytes, then the splitmix64 finish so nearby texts land far apart.
+    /// FNV-1a over UTF-8, finalized with the splitmix64 mixer for avalanche.
     public static func hash(_ text: String) -> UInt64 {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
         for b in text.utf8 { h ^= UInt64(b); h = h &* 0x0000_0100_0000_01b3 }
@@ -30,13 +26,13 @@ public enum Shuffle {
         return h
     }
 
-    /// A number from 0 up to, not including, 1.
+    /// Uniform in [0, 1) from the top 53 bits.
     public static func unit(_ text: String) -> Double { Double(hash(text) >> 11) / 9_007_199_254_740_992 }
 }
 
-/// Calendar days as whole numbers, so two days can be told apart without a clock or a time zone.
+/// Timezone-free day arithmetic (Hinnant's days_from_civil / civil_from_days).
 public enum DayNumber {
-    /// Days since 1970-01-01 for "YYYY-MM-DD" (or the day at the start of a longer time).
+    /// Days since 1970-01-01. Reads the first 10 chars, so ISO timestamps work.
     public static func of(_ text: String) -> Int? {
         let p = text.prefix(10).split(separator: "-").compactMap { Int($0) }
         guard p.count == 3, (1...12).contains(p[1]), (1...31).contains(p[2]) else { return nil }
@@ -60,36 +56,32 @@ public enum DayNumber {
         return String(format: "%04d-%02d-%02d", yoe + era * 400 + (m <= 2 ? 1 : 0), m, d)
     }
 
-    /// Whole days from one day to a later one.
     public static func between(_ a: String, _ b: String) -> Int? {
         guard let x = of(a), let y = of(b) else { return nil }
         return y - x
     }
 }
 
-/// Telling one person from another across member lists. A row number means nothing in the next file, so a person
-/// is known by their member number, by their email with their name, or by their phone with their name.
+/// Cross-export identity. Row numbers aren't stable, so match on member number, email+name or phone+name.
 public enum Identity {
     static func fold(_ s: String) -> String {
         String(String.UnicodeScalarView(s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
             .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
     }
 
-    /// The last ten digits, so +1 (415) 555-0134 and 415.555.0134 are one number.
+    /// Last 10 digits, so "+1 (415) 555-0134" == "415.555.0134".
     static func phone(_ s: String) -> String {
         let digits = s.unicodeScalars.filter { ("0"..."9").contains($0) }
         return String(String.UnicodeScalarView(digits.suffix(10)))
     }
 
-    /// The name's words in alphabetical order, so "Ruiz, Ana" from one export and "Ana Ruiz" from another are one name.
+    /// Sorted name tokens, so "Ruiz, Ana" == "Ana Ruiz".
     static func anyOrder(_ s: String) -> String {
         s.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map { fold(String($0)) }.filter { !$0.isEmpty }.sorted().joined()
     }
 
-    /// Every way this person can be recognised, surest first. Empty when the list gives no way at all.
-    /// The keys that ignore the name's word order come last: lists made before they existed still match on the others.
-    /// A member number counts only with the name: some systems give a whole household one account number, and
-    /// a partner joining on it is not the person who left.
+    /// Identity keys, strongest first. Order-insensitive name variants go last so rounds stored before they existed
+    /// still match. Member numbers are paired with the name because households can share one account number.
     public static func keys(_ m: ImportedMember) -> [String] {
         let name = fold(m.name), loose = "~" + anyOrder(m.name)
         var out: [String] = [], more: [String] = []
@@ -102,17 +94,15 @@ public enum Identity {
     }
 }
 
-// MARK: What is stored
+// MARK: Persisted records
 
 public struct WinbackRules: Codable, Sendable, Hashable {
-    /// Gone at least this long. Sooner, and a member could cancel just to be offered a deal to return.
+    /// Minimum days since exit. Shorter invites gaming: cancel to get a return offer.
     public var minDays = 30
-    /// Gone no longer than this.
     public var maxDays = 365
-    /// Days after the hand-over before a list's result counts.
+    /// Settlement window in days after hand-off.
     public var window = 30
-    /// On a drifting list: days without a visit before a member in their first 90 days is listed, sooner than
-    /// everyone else's `minDays`. Nil on a come-back list.
+    /// Drifting only: idle threshold for members in their first 90 days. Nil for win-back.
     public var newMinDays: Int?
 
     public init() {}
@@ -122,56 +112,52 @@ public struct WinbackRules: Codable, Sendable, Hashable {
     public static let standard = WinbackRules()
 }
 
-/// One person on a come-back list, exactly as chosen when the list was made.
+/// Immutable per-person row as of round creation.
 public struct WinbackEntry: Codable, Sendable, Hashable, Identifiable {
-    /// "w2-17": list 2, person 17. Approvals and changes in the ledger name the person by it.
+    /// "w2-17" = round 2, row 17. Ledger events reference this ID.
     public var id: String
-    /// The ways to recognise them in a later member list.
     public var keys: [String]
     public var name: String
     public var email: String
     public var phone: String
     public var club: String
     public var plan: String
-    /// The day they left. On a drifting list, the day they last came in.
+    /// Exit day; for drifting, last-visit day.
     public var left: String
     public var joined: String?
     public var lastVisit: String?
-    /// Kept on today's offer, so the gain can be measured.
+    /// Holdout arm.
     public var control: Bool
-    /// The chance of coming back under each offer, in %, as it stood when the list was made.
+    /// Modeled success % per rung at creation time.
     public var chances: [Double]
-    /// The offer with the most value after its cost.
+    /// Argmax of expected net value.
     public var best: Int
-    /// The offer chosen for them.
     public var given: Int
-    /// Given to find out how well the offer works at this gym, rather than because it was expected to be best.
+    /// Exploration assignment rather than the expected best.
     public var trying: Bool
     public var signals: [Signal]
 }
 
-/// A come-back list as made. Stored whole as a read, never edited.
+/// A round as built. Persisted once, never mutated.
 public struct WinbackRound: Codable, Sendable, Identifiable {
     public var format = "ignitris-winback-list-v1"
     public var round: Int
-    /// Local time the list was made.
     public var madeAt: String
-    /// The member list it was made from.
     public var membersFile: String
     public var membersSHA256: String
-    /// The offers and limits in force at that moment.
+    /// Offer ladder and limits frozen at creation.
     public var offers: [Rung]
     public var today: Int
     public var value: Double
     public var approvalOver: Double
     public var controlShare: Double
     public var rules: WinbackRules
-    /// How each offer had done against what was first expected, when the list was made. All 1 before any results.
+    /// Per-rung learned multiplier at creation; all 1 before any settled results.
     public var learned: [Double]
-    /// The price put on spending to keep the list inside the month's limit. 0 when the limit didn't bind.
+    /// Budget multiplier λ; 0 when the budget didn't bind.
     public var lambda: Double
     public var entries: [WinbackEntry]
-    /// What the list is for. Missing on a come-back list, the only kind there was at first.
+    /// Nil in rounds written before drifting existed; treat as `.winback`.
     public var job: ListJob? = nil
 
     public var id: Int { round }
@@ -179,11 +165,10 @@ public struct WinbackRound: Codable, Sendable, Identifiable {
     public var madeDay: String { String(madeAt.prefix(10)) }
     public var controls: Int { entries.reduce(0) { $0 + ($1.control ? 1 : 0) } }
 
-    /// Whether an offer is big enough to need a manager's yes. The comparison group never does: it gets what the
-    /// gym already gives today.
+    /// Holdout never needs approval: it receives the incumbent offer.
     public func needsYes(_ e: WinbackEntry) -> Bool { !e.control && (offers[safe: e.given]?.cost ?? 0) > approvalOver }
 
-    /// The best offer under the approval limit: what goes out when a manager says no, or nobody decides.
+    /// Best rung within the approval limit; used on decline or no decision.
     public func fallback(_ e: WinbackEntry) -> Int {
         var best = 0, bv = -Double.infinity
         for (k, r) in offers.enumerated() where r.cost <= approvalOver && k < e.chances.count {
@@ -194,17 +179,15 @@ public struct WinbackRound: Codable, Sendable, Identifiable {
     }
 }
 
-/// A list handed over: what each person was finally given. Stored whole as a read.
+/// Final per-person offers at hand-off. Persisted once.
 public struct WinbackSent: Codable, Sendable {
     public var format = "ignitris-winback-sent-v1"
     public var round: Int
     public var sentAt: String
-    /// The file it was saved as.
     public var file: String
-    /// Person → the offer that went out.
+    /// Entry ID -> rung sent.
     public var given: [String: Int]
-    /// The manager's answers that had been given by then: true for yes. Anyone who needed a yes and isn't here
-    /// was not decided in time and got the best offer under the limit.
+    /// Approval decisions at hand-off. Approval-required entries absent here timed out and got `fallback`.
     public var decided: [String: Bool]
 
     public var sentDay: String { String(sentAt.prefix(10)) }
@@ -214,17 +197,16 @@ public struct WinbackSent: Codable, Sendable {
     }
 }
 
-/// A list looked up in a newer member list. Stored whole as a read.
+/// Outcome check of a round against a newer member list. Persisted once.
 public struct WinbackCount: Codable, Sendable {
     public var format = "ignitris-winback-count-v1"
     public var round: Int
-    /// When the member list was read.
     public var countedAt: String
     public var membersFile: String
     public var membersSHA256: String
-    /// Everyone on the list seen as a member again, in this member list or an earlier one.
+    /// Cumulative returned entry IDs, including earlier counts.
     public var back: [String]
-    /// True when this member list was read a full window after the hand-over: it settles the list's result.
+    /// Member list is >= window days after hand-off; settles the round.
     public var final: Bool
 
     public var countedDay: String { String(countedAt.prefix(10)) }
@@ -235,19 +217,18 @@ public struct WinbackCount: Codable, Sendable {
     }
 }
 
-/// Everything stored about a gym's come-back lists.
+/// All persisted state for one job's rounds.
 public struct WinbackBook: Sendable {
     public var rounds: [WinbackRound] = []
     public var sent: [Int: WinbackSent] = [:]
-    /// The newest count of each list. A count holds everyone seen back so far, so the newest is the whole story.
+    /// Latest count per round; counts are cumulative so only the newest matters.
     public var counts: [Int: WinbackCount] = [:]
-    /// The highest list number ever given out, counting lists set aside before they were handed over (which are
-    /// not in `rounds`). A number is never used twice, so a decision in the ledger always means one person.
+    /// High-water round number, including dropped rounds absent from `rounds`. Never reused, so ledger entry IDs
+    /// stay unambiguous.
     public var numbered = 0
 
     public init() {}
 
-    /// The book with one more list in it.
     public func with(_ r: WinbackRound) -> WinbackBook {
         var b = self
         b.rounds.append(r)
@@ -262,26 +243,25 @@ public struct WinbackBook: Sendable {
         return counts[r.round]?.final == true ? .settled : .sent
     }
 
-    /// The list made but not yet handed over, if there is one. There is never more than one.
+    /// The unsent round. Invariant: at most one.
     public var waiting: WinbackRound? { rounds.last { sent[$0.round] == nil } }
 
     public func back(_ r: WinbackRound) -> Set<String> { Set(counts[r.round]?.back ?? []) }
 
-    /// What a person on a list was finally given: as handed over, or as chosen while the list still waits.
+    /// Sent rung if handed off, else the planned rung.
     public func given(_ e: WinbackEntry, in r: WinbackRound) -> Int { sent[r.round]?.given[e.id] ?? e.given }
 
-    /// The day a handed-over list's result can first be settled.
+    /// Hand-off day + window; nil if unsent.
     public func settlesOn(_ r: WinbackRound) -> String? {
         guard let s = sent[r.round], let d = DayNumber.of(s.sentDay) else { return nil }
         return DayNumber.text(d + r.rules.window)
     }
 }
 
-// MARK: Who can go on a list
+// MARK: Eligibility
 
-/// Who the newest member list lets Ignitris ask back, and who it leaves out and why.
+/// Eligible candidates plus exclusion counts by reason.
 public struct WinbackPool: Sendable {
-    /// One former member who can go on the next list.
     public struct Candidate: Sendable {
         public let member: ImportedMember
         public let keys: [String]
@@ -290,30 +270,28 @@ public struct WinbackPool: Sendable {
     }
 
     public var candidates: [Candidate] = []
-    /// Everyone the list marks as having left.
+    /// Distinct people evaluated (ended for win-back, members for drifting).
     public var former = 0
     public var noDate = 0
     public var tooSoon = 0
-    /// In a file with no leaving dates: last came in too lately to be sure they left long enough ago.
+    /// Visit-derived exit date too recent to trust (see `endedFromVisit`).
     public var visitTooSoon = 0
     public var tooLong = 0
     public var noContact = 0
-    /// Already on an earlier list for this leaving.
+    /// Already listed for this exit.
     public var listed = 0
-    /// Left one membership but still hold another (a file with a row for each membership).
+    /// Ended one membership but holds another.
     public var stillMember = 0
-    /// At a location in a state whose law may bar a discount chosen for one person, by state.
+    /// Excluded by `StateRules`, keyed by state.
     public var byLaw: [String: Int] = [:]
-    /// What the pool is for. On a drifting pool `former` counts the members, `tooSoon` those still coming in, and
-    /// `noDate` those with no last visit.
+    /// For drifting, `tooSoon` means recently active and `noDate` means no last visit.
     public var job: ListJob = .winback
     /// Drifting: members on hold.
     public var onHold = 0
 
     public init() {}
 
-    /// The same, in plain words: only the reasons that apply. A drifting pool doesn't count members still coming
-    /// in as left out.
+    /// Non-zero exclusion reasons as UI strings. Drifting omits `tooSoon`, which isn't an exclusion there.
     public func leftOut(rules: WinbackRules? = nil) -> [(count: Int, why: String)] {
         let rules = rules ?? job.rules
         switch job {
@@ -336,19 +314,18 @@ public struct WinbackPool: Sendable {
     }
 }
 
-// MARK: How likely someone is to come back
+// MARK: Win-back model
 
-/// The chance a former member rejoins under each offer.
+/// P(rejoin within window) per rung.
 ///
-/// With no results of its own yet, a gym starts from what come-back emails usually bring: about 3 or 4 in 100 with
-/// no offer, more for people who left lately, stayed long or were still coming in, and more again the bigger the
-/// offer. Once lists settle, each offer is scaled by how it actually did here against that starting point, held
-/// close to 1 until there are enough results to trust.
+/// Cold-start prior ~3.5% with no offer (typical win-back email response), adjusted in log-odds for recency, tenure
+/// and pre-exit engagement; offer lift scales with sqrt(cost/dues). Settled results rescale each rung via `learned`,
+/// shrunk toward 1 until there is enough data.
 public struct WinbackModel: Sendable {
     public static let baseChance = 0.035
-    /// A come-back result is worth trusting once about this many people have returned on an offer.
+    /// Shrinkage pseudo-count of returns per rung.
     static let trust = 4.0
-    /// How much an offer lifts the odds, for an offer worth one month's dues.
+    /// Log-odds lift for an offer equal to one month's dues.
     static let liftPerMonth = 0.5
 
     public let costs: [Double]
@@ -362,18 +339,15 @@ public struct WinbackModel: Sendable {
     }
 
     public struct Reading: Sendable {
-        /// The chance under each offer, 0 to 1.
+        /// Per rung, in [0, 1].
         public let chances: [Double]
-        /// What moved the chance with no offer, and by how many points.
+        /// Contributions to the no-offer baseline, in percentage points.
         public let signals: [Signal]
     }
 
     static func sigmoid(_ z: Double) -> Double { 1 / (1 + exp(-z)) }
 
-    /// - Parameters:
-    ///   - daysGone: days since they left.
-    ///   - tenure: days they were a member, when the join date is known.
-    ///   - idle: days between their last visit and leaving, when the last visit is known.
+    /// `tenure`: membership length at exit. `idle`: days from last visit to exit. Both nil when unknown.
     public func read(daysGone: Int, tenure: Int?, idle: Int?, learning: Bool = true) -> Reading {
         var z = log(Self.baseChance / (1 - Self.baseChance))
         var p = Self.baseChance
@@ -402,8 +376,7 @@ public struct WinbackModel: Sendable {
         return Reading(chances: chances, signals: signals)
     }
 
-    /// The offer with the most value after its cost. `lambda` is a price on spending, used to keep a list inside a
-    /// month's limit. Ties go to the cheaper offer.
+    /// Argmax of p*(value - cost) - λ*p*cost. Ties resolve to the lower (cheaper) rung.
     public static func best(_ chances: [Double], costs: [Double], value: Double, lambda: Double = 0) -> Int {
         var best = 0, bv = -Double.infinity
         for k in costs.indices where k < chances.count {
@@ -425,39 +398,36 @@ public struct WinbackModel: Sendable {
     }
 }
 
-// MARK: Making a list, and counting it
+// MARK: Build and count
 
 public enum Winback {
     public static let programID = "winback"
-    /// What each kind of stored read is filed under.
+    /// Persistence source keys.
     public static let listSource = "winback.list", sentSource = "winback.sent", countSource = "winback.count"
-    /// The share of the Ignitris group that gets an offer picked by the shuffle, so every offer is tried here.
+    /// Treatment fraction given a hash-random rung for exploration.
     public static let tryingShare = 0.3
-    /// Once every offer has this many settled results, less trying is needed.
+    /// Settled results per rung before exploration drops to `tryingShareLater`.
     public static let enoughTries = 200
     public static let tryingShareLater = 0.1
 
     static func isMember(_ s: MemberStatus) -> Bool { s == .active || s == .frozen }
 
-    /// The text the shuffle draws on for one person: the gym's own seed, what is drawn, who, and since when.
+    /// Hash input: seed, draw purpose, identity, exit day. Changing this format reshuffles every assignment.
     static func mark(seed: String, _ c: WinbackPool.Candidate, _ what: String) -> String {
         "\(seed)|\(what)|\(c.keys.first ?? c.member.name)|\(c.left)"
     }
 
-    /// How many of a list's people the shuffle will keep on the gym's usual offer, as `make` draws them.
+    /// Holdout size `make` will produce; must use the same draw.
     public static func heldBack(_ pool: WinbackPool, share: Double, seed: String) -> Int {
         pool.candidates.filter { Shuffle.unit(mark(seed: seed, $0, "group")) < share }.count
     }
 
-    /// Former members the newest list lets Ignitris ask back.
-    ///
-    /// - Parameter offLimits: locations where Ignitris chooses no come-back offers, by lower-case name, with the
-    ///   state each is in (see StateRules). Nobody there goes on a list.
+    /// - Parameter offLimits: lower-cased location -> state code (see `GymSetup.noWinbackOffers`). Fully excluded.
     public static func pool(_ read: MemberRead, today: String, book: WinbackBook = WinbackBook(), rules: WinbackRules = .standard,
                             offLimits: [String: String] = [:]) -> WinbackPool {
         var pool = WinbackPool()
         guard let now = DayNumber.of(today) else { return pool }
-        // The latest day each known person went on a list, and the latest list they were seen back from.
+        // Per identity key: latest listing day and latest round they were counted back from.
         var listedOn: [String: Int] = [:], backFrom: [String: Int] = [:]
         for r in book.rounds {
             guard let d = DayNumber.of(r.madeDay) else { continue }
@@ -469,11 +439,9 @@ public enum Winback {
                 }
             }
         }
-        // A file with no leaving dates gives each former member's last visit as the day they left, so the gap
-        // between the two says nothing.
+        // Exit date is the last visit, so visit-to-exit idle time is meaningless.
         let visitIsLeaving = read.columns[MemberRead.endedFromVisit] != nil
-        // A file can have a row for each membership. Someone who still holds one has not left, and someone who
-        // left more than one is counted once, for the latest leaving.
+        // Per-membership rows: anyone with a non-ended row hasn't left; multiple exits count once, latest first.
         var current = Set<String>()
         for m in read.members where m.status != .ended { current.formUnion(Identity.keys(m)) }
         var seen = Set<String>()
@@ -488,19 +456,17 @@ public enum Winback {
             if let state = offLimits[m.club.trimmed.lowercased()] { pool.byLaw[state, default: 0] += 1; continue }
             let keys = Identity.keys(m)
             if let d = keys.compactMap({ listedOn[$0] }).max() {
-                // A list made on or after the day they left was about this leaving. One made before it was about an
-                // earlier leaving only if they have been a member again since: seen back, or joined again. Otherwise
-                // it is the same leaving, with a day the file has moved (a visit since, a later status change).
+                // A round on/after this exit covers it. An earlier round covers a prior exit only if they rejoined in
+                // between (counted back or a later join date); otherwise the exit date just drifted in the export.
                 let againSince = keys.contains { (backFrom[$0] ?? Int.min) >= d } || (m.joined.flatMap(DayNumber.of).map { $0 > d } ?? false)
                 if d >= left || !againSince { pool.listed += 1; continue }
             }
             let gone = now - left
             if gone < rules.minDays { pool.tooSoon += 1; continue }
-            // A last visit standing for the leaving day can come weeks before the cancelling itself: with nothing
-            // closer to go on, the wait is doubled, so someone who cancelled lately isn't asked back at once.
+            // Last visit can precede the actual cancel by weeks; double the minimum to avoid contacting recent cancels.
             if visitIsLeaving, m.ended == m.lastVisit, gone < rules.minDays * 2 { pool.visitTooSoon += 1; continue }
             if gone > rules.maxDays { pool.tooLong += 1; continue }
-            // Someone to write to or call, and a way to know them again in the next list.
+            // Need a contact channel and an identity key for matching.
             guard !keys.isEmpty, !(m.email.trimmed.isEmpty && Identity.phone(m.phone).count < 7) else { pool.noContact += 1; continue }
             var who = m
             if visitIsLeaving { who.lastVisit = nil }
@@ -514,10 +480,8 @@ public enum Winback {
          lastVisit.flatMap { DayNumber.between($0, left) }.map { max(0, $0) })
     }
 
-    /// How each offer has done at this gym against the starting point, from settled lists, and how many settled
-    /// results each offer has. Both groups count: the comparison group teaches about today's offer.
-    ///
-    /// On a drifting list it is leaving that is learned: how many left on each offer against how many were expected to.
+    /// Per-rung observed/expected multipliers and sample counts from settled rounds, both arms included.
+    /// Drifting learns churn (observed/expected leavers) rather than returns.
     public static func learning(_ book: WinbackBook, costs: [Double], dues: Double, job: ListJob = .winback) -> (learned: [Double], tries: [Int]) {
         var expected = Array(repeating: 0.0, count: costs.count), came = expected
         var tries = Array(repeating: 0, count: costs.count)
@@ -544,13 +508,12 @@ public enum Winback {
         return (costs.indices.map { min(4, max(0.25, (w + came[$0]) / (w + expected[$0]))) }, tries)
     }
 
-    /// Makes the next list from the newest member list.
+    /// Builds the next round from the latest member list.
     ///
     /// - Parameters:
-    ///   - seed: fixed for the gym (its workspace's id), so the shuffle is the gym's own and can be redone by anyone.
-    ///   - budgetLeft: what is left of the month's offer limit; nil for no limit.
-    ///   - job: what the list is for. A drifting list is made from the members still on the list, and nobody on it is
-    ///     left off for the state rules on discounts, which cover people who might join.
+    ///   - seed: per-workspace constant, so assignment is reproducible by anyone with the inputs.
+    ///   - budgetLeft: remaining monthly budget; nil is unlimited.
+    ///   - job: drifting pools current members and ignores `offLimits` (those statutes cover prospects only).
     public static func make(from read: MemberRead, sha256: String, program: Program, approvalOver: Double, dues: Double,
                             budgetLeft: Double? = nil, seed: String, now: Date, book: WinbackBook = WinbackBook(),
                             rules: WinbackRules? = nil, offLimits: [String: String] = [:], job: ListJob = .winback,
@@ -558,7 +521,7 @@ public enum Winback {
         let rules = rules ?? job.rules
         let today = DateText.iso(now, calendar: calendar)
         let number = max(book.rounds.map(\.round).max() ?? 0, book.numbered) + 1
-        // A program always has the offer of nothing; one with no offers at all is read as that alone.
+        // Guarantee rung 0 exists and clamp `current` into range.
         var program = program
         if program.rungs.isEmpty { program.rungs = [Rung(label: "No offer", cost: 0, note: "")] }
         program.current = min(max(program.current, 0), program.rungs.count - 1)
@@ -567,9 +530,8 @@ public enum Winback {
         let pool = job == .winback ? Self.pool(read, today: today, book: book, rules: rules, offLimits: offLimits)
                                    : Drifting.pool(read, today: today, book: book, rules: rules)
 
-        // The comparison group: each person drawn on their own by the shuffle, at the program's share. A count fixed for
-        // each list held back a different share of a small one (one of three, or nobody from a list of one), and
-        // lists added together are only fair to compare when each holds back the same share.
+        // Independent Bernoulli holdout per person at `controlShare`. A fixed count per round would skew the share on
+        // small rounds, and pooled rounds are only comparable if every round uses the same assignment probability.
         func mark(_ c: WinbackPool.Candidate, _ what: String) -> String { Self.mark(seed: seed, c, what) }
         let order = pool.candidates.sorted {
             let a = Shuffle.hash(mark($0, "group")), b = Shuffle.hash(mark($1, "group"))
@@ -600,11 +562,11 @@ public enum Winback {
             }
             return spend
         }
-        // An offer costs the gym only when the person comes back, so a list's spend is what it is expected to cost.
+        // Spend is expected cost: an offer is only redeemed on success.
         var lambda = 0.0
         let spend = choose(0, tryOffers: true)
         if let limit = budgetLeft, spend > limit {
-            // Over the month's limit: no more trying, and a price on spending, raised until the list fits.
+            // Over budget: disable exploration and bisect λ until expected spend fits.
             var lo = 0.0, hi = 1.0
             while choose(hi, tryOffers: false) > limit, hi < 1e6 { hi *= 2 }
             for _ in 0..<40 {
@@ -615,7 +577,7 @@ public enum Winback {
             _ = choose(hi, tryOffers: false)
         }
 
-        // Stored in name order, so the list reads the same on screen, in the file and in the ledger's copy.
+        // Name order makes IDs and the persisted bytes independent of hash order.
         let sorted = drafts.sorted {
             let a = $0.c.member.name.localizedCaseInsensitiveCompare($1.c.member.name)
             return a != .orderedSame ? a == .orderedAscending : $0.c.member.id < $1.c.member.id
@@ -634,33 +596,29 @@ public enum Winback {
                             lambda: lambda, entries: entries, job: job == .winback ? nil : job)
     }
 
-    /// Looks a handed-over list up in a newer member list. Nil when the member list says nothing new about it: its
-    /// file was saved, or it was read, before the hand-over or on the same day, or the list's result is already settled.
+    /// Nil when the list's effective day isn't after hand-off, or the round is already settled.
     public static func count(_ r: WinbackRound, book: WinbackBook, in read: MemberRead, sha256: String) -> WinbackCount? {
-        // The list is as of the day its file was saved, if that came before the day it was read: a file exported
-        // before the hand-over says nothing about who came back after it, whenever it is brought in.
+        // Use `read.day` (min of saved/read), so a stale export imported late can't count post-hand-off outcomes.
         guard let sent = book.sent[r.round], book.stage(r) == .sent,
               let from = DayNumber.of(sent.sentDay), let at = DayNumber.of(read.day), at > from else { return nil }
-        // Every way a current member of the new list can be recognised.
+        // Identity keys of current members.
         var members = Set<String>()
         for m in read.members where isMember(m.status) { members.formUnion(Identity.keys(m)) }
-        // Someone who came back counts as back from then on. A drifting member stayed only if they are a member
-        // still: each newer list says afresh who is (anyone it shows, unless it shows them as having left, or on
-        // their way out: cancelling, sent to collections, off their membership).
+        // Win-back returns are sticky across counts. Drifting retention is re-evaluated from scratch on each list:
+        // present, not ended, and not flagged `leaving`.
         var back = r.kind == .winback ? book.back(r) : []
         if r.kind == .drifting {
             members = []
             for m in read.members where m.status != .ended && m.leaving != true { members.formUnion(Identity.keys(m)) }
         }
         for e in r.entries where e.keys.contains(where: members.contains) { back.insert(e.id) }
-        // In list order, so the stored copy is the same however the set happened to be walked.
+        // Entry order, so the persisted record is deterministic.
         let ordered = r.entries.map(\.id).filter(back.contains)
         return WinbackCount(round: r.round, countedAt: read.readAt, membersFile: read.file, membersSHA256: sha256,
                             back: ordered, final: at - from >= r.rules.window)
     }
 
-    /// A list's totals for the proof: people, returns, and the cost of the offers the returning people used, each
-    /// for the Ignitris group (index 0) and the comparison group (index 1).
+    /// Sufficient statistics for one round as [treatment, control]: n, successes, redeemed cost, cost^2.
     public static func totals(_ r: WinbackRound, book: WinbackBook, club: String? = nil) -> DayTotals {
         let back = book.back(r)
         var n = [0.0, 0.0], s = n, c = n, c2 = n
@@ -674,10 +632,9 @@ public enum Winback {
         return DayTotals(d: book.sent[r.round]?.sentDay ?? r.madeDay, n: n, s: s, c: c, c2: c2, mature: book.stage(r) == .settled)
     }
 
-    /// The comparison over every settled list, made safe for small groups (see `Estimate.cautious`).
     public static func estimate(_ book: WinbackBook, value: Double) -> Estimate? { proof(book, value: value)?.estimate }
 
-    /// The proof over every settled list: the comparison, and whether there are enough results yet to call it.
+    /// Pooled estimate over all settled rounds via `Estimate.cautious`.
     public static func proof(_ book: WinbackBook, value: Double) -> WinbackProof? {
         var n = [0.0, 0.0], s = n, c = n, c2 = n
         for r in book.rounds where book.stage(r) == .settled {
@@ -688,21 +645,19 @@ public enum Winback {
         return WinbackProof(estimate: e, enough: enough(n: n, s: s))
     }
 
-    /// The range is only to be trusted once each group would have seen a handful come back at the rate both groups
-    /// share. Before that a group with nobody back looks certain when it is only small.
+    /// Expected rare-outcome count in the smaller arm >= `WinbackProof.fewest`. Guards against zero-event arms
+    /// producing falsely tight intervals.
     public static func enough(n: [Double], s: [Double]) -> Bool {
         let all = n[0] + n[1]
         guard all > 0 else { return false }
-        // Whichever outcome is rarer: coming back on a come-back list, leaving on a drifting one.
+        // Rarer outcome: returns for win-back, churn for drifting.
         let S = s[0] + s[1]
         return min(n[0], n[1]) * min(S, all - S) / all >= WinbackProof.fewest
     }
 
-    /// About how many people have to be on the lists, split as they are now, before each group would have seen a
-    /// handful come back at the rate both groups share. Rounded up to a round number, since it is only a guide.
+    /// Total n at which `enough` would hold, at the current split and pooled rate. Rounded up to 10 or 100.
     public static func peopleNeeded(_ e: Estimate) -> Int? {
         let all = e.nt + e.nc, successes = e.ignitris.successes + e.control.successes
-        // The rarer outcome: coming back, or (on a drifting list) leaving.
         let back = min(successes, all - successes)
         guard all > 0, back > 0 else { return nil }
         let likely = min(e.nt, e.nc) * back / all
@@ -712,8 +667,7 @@ public enum Winback {
         return Int((raw / step).rounded(.up) * step)
     }
 
-    /// The proof as it stood each time a list's result settled, oldest first. Lists settled by the same member list
-    /// make one point.
+    /// Cumulative proof per settlement, oldest first. Rounds settled by the same member list collapse to one point.
     public static func proofs(_ book: WinbackBook, value: Double) -> [ProofPoint] {
         let settled = book.rounds.filter { book.stage($0) == .settled }
             .sorted { (book.counts[$0.round]?.countedAt ?? "", $0.round) < (book.counts[$1.round]?.countedAt ?? "", $1.round) }
@@ -729,7 +683,6 @@ public enum Winback {
         return out
     }
 
-    /// Where a gym's lists stand, for the pages that sum them up.
     public static func summary(_ book: WinbackBook, pool: WinbackPool?) -> ListsSummary {
         var out = ListsSummary()
         out.made = book.rounds.count
@@ -738,8 +691,7 @@ public enum Winback {
             let stage = book.stage(r)
             let back = book.back(r)
             out.people += r.entries.count
-            // On a drifting list `back` is who stayed, known only once the result settles; who has left shows at
-            // the first newer member list.
+            // Drifting: `back` (stayed) is only final at settlement, but leavers are known from the first count.
             let drifting = r.kind == .drifting
             let counted = book.counts[r.round] != nil
             for e in r.entries {
@@ -771,7 +723,7 @@ public enum Winback {
         return out
     }
 
-    /// What a list is expected to cost the gym: each offer's cost times the chance its person comes back.
+    /// Sum of p(success) * cost.
     public static func expectedSpend(_ r: WinbackRound, book: WinbackBook) -> Double {
         r.entries.reduce(0) { sum, e in
             let k = book.given(e, in: r)
@@ -779,7 +731,7 @@ public enum Winback {
         }
     }
 
-    /// Expected spend of the lists handed over in the same calendar month as `today`.
+    /// Expected spend of rounds sent in `today`'s calendar month.
     public static func spentThisMonth(_ book: WinbackBook, today: String) -> Double {
         book.rounds.reduce(0) { sum, r in
             guard let s = book.sent[r.round], s.sentDay.prefix(7) == today.prefix(7) else { return sum }
@@ -787,22 +739,20 @@ public enum Winback {
         }
     }
 
-    // MARK: The file for the front desk
+    // MARK: Hand-off export
 
-    /// The list as a file a front desk, or the gym's own email tool, can use: one row per person with the offer to
-    /// make them. People on no offer are there too, last, for a gym that writes to everyone. Nothing in the file
-    /// says who is in the comparison group: everyone is treated by what their row says.
+    /// CSV for the front desk or ESP, one row per person; no-offer rows sort last. Arm membership is deliberately
+    /// absent so staff treat every row by its offer alone (blinding).
     ///
-    /// - Parameter notices: the sentence a location's state requires beside an offer chosen for one person, by
-    ///   lower-case location name. When anyone on the list needs one, the file gains a column for it.
+    /// - Parameter notices: lower-cased location -> required disclosure. Adds a column only if any row needs one.
     public static func handover(_ r: WinbackRound, given: [String: Int], notices: [String: String] = [:]) -> String {
         func cell(_ raw: String) -> String {
-            // A cell that starts like a formula would run in a spreadsheet: a leading apostrophe makes it plain text.
+            // CSV injection guard: prefix formula-leading characters with an apostrophe.
             var s = raw
             if let f = s.first, "=+-@\t\r".contains(f) { s = "'" + s }
             return s.contains(where: { ",\"\n\r".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
         }
-        // An offer from the comparison group is the gym's usual one, not chosen for the person: it needs no notice.
+        // Holdout gets the incumbent offer, which isn't personalized, so no disclosure applies.
         func notice(_ e: WinbackEntry, _ offer: Rung) -> String {
             e.control || offer.cost <= 0 ? "" : notices[e.club.trimmed.lowercased()] ?? ""
         }
@@ -815,7 +765,7 @@ public enum Winback {
             if noticed { cells.append(notice(e, offer)) }
             return (offer.cost, e.name, e.club.trimmed, cells.map(cell).joined(separator: ","))
         }
-        // A group's list goes location by location, so each front desk finds its own people together.
+        // Multi-location: group by club so each desk's rows are contiguous.
         .sorted { a, b in
             if severalPlaces, a.club != b.club {
                 return a.club.isEmpty != b.club.isEmpty ? !a.club.isEmpty : a.club.localizedCaseInsensitiveCompare(b.club) == .orderedAscending
@@ -829,59 +779,46 @@ public enum Winback {
     public static func fileName(_ r: WinbackRound, day: String) -> String { "\(r.kind == .winback ? "Come-back" : "Drifting members") list \(r.round) (\(day)).csv" }
 }
 
-// MARK: The proof, for small groups
+// MARK: Small-sample proof
 
-/// A gym's come-back result so far, and whether it can be called yet.
+/// Pooled result for a list-based program, gated by `enough`.
 public struct WinbackProof: Sendable {
-    /// Each group needs to have been likely to see at least this many people come back.
+    /// Minimum expected rare-outcome count in the smaller arm.
     public static let fewest = 5.0
 
     public let estimate: Estimate
-    /// False while the groups are too small for the range to mean anything.
     public let enough: Bool
 
-    /// Proven: enough results, and the whole range above zero.
     public var proven: Bool { enough && estimate.lo > 0 }
-    /// The extra money proven so far: the low end of the range, for everyone Ignitris chose an offer for.
+    /// Lower bound * treatment n; zero unless proven.
     public var gain: Double { proven ? estimate.lo * estimate.nt : 0 }
-    /// Ignitris's fee so far. Nothing unless a gain is proven.
     public func fee(share: Double) -> Double { share * gain }
 }
 
 public extension Estimate {
-    /// The comparison of `compare`, made safe for the small groups a single gym has.
+    /// Small-sample-safe variant of `compare` for single-gym data.
     ///
-    /// `compare` takes each group's spread from that group alone, which is right for thousands of people and wrong
-    /// for a few: a comparison group of 11 in which nobody came back has no spread at all, and anything would look
-    /// proven against it. Here a group's own spread is trusted only once it was likely to see plenty of people come
-    /// back; until then the spread both groups share stands in for it, in full for a group likely to see five or
-    /// fewer. The range is also a little wider the fewer people there are (Student's t in place of 1.96).
+    /// Per-arm variance is unreliable at small n (an 11-person holdout with zero returns has zero variance), so each
+    /// arm's variance is floored by the pooled variance, fully below `WinbackProof.fewest` expected events and
+    /// tapering above. A small-df t correction widens the multiplier, and `Stats.anytimeReach` replaces 1.96 so
+    /// repeated looks keep false positives near 2.5%.
     ///
-    /// And it is wide enough to stay right however often it is looked at. The result is worked out again with every
-    /// member list, so a range made for a single look would, over a year of lists, call a gain that isn't there
-    /// about one time in ten. This one reaches `Stats.anytimeReach` standard errors in place of 1.96, so the chance
-    /// of that stays about 1 in 40 at most, however many lists there are.
-    ///
-    /// Last, each end of the range takes the spread the two groups would have if the gain were that end: both groups'
-    /// results moved apart by it around the result of everyone together, each group at its own value a person back
-    /// (the member's value less that group's offer). So whether the range clears zero is judged by the spread the
-    /// groups would have if Ignitris added nothing. Taking each group's spread from its own people instead called an
-    /// offer that costs real money, and brings back just enough people to pay for itself, a gain for as many as one
-    /// gym in eight: the usual group, with fewer people back, looked steadier than it was.
+    /// Each bound is a score-style inversion: the SE at a candidate bound is computed under the null that the effect
+    /// equals that bound, with arms shifted around the pooled mean. Using per-arm empirical SEs instead flagged a
+    /// break-even offer as a win for up to 1 in 8 gyms, because the low-return holdout looked too stable.
     static func cautious(n: [Double], s: [Double], c: [Double], c2: [Double], value V: Double) -> Estimate? {
         guard let e = compare(n: n, s: s, c: c, c2: c2, value: V) else { return nil }
         let N = n[0] + n[1], S = s[0] + s[1], C = c[0] + c[1], C2 = c2[0] + c2[1]
         let mean = (S * V - C) / N
         let shared = max(0, (V * V * S - 2 * V * C + C2) / N - mean * mean)
-        // The rarer outcome sets how far a group's own spread can be trusted: coming back, or (on a drifting list) leaving.
+        // Rarer outcome rate (returns or churn) drives the variance floor.
         let rate = min(S, N - S) / N
         func spread(_ g: GroupStats) -> Double {
             let likely = g.n * rate
             return max(g.variance, shared * (likely > 0 ? min(1, WinbackProof.fewest / likely) : 1))
         }
         let own = spread(e.ignitris) / n[0] + spread(e.control) / n[1]
-        // The spread if the gain were `gain`. A group with nobody back is taken at the full value, which gives it the
-        // most spread.
+        // Per-arm payoff per success; arms with zero successes use full value, the maximum-variance case.
         let together = (e.ignitris.mean * n[0] + e.control.mean * n[1]) / N
         let each = (0..<2).map { s[$0] > 0 ? V - c[$0] / s[$0] : V }
         func se(at gain: Double) -> Double {
@@ -896,7 +833,7 @@ public extension Estimate {
         let df = max(1, N - 2)
         let t = 1.96 + 2.372 / df + 2.82 / (df * df)
         let reach = Stats.anytimeReach(people: N) * t / 1.96
-        // Each end is where the estimate sits exactly `reach` of that end's own spread away, found by halving.
+        // Solve |bound - diff| = reach * se(bound) by bisection on each side.
         let widest = own.squareRoot() + (0..<2).map { abs(each[$0]) / 2 / n[$0].squareRoot() }.reduce(0, +)
         func end(_ side: Double) -> Double {
             var near = e.diff, far = e.diff + side * reach * widest
@@ -916,11 +853,10 @@ public extension Estimate {
     }
 }
 
-// MARK: A gym's own data, as the screens read it
+// MARK: Snapshot assembly
 
 public extension GymSetup {
-    /// The program a gym's answers describe, whether or not it was switched on at setup. A program added to the app
-    /// after the gym's setup is described from its usual answers.
+    /// Program from setup answers regardless of `on`; programs added after setup use `defaultPrograms`.
     func program(_ id: String) -> Program? {
         guard let p = programs.first(where: { $0.id == id }) ?? GymSetup.defaultPrograms.first(where: { $0.id == id }) else { return nil }
         return program(p)
@@ -928,14 +864,13 @@ public extension GymSetup {
 }
 
 public extension Snapshot {
-    /// A gym's snapshot with what its member lists and come-back lists have added since setup: the people on each
-    /// list, what each was given, who came back, and the totals the proof is worked from. The snapshot stored at
-    /// setup never changes; this is always built afresh from it and from the stored reads.
+    /// Derives people, actions and proof totals from stored rounds on top of the immutable setup snapshot.
+    /// Rebuilt from scratch on every load.
     ///
     /// - Parameters:
-    ///   - turnedOn: programs switched on after setup.
-    ///   - pool: who can go on the next list, for the program's size and its starting chances.
-    ///   - job: which job's lists these are. Call once for each job the gym runs.
+    ///   - turnedOn: programs enabled after setup.
+    ///   - pool: sizes `volume` and seeds `population`.
+    ///   - job: call once per active job.
     func withWinbacks(_ book: WinbackBook, pool: WinbackPool?, turnedOn: Set<String> = [], now: Date, job: ListJob = .winback,
                       calendar: Calendar = WallClock.localCalendar) -> Snapshot {
         var out = self
@@ -962,8 +897,7 @@ public extension Snapshot {
             prog.start = first.sentAt
         }
         prog.daily = handed.map { Winback.totals($0, book: book) }
-        // The proof is read list by list, made safe for the small groups one gym has. "Proven since" is the start of
-        // the unbroken run of proven results that reaches the newest one.
+        // `clearSince` is the start of the trailing run of proven points.
         let proofs = Winback.proofs(book, value: prog.value)
         prog.proofs = proofs
         prog.lists = Winback.summary(book, pool: pool)

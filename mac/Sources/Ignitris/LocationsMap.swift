@@ -2,11 +2,11 @@ import SwiftUI
 import MapKit
 import IgnitrisCore
 
-// The gym's locations on Apple's own map, inside Ignitris: a plain dark map, satellite pictures, or the city in 3D.
-// Each location carries its name and the number on show; pick one in the list and the map flies to it.
+// Gym locations on MapKit: muted standard, satellite, or 3D. Pins show name and count; selecting one in the list
+// flies the camera to it.
 
-/// Where the sample gym's locations stand. The sample is a made-up gym, so its locations are placed around one
-/// city, each in the part of town its name suggests.
+/// Sample-gym coordinates. The sample is fictional, so locations are placed around one city by the neighbourhood
+/// each name suggests.
 enum SiteCoordinates {
     static let center = CLLocationCoordinate2D(latitude: 45.5152, longitude: -122.6784)
 
@@ -22,7 +22,7 @@ enum SiteCoordinates {
         if let k = known[name] {
             return CLLocationCoordinate2D(latitude: center.latitude + k.0, longitude: center.longitude + k.1)
         }
-        // Anything else: a spot on a ring round the middle, the same one every time for the same name.
+        // Unknown names: a stable point on a ring around the centre, hashed from the name.
         let h = name.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0xFFFFF }
         let a = Double(h % 360) * .pi / 180, r = 0.05 + Double(h % 7) * 0.012
         return CLLocationCoordinate2D(latitude: center.latitude + r * cos(a), longitude: center.longitude + r * 1.4 * sin(a))
@@ -48,7 +48,7 @@ enum MapLook: String, CaseIterable, Identifiable {
     }
 }
 
-/// The button beside a list of locations that opens the map.
+/// Opens the map from beside a location list.
 struct MapButton: View {
     let title: String
     let places: [MapPlace]
@@ -115,7 +115,7 @@ struct LocationsMap: View {
         .onAppear { frameAll(pitch: 0) }
         .onChange(of: look) { _, l in
             if let p = places.first(where: { $0.name == picked }) { fly(to: p) }
-            // From high enough to see every location, Maps will hardly tilt, so 3D flies down to the busiest one.
+            // MapKit barely pitches at a zoom that fits every location, so 3D flies to the busiest one instead.
             else if l == .threeD, let busiest = places.max(by: { $0.n < $1.n }) { fly(to: busiest) }
             else { frameAll(pitch: 0) }
         }
@@ -205,8 +205,8 @@ struct LocationsMap: View {
     private func frameAll(pitch: Double) {
         let lats = places.map(\.coordinate.latitude), lons = places.map(\.coordinate.longitude)
         guard let a = lats.min(), let b = lats.max(), let c = lons.min(), let d = lons.max() else { return }
-        // The list covers the left quarter of the map, so the middle of the pins sits right of the map's middle:
-        // the camera looks a little west of them, and stands a little higher so they all still fit.
+        // The list covers the map's left quarter: shift the camera slightly west of the pins' centre and raise it so all
+        // still fit.
         let center = CLLocationCoordinate2D(latitude: (a + b) / 2 + (b - a) * 0.04, longitude: (c + d) / 2 - (d - c) * 0.2)
         let span = max(b - a, (d - c) * 0.7, 0.02)
         let camera = MapCamera(centerCoordinate: center, distance: span * 111_000 * 2.45, heading: pitch > 0 ? 18 : 0, pitch: pitch)
@@ -221,8 +221,7 @@ struct LocationsMap: View {
     }
 }
 
-/// A location on the map: a small dark label with its name and number, over a dot. The busier the location, the
-/// brighter its ring.
+/// Map pin: dark label with name and count over a dot; ring brightness scales with volume.
 private struct Pin: View {
     let place: MapPlace
     let top: Int

@@ -1,59 +1,39 @@
-let cachedCount = null;
-let cacheTime   = 0;
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+import { endpoint, log } from './_lib/http.js';
+import { WAITLIST_DB, queryDatabase } from './_lib/notion.js';
 
-export default async function handler(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', 'https://useignitris.com');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+const CACHE_TTL_MS = 5 * 60 * 1000;
+// Marketing baseline: the page never shows fewer than this.
+const FLOOR = 100;
 
-    if (req.method === 'OPTIONS') return res.status(200).end();
+let cached = null;
+let cachedAt = 0;
 
-    // Serve cache if fresh
-    if (cachedCount !== null && Date.now() - cacheTime < CACHE_TTL) {
-        return res.status(200).json({ count: cachedCount });
-    }
+async function countRows() {
+  let count = 0;
+  let cursor;
+  do {
+    const data = await queryDatabase(WAITLIST_DB, cursor ? { page_size: 100, start_cursor: cursor } : { page_size: 100 });
+    count += data.results.length;
+    cursor = data.has_more ? data.next_cursor : undefined;
+  } while (cursor);
+  return count;
+}
 
-    const token      = process.env.NOTION_TOKEN;
-    const databaseId = 'a6cc514f81fd475a8c846df5a13a432b';
+export default endpoint({ name: 'count', methods: ['GET'] }, async (req, res) => {
+  res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
+  if (cached !== null && Date.now() - cachedAt < CACHE_TTL_MS) return res.status(200).json({ count: cached });
+  try {
+    cached = Math.max(await countRows(), FLOOR);
+    cachedAt = Date.now();
+  } catch (err) {
+    log('error', 'count.failed', { status: err.status, message: err.message });
+    // Serve the last good value rather than dropping to the floor on a transient Notion error.
+    return res.status(200).json({ count: cached ?? FLOOR });
+  }
+  return res.status(200).json({ count: cached });
+});
 
-    try {
-        let count    = 0;
-        let hasMore  = true;
-        let cursor   = undefined;
-
-        while (hasMore) {
-            const body = { page_size: 100 };
-            if (cursor) body.start_cursor = cursor;
-
-            const response = await fetch(
-                `https://api.notion.com/v1/databases/${databaseId}/query`,
-                {
-                    method: 'POST',
-                    headers: {
-                        'Authorization':   `Bearer ${token}`,
-                        'Content-Type':    'application/json',
-                        'Notion-Version':  '2022-06-28',
-                    },
-                    body: JSON.stringify(body),
-                }
-            );
-
-            if (!response.ok) throw new Error('Notion query failed');
-
-            const data = await response.json();
-            count     += data.results.length;
-            hasMore    = data.has_more;
-            cursor     = data.next_cursor;
-        }
-
-        // Floor at 100 so we never show a number below the stated baseline
-        cachedCount = Math.max(count, 100);
-        cacheTime   = Date.now();
-
-        return res.status(200).json({ count: cachedCount });
-    } catch (err) {
-        console.error('Waitlist count error:', err);
-        return res.status(200).json({ count: 100 }); // safe fallback
-    }
+export function _resetCache() {
+  cached = null;
+  cachedAt = 0;
 }

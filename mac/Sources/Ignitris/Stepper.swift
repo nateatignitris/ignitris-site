@@ -1,15 +1,14 @@
 import SwiftUI
 
-// The look of every form in Ignitris: setup, Getting started and the sheets. One card with 28-point corners. At its
-// top, a grey track of the steps: a done step is a filled circle with a tick, the current one a raised pill, the
-// ones still to come faint numbers. Under it, one short question with a grey line, then its fields. Back sits on
-// the left of the foot and Continue, the one dark pill, on the right. A new step slides in with a spring.
+// Shared form styling for setup, Getting started and sheets: one card with 28pt corners, a step track on top
+// (done: filled tick circle; current: raised pill; upcoming: faint number), a question with a subtitle, fields,
+// and a foot with Back leading and Continue trailing. Steps transition with a spring.
 
 enum StepLook {
     static let track = Color(dark: 0x18181B, light: 0xF4F4F5)
     static let raised = Color(dark: 0x27272A, light: 0xFFFFFF)
     static let raisedEdge = Color(dark: 0x3F3F46, light: 0xE4E4E7)
-    /// A done step's circle and the Continue pill.
+    /// Done-step circle and Continue fill.
     static let done = Color(dark: 0xFAFAFA, light: 0x18181B)
     static let doneInk = Color(dark: 0x09090B, light: 0xFFFFFF)
     static let field = Color(dark: 0x18181B, light: 0xF4F4F5)
@@ -18,20 +17,18 @@ enum StepLook {
     static let chosenEdge = Color(dark: 0x52525B, light: 0xA1A1AA)
     static let back = Color(dark: 0x18181B, light: 0xFFFFFF)
     static let backEdge = Color(dark: 0x2A2A2F, light: 0xE4E4E7)
-    /// The steps still to come, and the question count. Quiet, but still easy to read: 5 to 1 against the card in
-    /// both looks. (At 0x71717A and 0x8A8A93 it was nearer 3 to 1.)
+    /// Upcoming steps and question count. 5:1 contrast against the card in both modes.
     static let faint = Color(dark: 0x8B8B94, light: 0x6B6B74)
-    /// A box to type in: a shade off the card in the dark look, white with a clear edge in the light one, so it never
-    /// reads as switched off.
+    /// Text field fill: a shade off the card in dark mode, white with a visible border in light, so it never reads as
+    /// disabled.
     static let input = Color(dark: 0x18181B, light: 0xFFFFFF)
     static let inputEdge = Color(dark: 0x2E2E33, light: 0xD4D4D8)
 
     static let radius: CGFloat = 28
-    /// The spring a new step slides in with.
+    /// Step transition.
     static let spring = Animation.spring(response: 0.42, dampingFraction: 0.9)
 }
 
-/// The card a form sits in.
 struct StepCard<Content: View>: View {
     var shadow = true
     @ViewBuilder var content: Content
@@ -43,19 +40,19 @@ struct StepCard<Content: View>: View {
             .environment(\.inStepper, true)
             .background(Theme.card, in: shape)
             .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1))
-            // One shape casts the shadow. Without this the words and pills inside each cast their own, as smudges.
+            // Single shadow for the whole card; otherwise each subview casts its own.
             .compositingGroup()
             .shadow(color: Color.shade.opacity(shadow ? 0.22 : 0), radius: 28, y: 14)
     }
 }
 
-/// The steps on a grey track. A step already reached can be clicked to go back to it.
+/// Step track; reached steps are clickable.
 struct StepTrack: View {
     let names: [String]
     let current: Int
-    /// The furthest step that may be opened. Nil: none can be clicked.
+    /// Furthest openable step; nil disables navigation.
     var reached: Int? = nil
-    /// Which steps are done, when that isn't simply the ones before the current one.
+    /// Explicit done set, when it isn't simply every step before the current one.
     var done: Set<Int>? = nil
     var go: ((Int) -> Void)? = nil
     @Namespace private var pill
@@ -116,19 +113,19 @@ struct StepTrack: View {
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
-        // Never greyed by the system: the step's own colours already say which can be opened.
+        // Disable hit-testing rather than .disabled, so the system doesn't grey the custom styling.
         .allowsHitTesting(open)
         .help(open ? "Open \(names[i])" : "")
         .accessibilityLabel("Step \(i + 1) of \(names.count), \(names[i])\(on ? ", current" : done ? ", done" : "")")
     }
 }
 
-/// The question of a step: a small count, the question, and one grey line about it.
+/// Step header: question count, title, subtitle.
 struct StepHeading: View {
     var count: String? = nil
     let title: String
     var sub: String? = nil
-    /// The title's size: 21 in a sheet, larger where the question has a whole page to itself.
+    /// Title size: 21 in sheets, larger on full-page steps.
     var size: CGFloat = 21
     @Environment(\.textScale) private var scale
 
@@ -153,7 +150,7 @@ struct StepHeading: View {
     }
 }
 
-/// True inside a stepper card or sheet, where boxes to type in take the stepper's softer corners.
+/// Inside a stepper card or sheet; text fields use the stepper's softer corners.
 private struct InStepperKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     var inStepper: Bool {
@@ -164,7 +161,7 @@ extension EnvironmentValues {
 
 // MARK: Buttons
 
-/// Continue: the one pill in the logo's blue, with a chevron. The same blue as every other main button.
+/// Continue: brand-blue pill with a chevron, same blue as every primary button.
 struct StepGoStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Look(configuration: configuration) }
 
@@ -187,7 +184,7 @@ struct StepGoStyle: ButtonStyle {
     }
 }
 
-/// Back: a light pill with a hairline.
+/// Back: light pill with a hairline.
 struct StepBackStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Look(configuration: configuration) }
 
@@ -212,10 +209,9 @@ struct StepBackStyle: ButtonStyle {
     }
 }
 
-/// Cancel in a sheet: plain grey words.
+/// Sheet Cancel: plain grey text.
 struct StepQuietStyle: ButtonStyle {
-    /// First in the foot: its words start on the card's content edge, level with the heading above, not a
-    /// button's padding in from it.
+    /// Leading button in the foot: text aligns with the card's content edge rather than inset by button padding.
     var leads = false
     func makeBody(configuration: Configuration) -> some View { Look(configuration: configuration, leads: leads) }
 
@@ -237,13 +233,12 @@ struct StepQuietStyle: ButtonStyle {
     }
 }
 
-/// Back, with its chevron.
 struct StepBackButton: View {
     let action: () -> Void
     @Environment(\.textScale) private var scale
     var body: some View {
         Button(action: action) {
-            // The chevron's own side bearing makes it look further in than the word: pulled 3 points toward the edge.
+            // Optical correction: the chevron's side bearing makes it look inset, so pull it 3pt toward the edge.
             HStack(spacing: 6) { Glyph("chevron.left", size: 10.5 * scale); Text("Back") }.padding(.leading, -3)
         }
         .buttonStyle(StepBackStyle())
@@ -251,16 +246,16 @@ struct StepBackButton: View {
     }
 }
 
-/// Continue, or the last step's own word, with its chevron.
+/// Continue (or the final step's label) with a chevron.
 struct StepGoButton: View {
     var title = "Continue"
     let action: () -> Void
     @Environment(\.textScale) private var scale
     var body: some View {
-        // A title that ends in "…" opens a panel instead of going on, so it carries no chevron: one mark, not two.
+        // Titles ending in "…" open a panel, so they omit the chevron.
         let opens = title.hasSuffix("…")
         Button(action: action) {
-            // The chevron's own side bearing makes it look further in than the word: pulled 3 points toward the edge.
+            // Optical correction for the chevron's side bearing, as in StepBackButton.
             HStack(spacing: 6) { Text(title); if !opens { Glyph("chevron.right", size: 10.5 * scale) } }
                 .padding(.trailing, opens ? 0 : -3)
         }
@@ -272,8 +267,7 @@ struct StepGoButton: View {
 
 // MARK: Choices
 
-/// One choice as a soft card: a mark, its name and a grey line, and a tick on the right. The chosen one is
-/// raised, edged and ticked.
+/// Choice card: icon, title, subtitle, trailing tick. Selected is raised, bordered and ticked.
 struct StepChoice<Lead: View, Trail: View>: View {
     let title: String
     var caption: String? = nil
@@ -305,7 +299,7 @@ struct StepChoice<Lead: View, Trail: View>: View {
             .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
             .background(on ? StepLook.chosen : hover ? StepLook.chosen.opacity(0.6) : StepLook.field, in: shape)
             .overlay(shape.strokeBorder(on ? StepLook.chosenEdge : StepLook.fieldEdge, lineWidth: 1))
-            // One shape casts the shadow. Without this the words and pills inside each cast their own, as smudges.
+            // Single shadow for the whole card.
             .compositingGroup()
             .shadow(color: Color.shade.opacity(on ? 0.16 : 0), radius: 4, y: 2)
             .contentShape(shape)
@@ -324,7 +318,7 @@ extension StepChoice where Trail == EmptyView {
     }
 }
 
-/// The round tick of a choice: an empty ring, or a filled circle with a tick.
+/// Choice tick: empty ring or filled circle with a check.
 struct StepTick: View {
     let on: Bool
     @Environment(\.textScale) private var scale
@@ -343,7 +337,7 @@ struct StepTick: View {
     }
 }
 
-/// What still needs an answer before Continue goes on, in a soft yellow box inside the card.
+/// Unanswered requirements blocking Continue, in a yellow inset.
 struct StepMissing: View {
     let lines: [String]
     @Environment(\.textScale) private var scale
@@ -365,14 +359,12 @@ struct StepMissing: View {
     }
 }
 
-/// A column that is as tall as what it holds, up to `max`, and scrolls past that.
+/// Sizes to content up to `max`, then scrolls.
 struct StepScroll<Content: View>: View {
     let max: CGFloat
-    /// Take all of `max` even when the content is shorter, and stand the content here in it. A card that keeps
-    /// one height from question to question holds its track and its foot still.
+    /// Always take the full `max` and align content within it, so the track and foot stay still between questions.
     var fill: Alignment? = nil
-    /// How far above the middle the content stands when it is centred: its faint first line makes the true middle
-    /// look low.
+    /// Upward offset when centred; the faint first line makes true centre look low.
     var lift: CGFloat = 0
     @ViewBuilder var content: Content
     @State private var tall: CGFloat = 0
@@ -388,15 +380,14 @@ struct StepScroll<Content: View>: View {
         .scrollBounceBehavior(.basedOnSize)
         .scrollContentBackground(.hidden)
         .frame(height: fill == nil ? Swift.max(40, Swift.min(tall, max)) : max)
-        // A long list fades out over the height of a row, so it reads as "there is more" and not as cut off.
+        // Fade over one row height so a long list reads as continuing, not clipped.
         .footFade(tall > max ? 44 : 0)
     }
 }
 
 // MARK: Sheets
 
-/// A sheet in the stepper look: the steps on their track, the open step, and its foot. A new step slides in from
-/// the side it lies on.
+/// Sheet in the stepper style: track, current step, foot. Steps slide in from their side.
 struct StepSheet<Content: View, Foot: View>: View {
     let steps: [String]
     let current: Int
@@ -420,15 +411,14 @@ struct StepSheet<Content: View, Foot: View>: View {
                         removal: .opacity.animation(.easeOut(duration: 0.1))))
             }
             .clipped()
-            // 24 from the card's edge on every side: 16 here and the card's own 8.
+            // 24pt total inset: 16 here plus the card's 8.
             foot.padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 16)
         }
         .padding(8)
         .environment(\.inStepper, true)
         .frame(width: width)
-        // The sheet is the same card as Gym setup: its 28-point corners, so the track inside it (20, and 8 in) stays
-        // concentric. The system's own sheet has tighter corners than the track, which made the inside rounder than
-        // the outside; the window behind the card is cleared and the card draws its own shape.
+        // Draw our own 28pt card instead of the system sheet's background: the system's tighter radius made the inner
+        // track (20pt, 8pt inset) look rounder than its container.
         .background(Theme.card, in: RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: StepLook.radius, style: .continuous).strokeBorder(Theme.edge, lineWidth: 1))
         .presentationBackground(.clear)
@@ -437,7 +427,7 @@ struct StepSheet<Content: View, Foot: View>: View {
     }
 }
 
-/// Whose sheet it is: their initials, their name and one grey line.
+/// Sheet subject: initials, name, subtitle.
 struct StepWho: View {
     let name: String
     let line: String

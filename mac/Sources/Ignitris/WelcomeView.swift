@@ -1,22 +1,21 @@
 import SwiftUI
 import IgnitrisCore
 
-/// The first thing a new person sees after the opening, laid out like a drawing: on the left what Ignitris is and
-/// two ways in; on the right its three steps as slabs, one a full slab above the next, each with a note in its own
-/// ruled cell. One step is lit at a time.
+/// First-run screen: product summary and two entry points on the left; the three steps as stacked slabs on the
+/// right, each with a note in a ruled cell. Steps highlight in rotation.
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.textScale) private var scale
     @State private var shown = false
     @State private var pointer: CGPoint?
-    /// Glad to meet you: it lights up once, after the page has settled.
+    /// Greeting cue, played once after the page settles.
     @State private var hello: OrbCue?
     @State private var step = 0
-    /// Set when the person points at a step, so it stays lit while they read.
+    /// Hovering a step pauses the rotation.
     @State private var held = false
 
-    /// How long each step stays lit before the next one takes over.
+    /// Seconds each step stays highlighted.
     static let dwell: Double = 3.6
 
     static let steps: [(title: String, text: String)] = [
@@ -25,7 +24,7 @@ struct WelcomeView: View {
         ("Prove", "A random few stay on what you offer today, so you can compare. Every gain is measured, not guessed."),
     ]
 
-    /// Where the drawing puts things, worked out from the room it has.
+    /// Layout computed from available space.
     private struct Plan {
         var side: CGFloat
         var gap: CGFloat
@@ -46,12 +45,11 @@ struct WelcomeView: View {
                 let size = CGSize(width: plan.stackWidth, height: stack.height)
                 ZStack(alignment: .topLeading) {
                     HStack(spacing: 0) {
-                        // The compact column when the full one (444 points tall at the standard text size) won't fit.
-                        // Worked out from the height, not picked by trying both: a view inside a pick-what-fits
-                        // container can't take part in the flight from the opening, and the eyes would jump.
+                        // Compact column when the full one (444pt at standard text) won't fit. Chosen by height rather than ViewThatFits,
+                        // because a view inside ViewThatFits can't participate in the launch flight and the eyes would jump.
                         intro(compact: h - 88 < 444 * max(scale, 1), room: split - (w < 1200 ? 52 : 64) - 36)
                         .padding(.leading, w < 1200 ? 52 : 64).padding(.trailing, 36)
-                        // Kept clear of the ruled border at the top and the foot.
+                        // Clear of the ruled border top and bottom.
                         .padding(.vertical, 44)
                         .frame(width: split, height: h, alignment: .leading)
                         drawing(stack, plan: plan, size: size, width: w - split, height: h)
@@ -73,7 +71,7 @@ struct WelcomeView: View {
             try? await Task.sleep(for: .seconds(1.1))
             hello = OrbCue(clip: .delighted)
         }
-        // Starts afresh whenever the person stops pointing at a step, so the lit bar and the clock agree.
+        // Restart on hover end so the progress bar and timer stay in sync.
         .task(id: held) {
             guard !held, !reduceMotion, !AppModel.isSnapshot else { return }
             while !Task.isCancelled {
@@ -88,8 +86,7 @@ struct WelcomeView: View {
         VStack(alignment: .leading, spacing: 0) {
             LivingEyes(size: compact ? 56 : 84, pointer: pointer, spot: .welcome, cue: hello)
                 .background { if !compact { ScopeRing(size: 84).opacity(shown ? 1 : 0) } }
-                // The ring stands 21 points past the eyes. Counted in the block's height, so the block that is
-                // centred beside the stack is the one that is seen, ring and all, not one 21 points shorter.
+                // Ring extends 21pt past the eyes; include it in the block height so centring accounts for it.
                 .padding(.top, compact ? 0 : 21)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 9) {
@@ -101,15 +98,14 @@ struct WelcomeView: View {
                     .textStyle(compact ? .pageTitle : .display).foregroundStyle(Theme.text)
                     .lineLimit(2).minimumScaleFactor(0.7)
                     .padding(.top, compact ? 8 : 12)
-                // One measure for the whole column: the words, the two buttons and the line under them all end on
-                // the same right edge. (They used to end on three.)
-                // Never wider than the column: with the biggest text in a small window it ran under the drawing.
+                // Single measure so text, buttons and rule share a trailing edge. Capped to the column so large text in a small
+                // window doesn't run under the drawing.
                 let measure = min(372 * min(scale, 1.25), room)
                 Text("Ignitris finds the people who are ready to join or about to leave, offers each one the right thing within limits you set, and proves what that earned you.")
                     .textStyle(.body).foregroundStyle(Theme.muted)
                     .frame(width: measure, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                     .padding(.top, compact ? 10 : 14)
-                // The stepper's buttons, as in Gym setup, which the first of them opens.
+                // Stepper buttons, as in Gym setup (which the first one opens).
                 VStack(alignment: .leading, spacing: 10) {
                     Button { model.startSetup() } label: {
                         HStack(spacing: 6) {
@@ -138,8 +134,7 @@ struct WelcomeView: View {
         }
     }
 
-    /// The largest slabs that leave every note room to be read. A slab stands a full slab above the next, so every
-    /// top face and its icon is in clear view.
+    /// Largest slab size that leaves every note readable, with a full slab of spacing so each top face stays visible.
     private func plan(width: CGFloat, height: CGFloat) -> Plan {
         let noteMin = 232 * min(scale, 1.3)
         let longest = CGFloat(Self.steps.map(\.text.count).max() ?? 90)
@@ -147,11 +142,11 @@ struct WelcomeView: View {
         for side in stride(from: CGFloat(232), through: 96, by: -4) {
             let stackWidth = side * Iso.cx * 2 + 20
             let noteWidth = min(400 * min(scale, 1.25), width - stackWidth - 30 - 34)
-            // A rough height for the longest note: its heading and its wrapped lines.
+            // Estimated height of the longest note: heading plus wrapped lines.
             let line = max(120, noteWidth - 66)
             let lines = (longest * 6.4 * scale / line).rounded(.up)
             let noteHeight = 24 * scale + lines * 17 * scale
-            // A full slab apart, and further when the notes need the room.
+            // At least one slab apart, more if the notes need it.
             let gap = max(side * 0.88, noteHeight + 44)
             let stackHeight = side * Iso.cy * 2 + gap * 2 + side * 0.2 + 24
             pick = Plan(side: side, gap: gap, stackWidth: stackWidth, left: max(30, (width - stackWidth - noteWidth - 6) / 2 - 8),
@@ -161,7 +156,7 @@ struct WelcomeView: View {
         return pick
     }
 
-    /// The three slabs with a note beside each, joined to it by a hairline.
+    /// The three slabs with leader-linked notes.
     private func drawing(_ stack: IsoStack, plan: Plan, size: CGSize, width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             stack.frame(width: plan.stackWidth).offset(x: plan.left, y: plan.top)
@@ -181,18 +176,18 @@ struct WelcomeView: View {
     }
 }
 
-/// A note beside a slab: a hairline from the slab, the lit bar, the step and what it does. Every note is easy to
-/// read whether or not its slab is lit; the lit one is marked by its bar and its white title, not by dimming the rest.
+/// Step note with a leader to its slab. All notes stay fully legible; the active one is marked by its bar and
+/// white title, not by dimming the rest.
 private struct StepNote: View {
     @Environment(\.textScale) private var scale
     let index: Int
     let title: String
     let text: String
     let on: Bool
-    /// The person is pointing at a step, so nothing is counting down.
+    /// Hovered: countdown paused.
     var held = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// How much of the lit bar is filled. It fills while the step is lit, and the next step lights when it is full.
+    /// Progress bar fill; the next step activates when it's full.
     @State private var fill: CGFloat = 1
 
     private func run() {

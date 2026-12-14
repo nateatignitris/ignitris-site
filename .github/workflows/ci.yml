@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API and demo data
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: API tests
+        run: node --test 'tests/**/*.test.js'
+      - name: Demo data checks
+        run: python3 scripts/check_demo_data.py
+      - name: Swift reference matches the web demo
+        run: |
+          node mac/Tools/make_reference.mjs > /dev/null
+          git diff --exit-code mac/Tests/reference.json
+
+  mac:
+    name: Mac app checks
+    # Matches the macOS 26 / Xcode 26 toolchain the app is developed on; Xcode 16 rejects some Swift 6.2 code.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: mac/.build
+          key: spm-${{ runner.os }}-${{ hashFiles('mac/Package.resolved') }}
+      - name: Build and run IgnitrisChecks
+        working-directory: mac
+        run: |
+          swift build -c debug --product IgnitrisChecks
+          .build/debug/IgnitrisChecks "$GITHUB_WORKSPACE/demo/sample_data.json"
+      - name: Build the app
+        working-directory: mac
+        run: swift build -c release --product Ignitris

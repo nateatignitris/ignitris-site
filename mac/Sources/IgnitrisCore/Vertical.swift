@@ -1,20 +1,17 @@
 import Foundation
 
-/// The words and defaults for one kind of business. Ignitris is sold one niche at a time, and each
-/// niche should read like it was built for them: a gym has members and locations, a dental group has
-/// patients and practices. Adding a niche means adding a profile here, not changing screens.
+/// Per-niche vocabulary and defaults. New verticals are added here; UI reads every noun from this struct.
 public struct Vertical: Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String
-    /// What the business calls one site: "club", "practice", "location".
+    /// Singular site noun, e.g. "club", "practice", "location".
     public let site: String
     public let sites: String
-    /// What it calls a paying customer.
     public let customer: String
     public let customers: String
-    /// The people who run it day to day, for approvals and call lists.
+    /// Who works the call lists.
     public let staff: String
-    /// The person who signs off on offers.
+    /// Who signs off on offers.
     public let approver: String
 
     public static let fitness = Vertical(id: "fitness", name: "Gyms and fitness clubs", site: "location", sites: "locations",

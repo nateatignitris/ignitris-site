@@ -1,70 +1,29 @@
-export default async function handler(req, res) {
-    if (req.method !== 'POST') {
-        return res.status(405).json({ error: 'Method not allowed' });
-    }
+import { endpoint, fields, isBot, isEmail } from './_lib/http.js';
+import { createPage, text } from './_lib/notion.js';
 
-    const { name, title, email, company, size, message } = req.body || {};
+const PERSONAL_DOMAINS = new Set(['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com']);
 
-    if (!name || !email || !company || !message) {
-        return res.status(400).json({ error: 'Missing required fields' });
-    }
+export default endpoint({ name: 'contact', methods: ['POST'], limit: 5 }, async (req, res) => {
+  if (isBot(req.body)) return res.status(200).json({ success: true });
+  const f = fields(req.body, ['name', 'title', 'email', 'company', 'size', 'message']);
+  if (!f.name || !f.company || !f.message || !isEmail(f.email)) {
+    return res.status(400).json({ error: 'Missing required fields' });
+  }
+  if (PERSONAL_DOMAINS.has(f.email.split('@')[1].toLowerCase())) {
+    return res.status(400).json({ error: 'Work email required' });
+  }
 
-    const BLOCKED_DOMAINS = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com'];
-    const domain = email.split('@')[1]?.toLowerCase();
-    if (!domain || BLOCKED_DOMAINS.includes(domain)) {
-        return res.status(400).json({ error: 'Work email required' });
-    }
+  const dbId = process.env.NOTION_CONTACTS_DB_ID;
+  if (!dbId) throw new Error('NOTION_CONTACTS_DB_ID is not set');
 
-    const token = process.env.NOTION_TOKEN;
-    const dbId  = process.env.NOTION_CONTACTS_DB_ID;
-
-    if (!token || !dbId) {
-        console.error('Missing NOTION_TOKEN or NOTION_CONTACTS_DB_ID');
-        return res.status(500).json({ error: 'Server configuration error' });
-    }
-
-    const body = {
-        parent: { database_id: dbId },
-        properties: {
-            Name: {
-                title: [{ text: { content: name } }]
-            },
-            Email: {
-                email: email
-            },
-            Company: {
-                rich_text: [{ text: { content: company } }]
-            },
-            Title: {
-                rich_text: [{ text: { content: title || '' } }]
-            },
-            Size: {
-                rich_text: [{ text: { content: size || '' } }]
-            },
-            Message: {
-                rich_text: [{ text: { content: message } }]
-            },
-            Status: {
-                select: { name: 'New' }
-            }
-        }
-    };
-
-    const notionRes = await fetch('https://api.notion.com/v1/pages', {
-        method: 'POST',
-        headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-            'Notion-Version': '2022-06-28'
-        },
-        body: JSON.stringify(body)
-    });
-
-    if (!notionRes.ok) {
-        const err = await notionRes.text();
-        console.error('Notion error:', err);
-        return res.status(500).json({ error: 'Failed to save' });
-    }
-
-    return res.status(200).json({ success: true });
-}
+  await createPage(dbId, {
+    Name: { title: text(f.name) },
+    Email: { email: f.email },
+    Company: { rich_text: text(f.company) },
+    Title: { rich_text: text(f.title) },
+    Size: { rich_text: text(f.size) },
+    Message: { rich_text: text(f.message) },
+    Status: { select: { name: 'New' } },
+  });
+  return res.status(200).json({ success: true });
+});

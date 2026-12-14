@@ -1,8 +1,7 @@
 import SwiftUI
 import IgnitrisCore
 
-// The people who run the gym in Ignitris, as overlapping circles in the top bar. Click them to see who each one is
-// and the last thing they changed.
+// Gym staff as overlapping avatars in the top bar; click for each person and their latest change.
 
 struct TeamMember: Identifiable {
     let name: String
@@ -12,8 +11,7 @@ struct TeamMember: Identifiable {
 }
 
 extension Workspace {
-    /// Everyone named in the workspace: its director and analyst, whoever says yes to offers, and anyone in the
-    /// change history. The newest to change something comes first.
+    /// Everyone named in the workspace (director, analyst, approvers, change-history actors), most recent actor first.
     var team: [TeamMember] {
         var roles: [String: String] = [:]
         func add(_ name: String?, _ role: String) {
@@ -37,7 +35,7 @@ extension Workspace {
     }
 }
 
-/// Overlapping circles, the newest first, and "+n" for the rest.
+/// Overlapping avatars, most recent first, with "+n" overflow.
 struct TeamStack: View {
     let team: [TeamMember]
     var shown = 4
@@ -60,7 +58,7 @@ struct TeamStack: View {
                         .frame(width: size, height: size)
                         .background(Circle().fill(Color(hex: 0x24262B)))
                         .overlay(Circle().strokeBorder(Ov.bar, lineWidth: 2))
-                        // A hairline of its own, as the faces have: on the light bar the pale circle had no edge.
+                        // Explicit hairline: on the light bar the pale circle had no visible edge.
                         .overlay(Circle().strokeBorder(Color.fg.opacity(0.12), lineWidth: 0.5).padding(2))
                         .offset(x: hover ? CGFloat(first.count) * 2.5 : 0)
                 }

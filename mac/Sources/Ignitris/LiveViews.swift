@@ -5,17 +5,15 @@ import IgnitrisCore
 import IgnitrisStore
 
 extension UTType {
-    /// What a member list can come as: CSV or other text, or a spreadsheet such as an Excel workbook.
+    /// Accepted member list types: CSV/text or spreadsheets (xlsx, xls).
     static let memberFiles: [UTType] = [.commaSeparatedText, .tabSeparatedText, .plainText, .text, .spreadsheet]
         + ["xlsx", "xls"].compactMap { UTType(filenameExtension: $0) }
 }
 
-// A gym's own screens: what's done and what's next, its win-backs (see WinbackViews.swift), its members, and its
-// setup. Until its data reaches Ignitris every morning it works from member lists the gym imports.
+// Live workspace screens: Getting started, win-backs (WinbackViews.swift), Members, Your setup. Until a daily feed
+// exists, everything runs from member lists the gym imports.
 //
-// Each screen has one picture drawn from the gym's own answers and members: the next steps as a stack of slabs,
-// the path a member list takes into Ignitris, the locations as slabs as tall as their members, the offers as
-// steps. One thing on each screen is lit: the next step, or Ignitris itself.
+// Each screen has one isometric drawing built from the gym's answers and members, with a single lit element.
 
 struct LiveMainView: View {
     @Environment(AppModel.self) private var model
@@ -48,8 +46,8 @@ struct LiveMainView: View {
     }
 }
 
-/// In the top bar on every screen: how far along the gym is, and that its daily data does not arrive on its own
-/// yet. Click it to open Getting started. As the window narrows the words go first, then the data note.
+/// Top-bar status: setup progress and the no-daily-feed note. Opens Getting started. Text collapses first as the
+/// window narrows, then the note.
 struct LiveFooter: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
@@ -106,7 +104,7 @@ struct LiveFooter: View {
 
 private enum LaunchState { case done, next, later }
 
-/// One step of getting started: where it stands, its symbol on the stack, what it is, and what to do about it.
+/// One Getting started step: state, stack glyph, title, and action.
 private struct LaunchStep: Identifiable {
     struct Action {
         let title: String
@@ -120,7 +118,7 @@ private struct LaunchStep: Identifiable {
     let detail: String
     var action: Action? = nil
 
-    /// The four steps for this gym, as they stand now. The first one not done is the next.
+    /// The four steps in their current state; the first incomplete one is next.
     @MainActor static func all(_ ws: Workspace, _ model: AppModel) -> [LaunchStep] {
         let m = ws.meta
         let system = m.system ?? "your system"
@@ -139,12 +137,11 @@ private struct LaunchStep: Identifiable {
                                   detail: "\((MemberSystem.named(m.system) ?? .other).exportStep(named: system)) \((MemberSystem.named(m.system)?.files ?? 1) > 1 ? "Then choose them here, or drop them" : "Then choose it here, or drop it") on the Ignitris icon in the Dock. You’ll see your members by \(model.vertical.site), and who has gone quiet.",
                                   action: .init(title: "Choose File…", primary: true) { model.choosingNewerFile = true }))
         }
-        // Once the list is in, the first list is what comes next: it needs nothing but the list. Come-back lists,
-        // unless the gym has switched on drifting members alone.
+        // With a list imported, the next step is the first list: win-back unless only drifting members is enabled.
         let drifting = model.program(.drifting) != nil && model.program(.winback) == nil
         let job: ListJob = drifting ? .drifting : .winback
         let open = Action(title: drifting ? "Open Drifting members" : "Open Win-backs") { model.liveScreen = drifting ? .drifting : .winbacks }
-        // The first list handed over, of either job.
+        // First handed-over list of either job.
         let firstOut = ListJob.allCases.compactMap { j -> (ListJob, WinbackRound, WinbackSent)? in
             let b = model.book(j)
             guard let r = b.rounds.first(where: { b.sent[$0.round] != nil }), let sent = b.sent[r.round] else { return nil }
@@ -179,8 +176,8 @@ private struct LaunchStep: Identifiable {
                                     + " Ignitris chooses an offer for each one, within your limits, and keeps \(control)% on your usual offer so every gain is proven. You hand the list to your front desk.",
                                   action: open))
         }
-        // A direct connection isn't built: Mindbody's terms don't allow keeping member history, and other systems
-        // are unchecked. So this says what it would bring, and what to do meanwhile, without promising a date.
+        // No direct integration: Mindbody's terms forbid retaining member history, other systems are unverified. Describe
+        // the benefit and the interim path without committing to a date.
         let also = audience(ws)
         out.append(LaunchStep(id: 4, state: out1 == nil ? .later : .next, glyph: "link", title: "Connect \(system) directly",
                               detail: "Not ready yet. A direct connection would bring new data every morning, with no files to import"
@@ -189,7 +186,7 @@ private struct LaunchStep: Identifiable {
         return out
     }
 
-    /// Who the gym's programs that wait for daily data make offers to, as the end of a sentence.
+    /// Audiences of programs that need daily data, as a sentence tail.
     private static func audience(_ ws: Workspace) -> String {
         let names = ws.snapshot.programs.compactMap { p -> String? in
             switch p.id {
@@ -211,7 +208,7 @@ struct LiveStartView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
     let ws: Workspace
-    /// The step opened on the track. Nil: the next one to do.
+    /// Step selected on the track; nil means the next one.
     @State private var picked: Int? = nil
 
     var body: some View {
@@ -224,8 +221,7 @@ struct LiveStartView: View {
         GeometryReader { geo in
             let width = max(560, min(geo.size.width, PageSize.widest) - 56)
             let narrow = width < 860 * min(scale, 1.25)
-            // One fixed height, enough for the longest step's words: the card is a card, not a hall. (Stretched to
-            // fill the window it held three lines of words in 450 points of nothing.)
+            // Fixed height sized for the longest step; stretching to the window left mostly empty space.
             let band = (336 * min(scale, 1.25)).rounded()
             Page {
                 PageHeader(title: first.isEmpty ? "You’re set up" : "You’re set up, \(first)",
@@ -234,7 +230,7 @@ struct LiveStartView: View {
                 HStack(alignment: .top, spacing: 16) {
                     LaunchCard(steps: steps, shown: shown, next: next) { picked = $0 == next ? nil : $0 } openSample: { model.openSample() }
                     if !narrow {
-                        // One column of the four the rules under it stand in, so its left edge is the last rule's.
+                        // One of the four rule columns below, so its leading edge aligns with the last rule.
                         LaunchStack(steps: steps, shown: shown, head: 34, foot: 34)
                             .padding(.horizontal, 8)
                             .frame(width: ((width - 48) / 4).rounded())
@@ -255,11 +251,11 @@ struct LiveStartView: View {
     }
 }
 
-/// The steps in the stepper card: the track, the open step written out, and what to do about it.
+/// Stepper card: track, the open step, and its action.
 private struct LaunchCard: View {
     let steps: [LaunchStep]
     let shown: Int
-    /// The first step not done.
+    /// First incomplete step.
     let next: Int
     let open: (Int) -> Void
     let openSample: () -> Void
@@ -275,8 +271,7 @@ private struct LaunchCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 StepTrack(names: steps.map(short), current: shown, reached: steps.count - 1,
                           done: Set(steps.indices.filter { steps[$0].state == .done }), go: open)
-                // The open step starts at one height under the track, as a question does in gym setup, whichever step
-                // it is and however long its words.
+                // Top-aligned under the track, matching gym setup questions.
                 ZStack(alignment: .topLeading) {
                     StepHeading(count: "Step \(shown + 1) of \(steps.count) · \(state)", title: step.title, sub: step.detail.keepAmountsTogether, size: 24)
                         .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 12)
@@ -300,7 +295,7 @@ private struct LaunchCard: View {
                     }
                     action(step)
                 }
-                // 24 from the card's edge: 16 here and the card's own 8.
+                // 24pt total inset: 16 here plus the card's 8.
                 .padding(.horizontal, 16).padding(.bottom, 16)
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -309,8 +304,7 @@ private struct LaunchCard: View {
         .onChange(of: shown) { _, new in last = new }
     }
 
-    /// The step's button: the dark pill for the one to do next, a light one otherwise. A step only the Ignitris
-    /// team can take says so instead.
+    /// Primary pill for the next step, secondary otherwise. Ignitris-only steps say so instead.
     @ViewBuilder private func action(_ step: LaunchStep) -> some View {
         if let a = step.action {
             if a.primary || step.state == .next {
@@ -324,7 +318,7 @@ private struct LaunchCard: View {
         }
     }
 
-    /// The step's name on the track.
+    /// Step label on the track.
     private func short(_ step: LaunchStep) -> String {
         switch step.id {
         case 1: "Your gym"
@@ -335,11 +329,10 @@ private struct LaunchCard: View {
     }
 }
 
-/// The picture of the steps beside the card: one slab per step, stacked. Done ones are solid, the one open in the
-/// card is lit, and the ones still to come are outlines.
+/// Stacked slab per step beside the card: done solid, open lit, pending outlined.
 private struct LaunchStack: View {
     let steps: [LaunchStep]
-    /// The step open in the card: its slab is lit.
+    /// Step open in the card; its slab is lit.
     var shown: Int? = nil
     let head: CGFloat
     let foot: CGFloat
@@ -350,20 +343,19 @@ private struct LaunchStack: View {
             guard n > 0 else { return }
             let row = (size.height - head - foot) / CGFloat(n)
             let left: CGFloat = 18, lead: CGFloat = 18
-            // As big as the strips above and below the rows, and the width, allow.
-            // As well, a slab stops short of the mark on the one below it.
+            // Largest side the head/foot strips and width allow, with each slab clearing the mark on the one below.
             let s = max(40, min((head + row / 2 - 12) / 0.6, (row / 2 + foot - 12) / 0.6, (row - 15) / 0.7,
                                 (size.width - left - lead) / (2 * Iso.cx)))
             let thick = s * 0.2
             let x = left + (size.width - left - lead) / 2
             let slabs: [IsoSlab] = steps.enumerated().map { i, step in
-                // The middle of the slab's right-hand wall is level with the middle of its row.
+                // Right wall midpoint aligns with its row's midpoint.
                 let mid = head + row * (CGFloat(i) + 0.5)
                 return IsoSlab(center: CGPoint(x: x, y: mid + thick / 2), side: s, height: thick,
                                look: i == (shown ?? -1) || (shown == nil && step.state == .next) ? .lit : step.state == .done ? .solid : .wire,
                                glyph: .symbol(step.glyph), edge: step.state == .done ? Theme.positive : nil)
             }
-            // Furthest first: the lowest slab is drawn first so the ones above overlap it.
+            // Back to front so upper slabs overlap lower ones.
             for i in stride(from: n - 1, through: 0, by: -1) {
                 Iso.draw(slabs[i], in: &ctx)
                 if i > 0 { Iso.connect(IsoSlab(center: slabs[i - 1].center, side: s, height: 0), slabs[i], in: &ctx) }
@@ -373,14 +365,12 @@ private struct LaunchStack: View {
     }
 }
 
-/// The gym's own numbers, on colour tiles: what a new member is worth, which offers wait for a yes, how many
-/// people stay on today's offer, and what Ignitris is paid. They are the rules every offer will be chosen within.
+/// Gym rule tiles: new-member value, offers needing approval, control share, Ignitris fee.
 private struct LiveRuleTiles: View {
     let ws: Workspace
-    /// Four in a row, or two rows of two in a narrow window.
+    /// 4 across, or 2x2 when narrow.
     var columns = 4
-    /// Under the stepper card on Getting started: the four on tiles with that card's corners, so the page is one
-    /// family of shapes.
+    /// Under the stepper card: use that card's corner radius.
     var joined = false
 
     var body: some View {
@@ -388,9 +378,8 @@ private struct LiveRuleTiles: View {
         let s = ws.snapshot.setup
         let control = Int(((ws.snapshot.programs.first?.controlShare ?? 0.2) * 100).rounded())
         let months = s?.stayMonths ?? 12
-        // Each tile is the same three lines, a caption, a number and a sentence, so the four end level. (Two of
-        // them used to carry a small bar as well, of two different heights.) No colour dots: here the four colours
-        // stood for nothing, and two of them were not the colours the same limits have in Gym setup.
+        // Uniform three-line tiles (caption, number, sentence) so bottoms align. No colour dots: they carried no meaning
+        // here and conflicted with Gym setup's colours.
         let all: [(label: String, value: String, detail: String)] = [
             ("A new member is worth", Format.usd(s?.newMemberValue ?? (m.joiningFee + m.dues * Double(months))),
              m.joiningFee > 0 ? "\(Format.price(m.joiningFee)) joining fee, then \(Format.plural(months, "month", "months")) at \(Format.price(m.dues))."
@@ -416,35 +405,34 @@ private struct LiveRuleTiles: View {
     }
 }
 
-// MARK: What the member list shows
+// MARK: Member list facts
 
-/// Everything the screens draw from a member list, counted once: how many, in what state, where, who has gone
-/// quiet, who is new, and how long it has been since members last came in.
+/// Member list aggregates, computed once: counts by status and location, quiet, new, and days since last visit.
 private struct MemberFacts {
     struct Place: Identifiable {
         let name: String
-        /// Members still with the gym whose home it is.
+        /// Current members with this home location.
         var members = 0
         var quiet = 0
         var fresh = 0
-        /// Whether it is one of the locations named in setup.
+        /// Named in setup.
         var known = true
         var id: String { name }
         var share: Double { members > 0 ? Double(quiet) / Double(members) : 0 }
     }
 
-    /// No visit in this many days or more is "gone quiet".
+    /// Days without a visit that count as "gone quiet".
     static let quietDays = 14
-    /// Joined within this many days is "new".
+    /// Days since joining that count as "new".
     static let freshDays = 90
-    /// Time since the last visit, in five plain ranges. From the third on, a member has gone quiet.
+    /// Last-visit buckets; index 2 and above are quiet.
     static let bandNames = ["Under a week", "1 to 2 weeks", "2 to 4 weeks", "1 to 3 months", "Over 3 months"]
     static let firstQuietBand = 2
     static func band(_ days: Int) -> Int { days < 7 ? 0 : days < 14 ? 1 : days < 28 ? 2 : days < 90 ? 3 : 4 }
 
     var total = 0
     var active = 0, frozen = 0, left = 0, unsure = 0
-    /// Members still with the gym: active or frozen. Someone the file doesn't mark as a member isn't one.
+    /// Active plus frozen. Rows the file doesn't mark as members don't count.
     var members: Int { active + frozen }
     var quiet = 0
     var fresh = 0
@@ -452,7 +440,7 @@ private struct MemberFacts {
     var hasJoined = false
     var places: [Place] = []
     var bands = [Int](repeating: 0, count: 5)
-    /// Members who would count as gone quiet if they stayed away: active, or not sure.
+    /// Members eligible to go quiet: active or unknown.
     var watched: Int { active + unsure }
 
     init() {}
@@ -491,8 +479,7 @@ private struct MemberFacts {
         places = by.values.sorted { $0.members != $1.members ? $0.members > $1.members : $0.name < $1.name }
     }
 
-    /// "Riverside 117 · Old Mill 67", with the rest counted when there are many. The people who left are said
-    /// apart: the number above this line is the members.
+    /// "Riverside 117 · Old Mill 67", truncated with a count when long. Leavers are stated separately.
     var placesLine: String {
         let shown = places.prefix(3).map { "\($0.name) \(Format.int(Double($0.members)))" }
         let more = places.count - shown.count
@@ -500,22 +487,19 @@ private struct MemberFacts {
     }
 }
 
-/// A count on a tile: a charcoal panel, with a small dot of its colour by the caption for the numbers that matter
-/// most.
-/// Laid out like the shared StatTile, so tiles of both kinds line up in a row; `compact` sets the caption and
-/// the number on one line, for a strip that must stay short.
+/// Count tile with an optional status dot. Laid out like StatTile so both align in a row; `compact` puts caption
+/// and number on one line.
 private struct LiveTile<Extra: View>: View {
     let label: String
     let value: String
     var detail: String? = nil
-    /// The dot beside the label. Nil: none.
+    /// Status dot colour; nil for none.
     var tone: Color? = Theme.butter
     var icon: String? = nil
     var compact = false
-    /// Chosen: a plain white edge.
+    /// Selected: plain white border.
     var on = false
-    /// The corners of the cards it stands among: 15 on a page of plain cards, the stepper card's 28 on Getting
-    /// started. (It had corners of its own, 18 or 20, that matched nothing beside it.)
+    /// Corner radius matching neighbouring cards: 15 on plain pages, 28 beside the stepper card.
     var radius: CGFloat = 15
     @ViewBuilder var extra: Extra
     @Environment(\.textScale) private var scale
@@ -536,7 +520,7 @@ private struct LiveTile<Extra: View>: View {
         let mark = icon.map {
             Glyph($0, size: 11 * min(scale, 1.2)).foregroundStyle(on ? StepLook.doneInk : Theme.muted)
                 .frame(width: 26 * min(scale, 1.2), height: 26 * min(scale, 1.2))
-                // The rounded square every other small mark in the app sits in (a program's, a system's).
+                // Same rounded-square well as program and system marks.
                 .background(on ? StepLook.done : Color.fg.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         Group {
@@ -565,13 +549,11 @@ private struct LiveTile<Extra: View>: View {
                     extra
                     Spacer(minLength: 0)
                 }
-                // Beside a stepper card, 24: where that card's own words start (its 8 and their 16).
+                // Beside a stepper card, 24 to match its text inset.
                 .padding(radius > 20 ? 24 : 16)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compact ? .leading : .topLeading)
-        // Every tile is the same plain card as its neighbours, whether or not it has a colour dot. The chosen one
-        // gets a firm edge.
         .panel(radius: radius)
         .overlay(shape.strokeBorder(Theme.text.opacity(on ? 0.9 : 0), lineWidth: 1.5))
         .contentShape(shape)
@@ -585,7 +567,7 @@ extension LiveTile where Extra == EmptyView {
     }
 }
 
-/// A thin bar filled to `share` (0…1), in white or in a status colour.
+/// Thin bar filled to `share` (0…1).
 struct LiveHairBar: View {
     let share: Double
     var tone: Color = Theme.text.opacity(0.8)
@@ -594,7 +576,7 @@ struct LiveHairBar: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.fg.opacity(0.1))
-                // Nothing at all for none: a stub would read as a few.
+                // Draw nothing for zero; a stub would read as nonzero.
                 if share > 0 { Capsule().fill(tone).frame(width: max(3, geo.size.width * min(share, 1))) }
             }
         }
@@ -603,8 +585,7 @@ struct LiveHairBar: View {
     }
 }
 
-/// The three counts that matter before any offers: who has gone quiet, who is new, and how many members there
-/// are. Gone quiet is a button: on the Members page it filters the list, elsewhere it opens that list.
+/// Pre-offer counts: gone quiet, new, members. Gone quiet filters the list on Members and navigates elsewhere.
 private struct LiveMemberBand: View {
     let facts: MemberFacts
     var quietOn = false
@@ -648,16 +629,15 @@ private struct LiveMemberBand: View {
     }
 }
 
-/// Gone quiet. It is a button: it shows only those members, and again shows everyone.
+/// Gone-quiet toggle tile: filters to those members and back.
 private struct LiveQuietTile: View {
     let count: Int
-    /// The members it is counted among: active, or not sure.
+    /// Denominator: active or unknown members.
     let of: Int
     var on = false
     var compact = false
     var radius: CGFloat = 15
-    /// It leads to the Members page (from Getting started) and doesn't filter a list in sight: an arrow, not the
-    /// filter mark.
+    /// Navigates to Members rather than filtering a visible list; shows an arrow instead of the filter glyph.
     var leads = false
     let action: () -> Void
 
@@ -679,12 +659,12 @@ private struct LiveQuietTile: View {
     }
 }
 
-/// On Getting started, once a list is in: the same three counts as the Members page, and the way to the list.
+/// Getting started summary after import: the Members counts and a link to the list.
 struct MemberSummary: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
     let read: MemberRead
-    /// The width it has to lay itself out in.
+    /// Layout width.
     var width: CGFloat = 1000
 
     @Environment(\.textScale) private var scale
@@ -692,7 +672,7 @@ struct MemberSummary: View {
     var body: some View {
         let facts = MemberFacts(read: read, clubs: ws.meta.clubs, now: Date())
         let narrow = width < 860 * min(scale, 1.25)
-        // One of the page's four columns, as the drawing above is.
+        // One of the page's four columns, matching the drawing.
         let column = ((width - 48) / 4).rounded()
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 9) {
@@ -709,9 +689,7 @@ struct MemberSummary: View {
                     HStack(spacing: 16) { quiet(facts); fresh(facts) }.fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                // The list's count across the first two columns, then a column each: the last tile stands under
-                // the drawing, and the gap before it under the gap above. (Three equal tiles lined up with nothing,
-                // with two loose buttons under them.)
+                // List count spans the first two columns, then one each, aligning the last tile and gap with the drawing above.
                 HStack(spacing: 16) {
                     total(facts)
                     quiet(facts).frame(width: column)
@@ -722,7 +700,7 @@ struct MemberSummary: View {
         }
     }
 
-    /// How many are in the list, where, and the way to the list.
+    /// List size, locations, and link to the list.
     private func total(_ facts: MemberFacts) -> some View {
         HStack(alignment: .bottom, spacing: 16) {
             VStack(alignment: .leading, spacing: 0) {
@@ -771,28 +749,26 @@ struct MemberSummary: View {
 
 // MARK: Drawings
 
-/// A gym's locations as slabs, each as tall as its number (members, when there is a list), with a name plate on
-/// a leader above it. The share of a location that has gone quiet is the top of its slab, edged in yellow. With
-/// `hub`, Ignitris stands in front as the one lit slab, joined to every location.
+/// Locations as slabs scaled by value (members once imported), plates on leaders above. The quiet share is a
+/// yellow-edged top. With `hub`, Ignitris stands in front, lit and linked to each location.
 private struct LivePlacesField: View {
     struct Item: Identifiable {
         let name: String
-        /// Sets the height. Equal numbers draw equal slabs.
+        /// Drives height; equal values draw equal slabs.
         let value: Double
-        /// The share of the slab that is its yellow-edged top, 0…1.
+        /// Fraction drawn as the yellow-edged top, 0…1.
         var quiet: Double = 0
-        /// A line under the name on the plate, such as a count.
+        /// Optional second plate line, e.g. a count.
         var caption: String? = nil
         var id: String { name }
     }
     let items: [Item]
-    /// The one whose plate is brighter.
+    /// Location whose plate is emphasised.
     var strong: String? = nil
     var hub = false
-    /// All the same low height: there is nothing to tell the slabs apart by yet.
+    /// Uniform low height when there's nothing to differentiate yet.
     var flat = false
-    /// Set to say whether every slab carries a name plate, when the caller needs to know. Left alone, plates
-    /// show whenever they fit.
+    /// Forces plates on or off; nil shows them whenever they fit.
     var plates: Bool? = nil
     @Environment(\.textScale) private var scale
 
@@ -808,28 +784,27 @@ private struct LivePlacesField: View {
         var spots: [Spot] = []
         var side: CGFloat = 0
         var plates = false
-        /// How far every second plate is raised, so that neighbours never overlap.
+        /// Vertical offset on alternate plates to prevent overlap.
         var lift: CGFloat = 0
-        /// The height of a plate, and about how wide each one is.
+        /// Plate height and approximate width.
         var plate: CGFloat = 0
         var widths: [CGFloat] = []
         var hub: CGPoint? = nil
     }
 
-    /// How tall the tallest slab is, in slab sides.
+    /// Tallest slab height, in slab widths.
     private static let tall: CGFloat = 1.2
 
-    /// Whether a field this wide has room for a name plate over every slab.
+    /// Whether a plate fits over every slab at this width.
     static func platesFit(count n: Int, width: CGFloat) -> Bool { n <= 5 && (n <= 1 || min(width / (CGFloat(n) + 0.25), 200) >= 58) }
 
-    /// With a plate over each, the slabs stand in one row. Without, they stand in as many rows as makes them
-    /// biggest in the room there is, each row behind the last and set half a step across.
+    /// With plates: one row. Without: as many staggered rows as maximise slab size.
     private func layout(_ size: CGSize) -> Plan {
         let n = items.count
         guard n > 0, size.width > 40, size.height > 40 else { return Plan() }
         let named = plates ?? Self.platesFit(count: n, width: size.width)
         let plate: CGFloat = (items.contains { $0.caption != nil } ? 40 : 25) * scale + 2
-        // About how wide each plate is, to see whether two side by side would touch.
+        // Approximate plate widths for overlap testing.
         let widths = items.map { max(CGFloat($0.name.count) * 9.2, CGFloat($0.caption?.count ?? 0) * 6.8) * scale + 22 }
         let tallest: CGFloat = flat ? 0.3 : Self.tall
 
@@ -852,7 +827,7 @@ private struct LivePlacesField: View {
         }
         let fits = named || n <= 2 ? [fit(n)] : (2...min(n, 5)).map(fit)
         let biggest = fits.map(\.side).max() ?? 0
-        // The widest arrangement that is nearly as big as the biggest.
+        // Widest layout within 88% of the largest slab size.
         let best = fits.last { $0.side >= biggest * 0.88 } ?? fits[0]
 
         let side = best.side
@@ -861,13 +836,13 @@ private struct LivePlacesField: View {
         let used = best.room + side / 2 + side * tallest + deep + side / 2
         let back = (size.height - used) / 2 + best.room + side / 2 + side * tallest
         let top = max(items.map(\.value).max() ?? 1, 1e-9)
-        // One location alone stands beside Ignitris, not behind it.
+        // A single location stands beside Ignitris, not behind it.
         let alone = hub && n == 1
         var out: [Spot] = []
         for (r, row) in best.rows.enumerated() {
             for (k, i) in row.enumerated() {
                 let x = size.width / 2 + (CGFloat(k) - CGFloat(row.count - 1) / 2) * best.pitch - (alone ? side * 0.66 : 0)
-                // Straight in proportion: a location with half the members stands half as tall.
+                // Linear: half the members, half the height.
                 let share = max(items[i].value, 0) / top
                 out.append(Spot(item: items[i], index: i, center: CGPoint(x: x, y: back + CGFloat(r) * pitchY),
                                 height: flat ? side * tallest : 6 + CGFloat(share) * (side * tallest - 6)))
@@ -877,7 +852,7 @@ private struct LivePlacesField: View {
         return Plan(spots: out, side: side, plates: named, lift: best.lift, plate: plate, widths: widths, hub: hubAt)
     }
 
-    /// Where a slab's plate stands, and where its leader leaves it.
+    /// Plate centre and leader origin for a slab.
     private func place(_ s: Spot, _ plan: Plan, in size: CGSize) -> (centre: CGPoint, foot: CGPoint) {
         let raise = plan.plates && s.index % 2 == 1 ? plan.lift : 0
         let y = s.center.y - s.height - plan.side * Iso.cy - 10 - plan.plate / 2 - raise
@@ -893,8 +868,7 @@ private struct LivePlacesField: View {
             let named = spots.filter { plan.plates || $0.item.name == strong }
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, size in
-                    // The floor: a pad under every slab, and dashed lines: from Ignitris to each location, or
-                    // along each row.
+                    // Floor: pads, plus dashed lines hub-to-location or along each row.
                     var pads = Path(), link = Path()
                     for (i, s) in spots.enumerated() {
                         pads.addPath(Iso.footprint(side: side * 1.34, corner: side * 0.3, at: s.center))
@@ -928,7 +902,7 @@ private struct LivePlacesField: View {
         .accessibilityLabel(items.map { [$0.name, $0.caption].compactMap { $0 }.joined(separator: ": ") }.joined(separator: ". "))
     }
 
-    /// One location: a slab as tall as its number. The share gone quiet is its top, set off by a yellow edge.
+    /// Location slab; the quiet share is its top, set off by a yellow seam.
     private func tower(_ s: Spot, side: CGFloat, in ctx: inout GraphicsContext) {
         let quiet = min(max(s.item.quiet, 0), 1)
         let upper = (s.height * quiet).rounded()
@@ -943,22 +917,21 @@ private struct LivePlacesField: View {
         let base = lower >= 3 ? CGPoint(x: s.center.x, y: s.center.y - lower) : s.center
         let height = lower >= 3 ? upper : s.height
         Iso.draw(IsoSlab(center: base, side: side, height: height, look: .solid, edge: Theme.butter, vents: false), in: &ctx)
-        // A wash of the same yellow over the quiet part, walls and top.
+        // Yellow wash over the quiet portion, walls and top.
         let foot = Iso.footprint(side: side, corner: side * 0.2, at: base)
         let top = Iso.footprint(side: side, corner: side * 0.2, at: CGPoint(x: base.x, y: base.y - height))
         let box = foot.cgPath.boundingBoxOfPath
         let shape = foot.union(Path(CGRect(x: box.minX, y: base.y - height, width: box.width, height: height))).union(top)
         ctx.fill(shape, with: .color(Theme.butter.opacity(0.11)))
-        // The seam where the quiet part begins.
+        // Seam where the quiet portion begins.
         var front = ctx
         front.clip(to: Path(CGRect(x: box.minX - 2, y: base.y, width: box.width + 4, height: box.height)))
         front.stroke(foot, with: .color(Theme.butter.opacity(lower >= 3 ? 0.7 : 0.4)), lineWidth: 1)
     }
 }
 
-/// How members reach Ignitris, as three parts joined by dashed lines: the system that holds the records, the
-/// member file, and Ignitris. The file is an outline until one has been brought in. Each part's name plate
-/// stands above it on a leader.
+/// Data path: records system, member file, Ignitris, joined by dashed lines with plates on leaders. The file is an
+/// outline until one is imported.
 private struct LiveDataPath: View {
     struct Part {
         let name: String
@@ -966,16 +939,16 @@ private struct LiveDataPath: View {
     }
     let system: Part
     let file: Part
-    /// False draws the file as an outline: there isn't one yet.
+    /// False draws the file as an outline.
     let hasFile: Bool
     var ignitris = Part(name: "Ignitris")
-    /// Set along the slope of the drawing instead of in a row.
+    /// Lay out along the isometric slope instead of a row.
     var sloped = false
     @Environment(\.textScale) private var scale
 
     private struct Spot { let part: Part; let slab: IsoSlab; let plate: CGPoint }
 
-    /// A tall room is filled better by the sloped drawing.
+    /// Tall frames use the sloped layout.
     private func slopes(_ size: CGSize) -> Bool { sloped || size.height > size.width * 0.62 }
 
     private func layout(_ size: CGSize) -> [Spot] {
@@ -991,11 +964,10 @@ private struct LiveDataPath: View {
              IsoSlab(center: c[1], side: s * 0.8, height: s * 0.09, look: hasFile ? .solid : .wire, glyph: .symbol("doc.text.fill"), vents: false),
              IsoSlab(center: c[2], side: s * 1.12, height: s * 0.26, look: .lit, glyph: .eyes)]
         }
-        // Down the slope of the drawing, 1.75 slabs apart. Each plate stands over its own slab.
+        // Sloped: 1.75 slab widths apart, each plate over its slab.
         let d: CGFloat = 1.75
         let sloping = max(30, min(112, (size.width - 40 - widths[0] / 2) / (Iso.cx * (2 * d + 1.6)), (size.height - plate - 30) / (d + 1.36)))
-        // In a short room with large text the slabs come too close for their plates, which would stand on one
-        // another. Then the row is used, where every plate has its own place.
+        // Short frames with large text crowd sloped plates; fall back to a row.
         let apart = zip(widths, widths.dropFirst()).allSatisfy { d * sloping * Iso.cx >= ($0 + $1) / 2 + 6 } || d * sloping * Iso.cy >= plate + 4
         if slopes(size) && apart {
             s = sloping
@@ -1004,7 +976,7 @@ private struct LiveDataPath: View {
             centers = [CGPoint(x: mid.x - step.x, y: mid.y - step.y), mid, CGPoint(x: mid.x + step.x, y: mid.y + step.y)]
             plateY = slabs(s, centers).map { $0.center.y - $0.height - $0.side * Iso.cy - 12 - plate / 2 }
         } else {
-            // In a row, with the plates on one line above. The middle plate stands higher when they would touch.
+            // Row layout with plates on one line; the middle plate rises if they would collide.
             let inset: CGFloat = 10
             let pitch = (size.width - inset * 2) / 3
             let touching = zip(widths, widths.dropFirst()).contains { ($0 + $1) / 2 + 6 > pitch }
@@ -1039,7 +1011,7 @@ private struct LiveDataPath: View {
                     ctx.stroke(pads, with: .color(Color.fg.opacity(0.09)), lineWidth: 1)
                     ctx.stroke(link, with: .color(Color.fg.opacity(hasFile ? 0.5 : 0.3)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                     for sp in spots { Iso.draw(sp.slab, in: &ctx) }
-                    // A small square where each line crosses from one part to the next, as on a wiring drawing.
+                    // Junction squares where lines cross between parts.
                     for i in 1..<3 {
                         let a = spots[i - 1].slab.center, b = spots[i].slab.center
                         let m = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
@@ -1048,8 +1020,7 @@ private struct LiveDataPath: View {
                                    with: .color(Color.fg.opacity(0.7)), lineWidth: 1)
                     }
                     for sp in spots {
-                        // On the slab that carries the Ignitris mark the line stops at the back corner, so its
-                        // square doesn't sit between the eyes.
+                        // On the Ignitris slab the line stops at the back corner so its square clears the mark.
                         var land = sp.slab.center.y - sp.slab.height
                         if case .eyes = sp.slab.glyph { land -= sp.slab.side * Iso.cy * 0.74 }
                         Iso.leader(from: CGPoint(x: sp.slab.center.x, y: sp.plate.y + plate / 2),
@@ -1068,10 +1039,9 @@ private struct LiveDataPath: View {
     }
 }
 
-// MARK: Members, before a list
+// MARK: Members, empty state
 
-/// What the Members page shows before a list is brought in: the path a list takes into Ignitris and how to start
-/// it, in three plain steps, with the outline of the list to come underneath.
+/// Members page before import: data path, three steps, and a ghost of the list.
 private struct NoMembersYet: View {
     let system: String
     let choose: () -> Void
@@ -1081,7 +1051,7 @@ private struct NoMembersYet: View {
         GeometryReader { geo in
             let width = max(520, min(geo.size.width, PageSize.widest) - 56)
             let wide = width >= 860 * min(scale, 1.25)
-            // The card takes most of the window; what is left shows the first rows of the list to come.
+            // Card takes most of the height; the remainder previews ghost rows.
             let card = min(470, max(340 * min(scale, 1.2), geo.size.height - 96 * scale - 24 - 16 - 16 - 196))
             Page {
                 PageHeader(title: "No member list yet",
@@ -1131,7 +1101,7 @@ private struct NoMembersYet: View {
             }
             let sys = MemberSystem.named(system) ?? .other
             LiveStepRail(steps: [sys.exportStep(named: system),
-                                 // The last three words stay together, so "the Dock." is never left on a line alone.
+                                 // Non-breaking spaces keep "the Dock." off a line by itself.
                                  sys.files > 1 ? "Choose them together below, or drop them on the Ignitris icon in\u{00A0}the\u{00A0}Dock."
                                                : "Choose it below, or drop it on the Ignitris icon in\u{00A0}the\u{00A0}Dock.",
                                  "Check the columns Ignitris matched, then import."])
@@ -1148,8 +1118,7 @@ private struct NoMembersYet: View {
     }
 }
 
-/// Numbered steps, each number set large and light with its sentence beside it and a hairline between: on
-/// this page the steps are the page.
+/// Numbered steps: large light numerals, text beside, hairline separators.
 private struct LiveStepRail: View {
     let steps: [String]
     @Environment(\.textScale) private var scale
@@ -1173,8 +1142,7 @@ private struct LiveStepRail: View {
     }
 }
 
-/// The outline of the member list to come: its real headings, and bars where the names, dates and days will be.
-/// Whole rows only, fading out towards the foot.
+/// Ghost member list: real headings with placeholder bars; whole rows only, fading toward the bottom.
 private struct LiveListGhost: View {
     @Environment(\.textScale) private var scale
 
@@ -1206,7 +1174,7 @@ private struct LiveListGhost: View {
                     var r = 0
                     while CGFloat(r) * row < size.height {
                         let y = CGFloat(r) * row + row / 2
-                        // Widths that differ from row to row, the same every time.
+                        // Deterministic per-row width variation.
                         func vary(_ k: Int) -> CGFloat { 0.5 + 0.34 * CGFloat((r * 37 + k * 53) % 17) / 16 }
                         var x: CGFloat = 14
                         for (k, t) in titles.enumerated() {
@@ -1247,31 +1215,30 @@ private struct LiveListGhost: View {
 
 // MARK: Members
 
-/// One member as the list shows them. Everything a cell draws and everything the list is sorted or searched by is
-/// worked out once, when the list is read.
+/// Display row for one member; all cell, sort and search values are precomputed at read time.
 struct MemberRow: Identifiable, Hashable {
     let id: Int
     let name: String
     let email: String
     let phone: String
-    /// The home location, or "No location".
+    /// Home location, or "No location".
     let club: String
     let status: MemberStatus
     let statusLabel: String
-    /// The membership, or "Not known".
+    /// Membership, or "Not known".
     let plan: String
     let joined: String
     let joinedSort: String
     let lastVisit: String
     let lastVisitSort: String
-    /// Days since the last visit. −1 when there is none.
+    /// Days since last visit; −1 if none.
     let days: Int
     let quiet: Bool
-    /// Joined in the last 90 days.
+    /// Joined within 90 days.
     let fresh: Bool
-    /// What a search looks through, in lower case.
+    /// Lowercased search haystack.
     let search: String
-    /// What VoiceOver reads for the row.
+    /// VoiceOver label.
     let spoken: String
 
     var contact: String { [email, phone].filter { !$0.isEmpty }.joined(separator: " · ") }
@@ -1299,7 +1266,7 @@ struct MemberRow: Identifiable, Hashable {
     }
 }
 
-/// Dates in the member list: always with the year, so "Mar 26" is never read as March 2026.
+/// Member list dates always include the year, so "Mar 26" can't be misread as March 2026.
 @MainActor private enum MemberDates {
     private static let formatter: DateFormatter = {
         let f = DateFormatter()
@@ -1327,8 +1294,7 @@ private struct MemberFilter: Equatable {
     }
 }
 
-/// The member list, worked out once for this file, these filters and this order: a click or an arrow key changes
-/// who is picked, not who is listed.
+/// Cached listing per file, filters and sort. Selection changes don't recompute it.
 @MainActor private final class MemberListing {
     private var stamp: String?
     private var filter = MemberFilter()
@@ -1341,7 +1307,7 @@ private struct MemberFilter: Equatable {
 
     func bring(read: MemberRead, storedAt: Date?, clubs: [String], filter: MemberFilter, sort: [KeyPathComparator<MemberRow>]) {
         let now = Date()
-        // Gone quiet and new are counted from today, so a new day is a new reading.
+        // Quiet and new depend on today, so the date is part of the cache key.
         let stamp = "\(read.file)/\(read.readAt)/\(read.members.count)/\(storedAt?.timeIntervalSinceReferenceDate ?? 0)/\(MemberRead.cutoff(now, days: 0))/\(clubs.joined(separator: "|"))"
         let fresh = stamp != self.stamp
         if fresh {
@@ -1372,8 +1338,7 @@ struct LiveMembersView: View {
     }
 }
 
-/// The Members page once a list is in: the list itself, and beside it (above it, in a narrow window) what the
-/// list shows at a glance.
+/// Members page after import: the list, with the at-a-glance column beside it (above when narrow).
 private struct LiveMemberList: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
@@ -1388,14 +1353,14 @@ private struct LiveMemberList: View {
 
     var body: some View {
         @Bindable var model = model
-        // A location that the newest list no longer has is no filter at all.
+        // Drop a location filter the newest list no longer has.
         let known = read.byClub.map(\.club)
         let filter = MemberFilter(query: query, club: known.contains(club) ? club : "all", status: status, quietOnly: model.membersQuietOnly)
         listing.bring(read: read, storedAt: model.membersStoredAt, clubs: ws.meta.clubs, filter: filter, sort: sort)
         let rows = listing.rows, facts = listing.facts
         let chosen = picked.flatMap { id in rows.first { $0.id == id } }
         return GeometryReader { geo in
-            // With room, what the list shows stands beside it. Bigger text needs more room for that.
+            // Side-by-side threshold grows with text scale.
             let beside = geo.size.width >= 1000 + (scale - 1) * 640
             let panel = min(410, max(360, geo.size.width * 0.33)) * min(scale, 1.12)
             let short = geo.size.height < 700 * scale
@@ -1415,7 +1380,7 @@ private struct LiveMemberList: View {
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                 if beside {
-                    // In a short window the readings scroll, so the top of the first card is never cut.
+                    // Scrolls in short windows so the first card's top is never clipped.
                     ScrollView {
                         LiveMemberRead(facts: facts, picked: chosen, quietOnly: $model.membersQuietOnly)
                             .frame(width: panel)
@@ -1431,7 +1396,7 @@ private struct LiveMemberList: View {
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         }
         .onChange(of: model.membersStoredAt) {
-            // A newer list: a filter for a location it no longer has would hide everyone without saying so.
+            // A stale location filter would silently hide everyone.
             if !(model.members?.byClub.map(\.club) ?? []).contains(club) { club = "all" }
             picked = nil
         }
@@ -1446,12 +1411,11 @@ private struct LiveMemberList: View {
 
     // MARK: Filters
 
-    /// The search box sits in a row whose layout depends only on the window, so typing can't rebuild it and take
-    /// the cursor away mid-word.
+    /// Row layout depends only on window size, so typing can't rebuild it and steal focus mid-word.
     private func filters(_ facts: MemberFacts, filter: MemberFilter, count: Int, oneRow: Bool) -> some View {
         @Bindable var model = model
         let field = ConsoleField(prompt: "Search by name, email or phone", text: $query, icon: "magnifyingglass")
-        // With people who left in the list, the rows are not all members.
+        // Leavers in the list mean rows aren't all members.
         let one = facts.left > 0 ? "person" : "member", many = facts.left > 0 ? "people" : "members"
         let total = StatChip(value: Format.int(Double(count)),
                              label: filter.isOn ? "of \(Format.plural(facts.total, one, many))" : (count == 1 ? one : many))
@@ -1502,7 +1466,7 @@ private struct LiveMemberList: View {
             .accessibilityHidden(!filter.isOn)
     }
 
-    // MARK: The list
+    // MARK: List
 
     private func columns(_ facts: MemberFacts) -> [ConsoleColumn<MemberRow, MemberColumn>] {
         var out: [ConsoleColumn<MemberRow, MemberColumn>] = [
@@ -1554,7 +1518,7 @@ private struct LiveMemberList: View {
     }
 }
 
-/// What one member's row shows in one column. It reads nothing from the model.
+/// One member cell for one column. Model-independent.
 private struct LiveMemberCell: View {
     let row: MemberRow
     let cell: ConsoleCell<MemberColumn>
@@ -1568,7 +1532,7 @@ private struct LiveMemberCell: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if row.fresh { Chip(text: "New", color: Theme.lime) }
                 }
-                // The contact gives way when other facts fold under the name. It stays in the tip and for VoiceOver.
+                // Contact yields when other facts wrap under the name; it stays in the tooltip and VoiceOver.
                 if cell.holds.isEmpty, !row.contact.isEmpty {
                     ViewThatFits(in: .horizontal) {
                         Text(row.contact).textStyle(.small).foregroundStyle(Theme.muted).fixedSize()
@@ -1605,7 +1569,7 @@ private struct LiveMemberCell: View {
     }
 }
 
-/// Days since a member last came in: the number and a thin bar, yellow once they have gone quiet.
+/// Days since last visit: number and hairline bar, yellow once quiet.
 private struct LiveDaysBar: View {
     /// −1 when there is no last visit.
     let days: Int
@@ -1616,7 +1580,7 @@ private struct LiveDaysBar: View {
     var body: some View {
         if days >= 0 {
             HStack(spacing: 10) {
-                // The number starts where the column's heading starts, as the chance does on People.
+                // Aligned with the column heading, as on People.
                 Text(Format.int(Double(days))).textStyle(.bodyStrong).monospacedDigit().foregroundStyle(quiet ? Theme.butter : Theme.text)
                     .fixedSize().frame(width: 26 * scale, alignment: .leading)
                 ZStack(alignment: .leading) {
@@ -1634,8 +1598,7 @@ private struct LiveDaysBar: View {
     }
 }
 
-/// A menu that looks like a small field, the same box as the filters on People and the search field beside it.
-/// (It was a grey pill here and a white box there.) What it filters by is its accessibility name.
+/// Menu styled as a small field, matching People's filters and the search field. Its accessibility label names the filter.
 struct LiveMenuChip<Content: View>: View {
     let title: String
     let value: String
@@ -1668,7 +1631,7 @@ struct LiveMenuChip<Content: View>: View {
     }
 }
 
-/// A filter that is on or off, in the same box.
+/// On/off filter in the same style.
 struct LiveToggleChip: View {
     let title: String
     @Binding var isOn: Bool
@@ -1704,11 +1667,10 @@ struct LiveToggleChip: View {
     }
 }
 
-// MARK: Members, at a glance
+// MARK: Members at a glance
 
-/// Beside the list: the locations as slabs around Ignitris, the two counts to act on, how the list splits by
-/// status, and how long it has been since members last came in. Pick a member in the list and the picture and
-/// the bars point at them.
+/// At-a-glance column: locations around Ignitris, actionable counts, status split, last-visit buckets. The
+/// selected member is marked in the drawing and bars.
 private struct LiveMemberRead: View {
     let facts: MemberFacts
     let picked: MemberRow?
@@ -1716,7 +1678,7 @@ private struct LiveMemberRead: View {
     @Environment(\.textScale) private var scale
 
     var body: some View {
-        // Everything in sight when the window has the height; otherwise the column scrolls.
+        // Show everything when height allows; otherwise scroll.
         ViewThatFits(in: .vertical) {
             column(picture: nil)
             ScrollView { column(picture: 250 * min(scale, 1.2)) }
@@ -1753,12 +1715,11 @@ private struct LiveMemberRead: View {
     }
 }
 
-/// The picture of the member list: every location as a slab as tall as its members, with the share gone quiet
-/// as its yellow top, around the lit Ignitris slab. The count of the whole list stands at the foot.
+/// Member list drawing: location slabs by members with quiet tops, around the lit hub; total at the foot.
 private struct LiveMemberPicture: View {
     @Environment(AppModel.self) private var model
     let facts: MemberFacts
-    /// The home location of the member picked in the list.
+    /// Home location of the selected member.
     var pickedPlace: String? = nil
     @Environment(\.textScale) private var scale
 
@@ -1787,7 +1748,7 @@ private struct LiveMemberPicture: View {
                     .padding(.bottom, 8)
             }
             HStack(alignment: .lastTextBaseline, spacing: 10) {
-                // People still with the gym. Those who left are in the list too, and counted apart.
+                // Current members only; leavers are counted separately.
                 Numeral(Format.int(Double(facts.members)), style: .hero, rigid: true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(facts.members == 1 ? "member in your list" : "members in your list").textStyle(.label).foregroundStyle(Theme.text)
@@ -1807,7 +1768,7 @@ private struct LiveMemberPicture: View {
     }
 }
 
-/// How the list splits by status: one bar in its parts, and each part counted.
+/// Status split as one segmented bar with counts.
 private struct LiveStatusSplit: View {
     let facts: MemberFacts
 
@@ -1821,7 +1782,7 @@ private struct LiveStatusSplit: View {
 
     var body: some View {
         let parts = [Part(label: "Active", count: facts.active, tone: Theme.positive, hollow: false),
-                     // A filled grey dot, as its piece of the bar is filled. A ring is for what has gone (Left).
+                     // Filled dot to match its filled segment; rings mean departed (Left).
                      Part(label: "Frozen", count: facts.frozen, tone: Theme.faint, hollow: false),
                      Part(label: "Left", count: facts.left, tone: Theme.neutral, hollow: true)]
             + (facts.unsure > 0 ? [Part(label: "Not sure", count: facts.unsure, tone: Theme.caution, hollow: true)] : [])
@@ -1861,8 +1822,7 @@ private struct LiveStatusSplit: View {
     }
 }
 
-/// How long it has been since members last came in, in five plain ranges. From two weeks on the bars are yellow:
-/// gone quiet. The range the picked member is in is marked.
+/// Last-visit buckets; 2 weeks and up are yellow (quiet). The selected member's bucket is marked.
 private struct LiveVisitBars: View {
     let facts: MemberFacts
     let picked: MemberRow?
@@ -1890,7 +1850,7 @@ private struct LiveVisitBars: View {
                         Text(name).textStyle(.label).foregroundStyle(i == at ? Theme.text : Theme.muted).fixedSize()
                         LiveHairBar(share: Double(facts.bands[i]) / Double(top), tone: quiet ? Theme.butter : Theme.text.opacity(0.78), height: 6)
                             .overlay(alignment: .leading) {
-                                // The picked member's range: a small white mark at the start of its bar.
+                                // Selected member's bucket marker.
                                 if i == at { Circle().fill(.white).frame(width: 5, height: 5).offset(x: -8) }
                             }
                         Text(Format.int(Double(facts.bands[i]))).textStyle(.bodyStrong).foregroundStyle(quiet ? Theme.butter : Theme.text)
@@ -1914,7 +1874,7 @@ private struct LiveVisitBars: View {
 
 // MARK: Your setup
 
-/// A graphite card with a caption line across the top, which stretches to the height of the row it is in.
+/// Graphite card with a caption bar; stretches to its row height.
 private struct LivePanel<Accessory: View, Content: View>: View {
     let title: String
     let index: String
@@ -1957,10 +1917,9 @@ struct LiveSetupView: View {
         let s = ws.snapshot.setup
         GeometryReader { geo in
             let width = max(560, min(geo.size.width, PageSize.widest) - 56)
-            // Bigger text needs the room sooner.
+            // Larger text scale narrows sooner.
             let narrow = width < 900 * scale
-            // Every row stands on the same four columns, 16 apart: two and two, then the four rules, then three
-            // and one. (Each row used to split at a place of its own.)
+            // Every row sits on a shared four-column grid, 16pt gutters.
             let column = ((width - 48) / 4).rounded(.down)
             let left = column * 2 + 16
             Page {
@@ -1971,7 +1930,7 @@ struct LiveSetupView: View {
                         .help("Starts a new gym from these answers. This one, and its audit trail, are kept.")
                 }
                 if narrow {
-                    // One card to a row: side by side they would each be too cramped to read.
+                    // One card per row when narrow.
                     gym(width: width).fixedSize(horizontal: false, vertical: true)
                     data(width: width).fixedSize(horizontal: false, vertical: true)
                     LiveRuleTiles(ws: ws, columns: 2)
@@ -1986,7 +1945,7 @@ struct LiveSetupView: View {
                     LiveRuleTiles(ws: ws)
                     HStack(alignment: .top, spacing: 16) {
                         offers(narrow: false).frame(width: column * 3 + 32)
-                        // The audit trail is as tall as the offers beside it, and scrolls when it is longer.
+                        // Audit trail matches the offers' height and scrolls past it.
                         Color.clear.frame(maxWidth: .infinity, minHeight: 260).overlay { auditTrail }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -2004,13 +1963,13 @@ struct LiveSetupView: View {
         let site = model.vertical.site, sites = model.vertical.sites
         let counts = Dictionary((read?.byClub ?? []).map { ($0.club.lowercased(), $0.count) }, uniquingKeysWith: +)
         let hasCounts = m.clubs.contains { counts[$0.lowercased()] != nil }
-        // Beside the picture when the card is wide enough for both; over it when it isn't.
+        // Side by side with the drawing when wide enough, stacked otherwise.
         let stacked = width < 500 * scale
         let room = width - 36 - 28 - (stacked ? 0 : 190 * min(scale, 1.2))
         let named = LivePlacesField.platesFit(count: m.clubs.count, width: room)
         let numbers = VStack(alignment: .leading, spacing: 0) {
             if let read {
-                // Counted from the list, and said so: the answer typed at setup is a line of its own.
+                // Counted from the list; the setup answer is shown separately.
                 Text("In your member list").eyebrow(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 Numeral(Format.int(Double(read.staying)), style: .bigMetric, rigid: true).padding(.top, 2)
                 if m.members > 0, m.members != read.staying {
@@ -2030,11 +1989,11 @@ struct LiveSetupView: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
             }
             Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 12)
-            // A label, so it starts with a capital as "Members" above it does.
+            // Capitalised as a label, like "Members" above.
             Text((m.clubs.count == 1 ? site : sites).prefix(1).uppercased() + (m.clubs.count == 1 ? site : sites).dropFirst()).eyebrow(Theme.muted)
             Numeral("\(m.clubs.count)", style: .metric, rigid: true).padding(.top, 2)
             if !named {
-                // Too many to name each one on the drawing.
+                // Too many to label on the drawing.
                 Text(m.clubs.joined(separator: ", ")).textStyle(.label).foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             }
@@ -2064,8 +2023,7 @@ struct LiveSetupView: View {
                         field.frame(maxWidth: .infinity, minHeight: 190 * min(scale, 1.2))
                     }
                 } else {
-                    // The numbers stand in the middle of the well's height, as the drawing beside them does. (From
-                    // the top they left 17 points above and 60 below.)
+                    // Vertically centred with the drawing.
                     HStack(alignment: .center, spacing: 14) {
                         numbers.frame(width: 190 * min(scale, 1.2), alignment: .leading)
                         field.frame(maxWidth: .infinity, minHeight: 210, maxHeight: .infinity)
@@ -2085,12 +2043,12 @@ struct LiveSetupView: View {
     private func data(width: CGFloat) -> some View {
         let m = ws.meta
         let r = model.members
-        // That daily data is not connected is said once, in the bar across the top of every page.
+        // The no-daily-feed state is shown once, in the top bar.
         return LivePanel(title: "Your data", index: "02") {
             LiveDataPath(system: .init(name: m.system ?? "Your system", caption: "Member records"),
                          file: .init(name: "Member list", caption: r.map { Format.plural($0.staying, "member", "members") } ?? "Not added yet"),
                          hasFile: r != nil)
-                // Without a list there is no table of columns below, and the drawing takes the room.
+                // Without a list there's no column table, so the drawing takes the space.
                 .frame(minHeight: 150 + 40 * scale, maxHeight: r == nil ? .infinity : 150 + 40 * scale)
                 .frame(maxWidth: .infinity)
                 .background { DrawingGrid(pitch: 40, strength: 0.8) }
@@ -2100,7 +2058,7 @@ struct LiveSetupView: View {
             if let r {
                 Fact(label: "Member list", value: r.file)
                 let fields = MemberField.allCases.filter { r.columns[$0.rawValue] != nil }
-                // Two or three fields to a line, as the card has room.
+                // Two or three fields per line, by width.
                 let per = width >= 700 * scale ? 3 : width >= 430 * scale ? 2 : 1
                 let lines = stride(from: 0, to: fields.count, by: per).map { Array(fields[$0..<min($0 + per, fields.count)]) }
                 VStack(alignment: .leading, spacing: 9) {
@@ -2141,7 +2099,7 @@ struct LiveSetupView: View {
         let m = ws.meta
         let s = ws.snapshot.setup
         let plans = ws.snapshot.programs.map { LiveOfferPlan(program: $0, setup: s) }
-        // One scale for every row: a dollar is as tall in one program as in the next.
+        // Shared dollar scale across programs.
         let dearest = plans.flatMap { $0.steps.map(\.cost) }.max() ?? 1
         return LivePanel(title: "Offers and limits", index: "03") {
             ForEach(Array(zip(ws.snapshot.programs, plans).enumerated()), id: \.offset) { i, pair in
@@ -2196,12 +2154,11 @@ struct LiveSetupView: View {
     }
 }
 
-/// A program's offers as the steps of the drawing: every offer the gym could make, the ones it switched off as
-/// outlines, and which one most people get today.
+/// Program offers as drawing steps: all possible offers, disabled ones outlined, and the default.
 private struct LiveOfferPlan {
     let steps: [OfferSteps.Step]
     let off: Set<Int>
-    /// What most people get today, in lower case.
+    /// Default offer, lowercased.
     let today: String
 
     init(program p: Program, setup: GymSetup?) {
@@ -2220,7 +2177,7 @@ private struct LiveOfferPlan {
     }
 }
 
-// MARK: A newer member list
+// MARK: Reimport
 
 struct ReimportSheet: View {
     @Environment(AppModel.self) private var model
@@ -2261,8 +2218,7 @@ struct ReimportSheet: View {
             StepHeading(title: "Import a newer member list", sub: "Check Ignitris has read each column the right way.")
             StepScroll(max: 470) {
                 if let t = model.reimportTable {
-                    // Straight on the sheet, with no panel of its own round it: the sheet is the card. (In a panel
-                    // the fields sat four boxes deep, and its words wrapped 36 points early.)
+                    // Placed directly on the sheet; nesting it in a panel over-indented the fields.
                     MemberFileCard(table: t, mapping: model.reimportMapping, preview: model.reimportPreview, locations: ws.meta.clubs,
                                    setColumn: { model.setReimportColumn($0, $1) },
                                    chooseAnother: { model.cancelReimport(); model.choosingNewerFile = true })
@@ -2288,7 +2244,7 @@ struct ReimportSheet: View {
     }
 }
 
-/// A count in the sheet's heading: how many members now, and how many in the file being read.
+/// Sheet header counts: current members and members in the incoming file.
 private struct ReimportCount: View {
     let label: String
     let value: String

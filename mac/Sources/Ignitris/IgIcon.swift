@@ -1,16 +1,16 @@
 import SwiftUI
 
-// Ignitris's own icons, drawn by hand for gym owners (the board's "Our icons" sheet): one 24-point grid, one stroke,
-// round ends and joins, 2-point corners. The outlines live in IgIconPaths.swift as SVG path data, read once here.
-// A selected icon fills in softly behind its outline; everything else is the outline alone, in the text colour.
+// Custom icon set (the board's "Our icons" sheet): 24pt grid, single stroke, round caps and joins, 2pt corner radius.
+// Outlines live in IgIconPaths.swift as SVG path data, parsed once here. Selected icons add a soft fill behind the
+// outline; otherwise outline only, in the text colour.
 
 struct IgIcon: View {
     let name: String
-    /// The icon's box, in points. The drawing sits in the middle 18 of its 24-point grid.
+    /// Frame size in points. The artwork occupies the central 18pt of the 24pt grid.
     var size: CGFloat = 20
-    /// Selected: the soft fill behind the outline.
+    /// Selected: adds the soft fill.
     var on = false
-    /// Stroke width in points; by default it follows the size so a small icon keeps the weight of the text beside it.
+    /// Stroke width; defaults to scaling with size so small icons match adjacent text weight.
     var weight: CGFloat? = nil
 
     var body: some View {
@@ -36,7 +36,7 @@ struct IgIcon: View {
                dot: p.dot.map { Path(ellipseIn: CGRect(x: $0.0 - $0.2, y: $0.1 - $0.2, width: $0.2 * 2, height: $0.2 * 2)) })
     }
 
-    /// The system symbols the app used before, and the drawing of ours that replaces each.
+    /// SF Symbol names previously used, mapped to their replacement.
     nonisolated static let replacing: [String: String] = [
         "square.grid.2x2": "overview", "square.3.layers.3d": "programs", "person.2": "people", "checkmark.rectangle": "approvals",
         "cylinder": "data", "chart.bar.doc.horizontal": "report", "slider.horizontal.3": "settings", "gearshape": "settings",
@@ -49,7 +49,7 @@ struct IgIcon: View {
         "flag.checkered": "start", "list.bullet.rectangle": "setup", "person.crop.circle.badge.checkmark": "approvals",
         "checkmark.circle": "check", "message": "message", "envelope": "mail", "storefront": "desk",
         "person.crop.square": "desk", "phone.arrow.up.right": "call", "info.circle": "info", "exclamationmark.circle": "info", "checkmark.seal": "approvals", "doc.text": "report", "doc.richtext": "report",
-        // Round 2: the last ones that were Apple's.
+        // Second batch: the remaining SF Symbols.
         "dice": "dice", "creditcard": "card", "gift": "gift", "sparkles": "sparkle", "scope": "target", "testtube.2": "test",
         "door.left.hand.open": "door", "globe": "globe", "globe.americas": "globe", "externaldrive": "system",
         "cylinder.split.1x2": "system", "tablecells": "table", "doc.text.fill": "file", "doc.badge.plus": "addfile",
@@ -61,14 +61,14 @@ struct IgIcon: View {
         "chevron.left": "left", "chevron.up": "upward",
     ]
 
-    /// Ours for a system symbol name, if we have drawn one. A ".fill" form takes the same drawing: ours mark the
-    /// selected state with the soft fill instead.
+    /// Custom icon for an SF Symbol name, if one exists. ".fill" variants map to the same drawing; selection uses the
+    /// soft fill instead.
     nonisolated static func ours(for symbol: String) -> String? {
         replacing[symbol] ?? (symbol.hasSuffix(".fill") ? replacing[String(symbol.dropLast(5))] : nil)
     }
 
-    /// Draws one of ours into a canvas, `width` points across its drawing, centred on the context's origin.
-    /// Used where an icon lies flat on a 3D slab, so it takes whatever squash the context already has.
+    /// Strokes a custom icon into a canvas, `width` points across, centred on the origin. Inherits the context's
+    /// transform, so it picks up the isometric squash when drawn on a slab.
     nonisolated static func stroke(_ name: String, width: CGFloat, color: Color, in ctx: GraphicsContext) {
         guard let icon = parsed[name] else { return }
         let k = width / 18
@@ -79,8 +79,8 @@ struct IgIcon: View {
     }
 }
 
-/// An icon by the name of the system symbol it stands in for: ours where we have drawn one, the system's otherwise.
-/// `size` is the point size the symbol was set at; ours is drawn a little larger so the two read the same.
+/// Icon by SF Symbol name: custom where available, system otherwise. `size` is the symbol point size; custom icons
+/// draw slightly larger so they match optically.
 struct Glyph: View {
     let symbol: String
     let size: CGFloat
@@ -95,7 +95,7 @@ struct Glyph: View {
     }
 }
 
-/// A 24-point path stretched to whatever box it is given.
+/// 24pt-grid path scaled to its frame.
 private struct IgShape: Shape {
     let path: Path
     func path(in rect: CGRect) -> Path {
@@ -104,7 +104,7 @@ private struct IgShape: Shape {
     }
 }
 
-/// Reads SVG path data (M L H V C S Q A Z, absolute and relative) into a Path.
+/// SVG path data parser (M L H V C S Q A Z, absolute and relative).
 enum SVGPath {
     static func parse(_ d: String) -> Path {
         var path = Path()
@@ -147,7 +147,7 @@ enum SVGPath {
                 cur = e; lastCtrl = nil
             case "Z":
                 path.closeSubpath(); cur = start; lastCtrl = nil
-                // A number straight after Z would be a malformed path; skip it rather than loop.
+                // A number directly after Z is malformed; skip it rather than loop forever.
                 if i < tokens.count, case .n = tokens[i] { i += 1 }
             default:
                 i += 1
@@ -156,7 +156,7 @@ enum SVGPath {
         return path
     }
 
-    /// An SVG circular arc (rx = ry, no rotation), the way the SVG spec turns endpoints into a centre and angles.
+    /// Circular arc (rx = ry, no rotation) via the SVG spec's endpoint-to-centre conversion.
     private static func arc(_ path: inout Path, from p1: CGPoint, to p2: CGPoint, r rIn: CGFloat, large: Bool, sweep: Bool) {
         guard p1 != p2, rIn > 0 else { path.addLine(to: p2); return }
         let x1 = (p1.x - p2.x) / 2, y1 = (p1.y - p2.y) / 2
@@ -185,7 +185,7 @@ enum SVGPath {
             let ch = chars[i]
             if ch.isLetter && ch != "e" && ch != "E" { out.append(.c(ch)); i += 1; continue }
             if ch == " " || ch == "," || ch == "\n" { i += 1; continue }
-            // A number: sign, digits, one point, digits, exponent. A second point starts the next number.
+            // Number token: sign, digits, one decimal point, digits, exponent. A second point starts a new number.
             var s = ""
             if ch == "-" || ch == "+" { s.append(ch); i += 1 }
             var seenDot = false

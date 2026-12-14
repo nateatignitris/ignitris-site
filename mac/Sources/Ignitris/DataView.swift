@@ -3,17 +3,15 @@ import AppKit
 import IgnitrisCore
 import IgnitrisStore
 
-/// Where the gym's data comes from and where Ignitris sends things. At the top, one drawing: the systems Ignitris
-/// reads on the left, Ignitris lit in the middle and what goes out on the right, joined by lines that carry today's
-/// counts. Under it hang the readouts for the chosen system (how much it holds, what was read each day, the checks,
-/// what is read and never read, how its fields are matched) and, last, the audit trail.
+/// Data sources and outputs. A flow diagram (sources -> Ignitris -> outlets, annotated with today's counts) over
+/// per-source readouts and the audit trail.
 struct DataView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let ws: Workspace
     @State private var selected: String? = DataView.launchSource
 
-    /// `--source <id>` beside `--snapshot` draws the screen with that source chosen (development builds only).
+    /// `--source <id>` with `--snapshot` preselects a source. Development builds only.
     private static var launchSource: String? {
         #if DEBUG
         let a = CommandLine.arguments
@@ -28,8 +26,7 @@ struct DataView: View {
         let chosen = sources.first { $0.id == id }
         let words = Wording(site: model.vertical.site, sites: model.vertical.sites, clock: ws.clock, now: ws.asOf)
         GeometryReader { geo in
-            // The width Page gives its content. The drawing and the cards are laid out from it, so nothing is
-            // squeezed in a small window or left bare in a large one.
+            // Matches Page's content width; the diagram and cards lay out from it.
             let width = max(420, min(geo.size.width, PageSize.widest) - 56)
             Page {
                 PageHeader(title: "Data", lede: "Where your gym’s data comes from, what Ignitris reads and never reads, and where its offers go.",
@@ -58,13 +55,12 @@ struct DataView: View {
     }
 
     private func pick(_ id: String) {
-        // Nothing eases for someone who has asked for less motion, or in a snapshot.
+        // No animation under Reduce Motion or in snapshots.
         withAnimation(reduceMotion || AppModel.isSnapshot ? nil : .easeOut(duration: 0.22)) { selected = id }
     }
 }
 
-/// The symbol that stands for a source, on its slab and on its tab. Outline at rest; the filled form only marks the
-/// tab that is picked (the door and the globe have no filled form, so they stay as they are).
+/// SF Symbol per source. Filled variant only on the selected tab; door and globe have no fill variant.
 private func feedSymbol(_ source: Source, filled: Bool = false) -> String {
     let base: String = switch source.id {
     case "membership": "person.2"
@@ -79,19 +75,19 @@ private func feedSymbol(_ source: Source, filled: Bool = false) -> String {
 }
 
 private extension String {
-    /// A hyphen that never ends a line, so "check-ins" is not broken in two.
+    /// Non-breaking hyphens so "check-ins" never wraps.
     var unbroken: String { replacingOccurrences(of: "-", with: "\u{2011}") }
 }
 
-/// When a source last updated, as a line that can start a caption: "Today at 9:00 AM".
+/// Caption-ready last update, e.g. "Today at 9:00 AM".
 private func lastUpdate(_ source: Source, _ ws: Workspace) -> String {
     Format.when(ws.clock.at(source.last), now: .now).upperFirst
 }
 
 // MARK: Wording
 
-/// Wording put right in the view, because the data cannot be changed: the sample says "clubs" where the app says
-/// locations, and it writes times as 24-hour text ("Nightly at 02:00", "2026-11-30 18:42").
+/// View-layer rewrites for the read-only sample data: it says "clubs" for locations and uses 24-hour text times
+/// ("Nightly at 02:00", "2026-11-30 18:42").
 private struct Wording {
     let site: String
     let sites: String
@@ -100,7 +96,7 @@ private struct Wording {
 
     func callAsFunction(_ s: String) -> String { times(places(s)) }
 
-    /// "clubs" becomes the gym's own word for its sites. Whole words only, so a field name such as "HomeClub" stays.
+    /// Replaces "clubs" with the workspace's term. Whole-word match so field names like "HomeClub" survive.
     func places(_ s: String) -> String {
         guard s.range(of: "club", options: .caseInsensitive) != nil else { return s }
         var out = s
@@ -110,7 +106,7 @@ private struct Wording {
         return out
     }
 
-    /// Every time of day in the Mac's own format, and every date as "Nov 30".
+    /// Rewrites times to the system locale and dates to "Nov 30".
     func times(_ s: String) -> String {
         guard s.contains(":") || s.contains("-") else { return s }
         let pattern = #"\b(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?\b|(?<![\d:])\b(\d{1,2}):(\d{2})\b(?![\d:])(?!\s?[AaPp][Mm])"#
@@ -142,18 +138,18 @@ private struct Wording {
 
 // MARK: What goes out
 
-/// One place Ignitris sends things today, and how many.
+/// A destination Ignitris sends to today, with its count.
 private struct Outlet: Identifiable {
     let id: String
     let name: String
     let count: Int
-    /// The line under the name on its plate: when it happens.
+    /// Subtitle on its plate: the schedule.
     let when: String
     let symbol: String
-    /// The whole thing as one sentence, for VoiceOver.
+    /// VoiceOver sentence.
     let spoken: String
 
-    /// Counted from today's offers, the same rows the Approvals screen lists.
+    /// Derived from today's offers; same rows as the Approvals screen.
     static func today(_ ws: Workspace) -> [Outlet] {
         let rows = ws.actionRows
         func count(_ dests: Set<String>, _ status: ActionStatus) -> Int {
@@ -179,8 +175,7 @@ private struct Outlet: Identifiable {
         return out
     }
 
-    /// The outlet a source feeds when Ignitris writes back to it: the offer field staff see at the desk, and the
-    /// sending list for the day's messages.
+    /// Outlet a source receives on write-back: the desk-facing offer field, or the day's send list.
     static func fed(by source: Source) -> String? {
         guard source.write != nil else { return nil }
         switch source.id {
@@ -193,10 +188,10 @@ private struct Outlet: Identifiable {
 
 // MARK: The drawing
 
-/// How wide text will be once drawn, so the drawing can leave it the room it needs.
+/// Text measurement for reserving space in the diagram.
 private enum Measure {
     static func text(_ s: String, size: CGFloat, weight: NSFont.Weight = .regular, wide: Bool = false, kern: CGFloat = 0) -> CGFloat {
-        // The plates are set in Geist now (wide capitals are gone); `wide` is kept for the callers.
+        // `wide` is vestigial since plates moved to Geist; kept for call-site compatibility.
         _ = wide
         let w: CGFloat = weight == .semibold || weight == .bold ? 500 : weight == .medium ? 500 : 400
         let base = NSFontDescriptor(fontAttributes: [.family: "Geist"])
@@ -205,7 +200,7 @@ private enum Measure {
         return ceil((s as NSString).size(withAttributes: [.font: font, .kern: kern]).width)
     }
 
-    /// A `SlabPlate` with this title and second line.
+    /// Width of a `SlabPlate` with this title and detail.
     static func plate(_ title: String, _ detail: String, scale: CGFloat) -> CGFloat {
         max(text(title, size: 12.5 * scale, weight: .regular, wide: true, kern: -0.1),
             text(detail, size: 11.5 * scale, weight: .semibold)) + 22
@@ -214,14 +209,11 @@ private enum Measure {
     static func plateHeight(scale: CGFloat) -> CGFloat { ceil(28.5 * scale) + 11 }
 }
 
-/// Where everything in the drawing sits, for a given width.
-///
-/// When there is room the drawing reads left to right: the sources in two staggered columns with their name plates
-/// in a strict column in the left margin, a bus into Ignitris, and the outlets with their plates in the right margin.
-/// When there is not (a narrow window, or large text) it reads top to bottom: sources, then outlets, sharing one
-/// column of plates, with Ignitris at the right.
+/// Diagram geometry for a given width. Wide layout runs left to right: sources in two staggered columns with
+/// plates in the left margin, a bus into Ignitris, outlets with plates on the right. Narrow widths or large text
+/// switch to a vertical layout sharing one plate column, with Ignitris on the right.
 private struct FlowPlan {
-    /// Half the width and half the depth of a slab's top, for a side of 1 (its corners are rounded).
+    /// Half-extent of a slab top for unit side length (rounded corners).
     static let ax: CGFloat = 0.765
     static let by: CGFloat = 0.4415
 
@@ -231,23 +223,23 @@ private struct FlowPlan {
     var hubSide: CGFloat = 88
     var hubHeight: CGFloat = 30
     var hub = CGPoint.zero
-    /// The height of the row a plate has to itself.
+    /// Height of one plate row.
     var rowHeight: CGFloat = 48
 
     var slabs: [CGPoint] = []
     var heights: [CGFloat] = []
     var plateY: [CGFloat] = []
-    /// Where each plate's leader meets its slab.
+    /// Leader endpoints on each slab.
     var pins: [CGPoint] = []
     var ports: [CGPoint] = []
     var joints: [CGPoint] = []
-    /// From each source to the bus, and the whole way from each source into Ignitris.
+    /// Source-to-bus stubs, and each full source-to-Ignitris lane.
     var stubs: [Path] = []
     var lanes: [Path] = []
     var lengths: [CGFloat] = []
-    /// The bottom corner of the number each lane carries.
+    /// Bottom-left anchor of each lane's count label.
     var labels: [CGPoint] = []
-    /// Source plates end at this x.
+    /// Right edge of the source plates.
     var rule: CGFloat = 0
     var bus = Path()
     var head = CGPoint.zero
@@ -262,15 +254,15 @@ private struct FlowPlan {
     var outLanes: [Path] = []
     var outLengths: [CGFloat] = []
     var outLabels: [CGPoint] = []
-    /// In the wide drawing the outlet plates start at this x. In the tall one they end at `rule`.
+    /// Wide: left edge of outlet plates. Tall: their right edge, aligned to `rule`.
     var outRule: CGFloat = 0
     var outBus = Path()
     var outHead = CGPoint.zero
 
-    /// The top-left corner of the words beside Ignitris, and of the caption over the outlets.
+    /// Origin of the Ignitris caption and the outlets caption.
     var caption = CGPoint.zero
     var outCaption = CGPoint.zero
-    /// In the wide drawing, the middle of the chip that says how many offers wait for a yes.
+    /// Wide layout only: centre of the pending-approval chip.
     var chipAt = CGPoint.zero
 
     init(width W: CGFloat, records: [Int], outs m: Int, scale: CGFloat, plateIn: CGFloat, plateOut: CGFloat,
@@ -284,20 +276,19 @@ private struct FlowPlan {
         let topCap = 18 + 34 * scale
         let headRoom = 5 + 17 * scale + 4
 
-        /// Rows of slabs are this far apart. Slabs stand on one grid, as far apart as they are on the Today drawing,
-        /// and never closer than their plates need.
+        /// Row spacing: the Today diagram's grid pitch, but never tighter than plate height.
         func pitch(_ s: CGFloat) -> CGFloat { max(0.806 * s, pH + 10) }
-        /// How far the second column of slabs stands from the first: on the grid when there is room for that.
+        /// Horizontal offset of the second slab column; snaps to the grid when there's room.
         func stagger(_ s: CGFloat, _ r: CGFloat, _ count: Int, tight: Bool = false) -> CGFloat {
             guard count > 1 else { return 0 }
             let grid = min(2 * Iso.cx * r, 2 * ax * s + 8)
-            // The least that still lets a slab clear the one in the row above it.
+            // Minimum offset that keeps a slab clear of the one in the row above.
             let least = max(ax * s * 0.9, s * Iso.cx * (2.3 - 2 * (r - s * 0.42) / s))
             return tight ? min(grid, least) : grid
         }
         func trunk(_ k: CGFloat, _ hs: CGFloat) -> CGFloat { max(24 * k, (cap.width + 16 - 2 * ax * hs) / 2) }
 
-        // The wide drawing, as large as the width allows.
+        // Wide layout, scaled to fill the width.
         let runIn = 12 + labelIn + 10
         let runOut: CGFloat = m > 0 ? 10 + labelOut + 12 : 0
         func wideNeed(_ k: CGFloat) -> CGFloat {
@@ -323,7 +314,7 @@ private struct FlowPlan {
 
             let hmax = s * 0.42
             let spanIn = CGFloat(n - 1) * r
-            // The outlets stand on the same rows as the sources where they fit: every other row.
+            // Outlets share source rows where they fit (every other row).
             var ro = 2 * r
             if CGFloat(max(m - 1, 0)) * ro > spanIn + 1 { ro = max(2 * by * s + outHeight + 10, pH + 12) }
             let spanOut = CGFloat(max(m - 1, 0)) * ro
@@ -362,8 +353,7 @@ private struct FlowPlan {
             return
         }
 
-        // The tall drawing. Ignitris stands at the right under its caption; the outlets follow the sources down the
-        // left, on the same column of plates.
+        // Tall layout: Ignitris on the right under its caption; outlets continue down the left on the same plate column.
         let cap = capT
         let plate = max(plateIn, m > 0 ? plateOut : 0)
         let run = 12 + max(labelIn, m > 0 ? labelOut : 0) + 10
@@ -377,7 +367,7 @@ private struct FlowPlan {
         while k > 0.72, tallNeed(k) > W { k -= 0.02 }
         let s = 60 * k, hs = 88 * k, r = pitch(s)
         var spare = max(W - tallNeed(k), 0)
-        // Spare width first puts the slabs back on their grid, then opens the drawing out.
+        // Spare width snaps slabs back to the grid first, then spreads the diagram.
         let tight = stagger(s, r, most, tight: true)
         let dx = min(stagger(s, r, most), tight + spare)
         spare -= dx - tight
@@ -386,7 +376,7 @@ private struct FlowPlan {
         outRule = rule
         let xA = rule + lead + ax * s
         let busX = xA + dx + ax * s + run + min(spare * 0.4, 60)
-        // Ignitris sits in the middle of the room to the right of the bus.
+        // Ignitris centred in the space right of the bus.
         let room = W - pad - busX
         let hubX = busX + max(18 * k + ax * hs, room / 2)
         let hmax = s * 0.42
@@ -422,14 +412,14 @@ private struct FlowPlan {
         height = ceil(height + 4)
     }
 
-    /// The sources in two staggered columns, each with a line to the bus at `busX` and on into Ignitris.
+    /// Lays out sources in two staggered columns, each routed to the bus at `busX` and on into Ignitris.
     private mutating func place(records: [Int], xs: (CGFloat, CGFloat), top: CGFloat, pitch r: CGFloat, busX: CGFloat, scale: CGFloat) {
         let s = side, ax = Self.ax
         let most = Double(records.max() ?? 1)
         let dock = CGPoint(x: hub.x - ax * hubSide + 3, y: hub.y)
         for (i, count) in records.enumerated() {
             let c = CGPoint(x: i % 2 == 0 ? xs.0 : xs.1, y: top + CGFloat(i) * r)
-            // Height follows the square root, so a small source still stands up beside a large one.
+            // sqrt scaling so small sources remain visible next to large ones.
             let h = s * 0.24 + CGFloat((Double(max(count, 0)) / max(most, 1)).squareRoot()) * s * 0.18
             let port = CGPoint(x: c.x + ax * s + 4, y: c.y), joint = CGPoint(x: busX, y: c.y)
             slabs.append(c)
@@ -451,7 +441,7 @@ private struct FlowPlan {
         head = CGPoint(x: busX - 10, y: top - (5 + 17 * scale + 4))
     }
 
-    /// A line through the points with its corners rounded, like a track on a circuit board.
+    /// Polyline with rounded corners (PCB-trace style).
     static func trace(_ pts: [CGPoint], radius: CGFloat) -> Path {
         var p = Path()
         guard let a = pts.first else { return p }
@@ -468,14 +458,12 @@ private struct FlowPlan {
     }
 }
 
-/// The drawing of where data comes from and goes. Every source is a slab, taller the more it holds, with its name
-/// plate in the margin on a leader. Dashed lines carry what was read today into a bus and on into Ignitris, the one
-/// lit slab; from there lines carry today's offers out to where they go. The chosen source's line is solid white.
+/// Flow diagram. Slab height scales with record count; plates sit in the margin on leaders. Dashed lanes carry
+/// today's reads into the bus and Ignitris; solid lanes carry offers out. The selected source's lane is solid.
 private struct FlowBoard: View {
     let ws: Workspace
     let sources: [Source]
     let chosen: String?
-    /// The width the drawing has.
     let width: CGFloat
     let pick: (String) -> Void
     @Environment(\.textScale) private var scale
@@ -485,7 +473,7 @@ private struct FlowBoard: View {
 
     private var still: Bool { reduceMotion || AppModel.isSnapshot }
 
-    /// What each source's line carries: the records read so far today.
+    /// Records read so far today.
     private func today(_ s: Source) -> String? { s.daily.last.map { Format.int($0) } }
 
     var body: some View {
@@ -518,7 +506,6 @@ private struct FlowBoard: View {
             .accessibilityHidden(true)
 
             if plan.slabs.count == sources.count {
-                // What the drawing shows, in words.
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 9) {
                         EyebrowTick()
@@ -530,10 +517,7 @@ private struct FlowBoard: View {
                 .offset(x: 20, y: 16)
                 .allowsHitTesting(false)
 
-                // Ignitris: the one lit thing. In the wide drawing its words are centred over its slab, as the chip
-                // under the slab is. (They were set from a corner worked out for a wider block, with the bar that
-                // used to stand before them, and so sat some 11 points left of the slab.) In the tall drawing they
-                // keep their corner.
+                // Ignitris label: centred over the slab in the wide layout (matching the chip below), corner-anchored in tall.
                 VStack(alignment: plan.tall ? .leading : .center, spacing: 2) {
                     Text("Ignitris").eyebrow(Theme.text)
                     if counted {
@@ -588,7 +572,7 @@ private struct FlowBoard: View {
         .panel()
     }
 
-    /// Offers held back are part of the picture: they leave only after a yes.
+    /// Held offers are shown because they only leave after approval.
     private func held(_ waiting: Int) -> some View {
         StatChip(value: Format.int(Double(waiting)), label: waiting == 1 ? "more waits for a yes" : "more wait for a yes", tone: Theme.butter)
     }
@@ -600,7 +584,7 @@ private struct FlowBoard: View {
         let capital = { (s: String) in Measure.text(s, size: 12.5 * scale, weight: .regular, wide: true, kern: -0.1) + 2 }
         let labelIn = max(sources.compactMap(today).map(number).max() ?? 0, capital("Today"))
         let labelOut = outs.isEmpty ? 0 : max(outs.map { number(Format.int(Double($0.count))) }.max() ?? 0, capital("Offers"))
-        // The words beside Ignitris: on one line where there is room, on two in the tall drawing.
+        // Ignitris caption: one line in wide, two in tall.
         let numeral = CGFloat(Format.int(total).count) * 17.5 * scale
         let named = capital("Ignitris") + 2
         let cap = CGSize(width: max(Measure.text("records read so far today", size: 11.5 * scale) + 4, numeral, named),
@@ -612,7 +596,7 @@ private struct FlowBoard: View {
                         labelIn: labelIn, labelOut: labelOut, caption: cap, tallCaption: capT, chip: chip)
     }
 
-    /// The name plates of the sources, in one strict column. Each is a button: it chooses that source.
+    /// Source plates in a strict column; each is a button that selects its source.
     private func plates(_ plan: FlowPlan) -> some View {
         ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
             let on = s.id == chosen
@@ -634,7 +618,7 @@ private struct FlowBoard: View {
         }
     }
 
-    /// The source whose slab is under a point, if any.
+    /// Hit test: slab index under a point.
     private func slab(at p: CGPoint, in plan: FlowPlan) -> Int? {
         let a = FlowPlan.ax * plan.side, b = FlowPlan.by * plan.side
         var best: (Int, CGFloat)?
@@ -660,7 +644,6 @@ private struct FlowBoard: View {
         let s = plan.side
         let hasOuts = plan.outSlabs.count == outs.count && !outs.isEmpty
 
-        // The floor: a pad under every slab.
         for (i, c) in plan.slabs.enumerated() {
             ctx.stroke(Iso.footprint(side: s * 1.34, corner: s * 0.3, at: c),
                        with: .color(Color.fg.opacity(i == picked ? 0.26 : 0.075)), lineWidth: 1)
@@ -672,7 +655,7 @@ private struct FlowBoard: View {
         }
         ctx.stroke(Iso.footprint(side: plan.hubSide * 1.42, corner: plan.hubSide * 0.32, at: plan.hub), with: .color(Color.fg.opacity(0.11)), lineWidth: 1)
 
-        // The quiet lines: dashes that walk towards Ignitris, join the bus, and walk out again to where offers go.
+        // Idle lanes: dashes animate toward Ignitris and out to outlets.
         let walk = time.map { -CGFloat(($0 * 14).truncatingRemainder(dividingBy: 7)) } ?? 0
         let dashed = StrokeStyle(lineWidth: 1, lineCap: .round, dash: [3, 4], dashPhase: walk)
         for (i, stub) in plan.stubs.enumerated() where i != picked {
@@ -686,12 +669,11 @@ private struct FlowBoard: View {
             ctx.stroke(plan.outBus, with: .color(Color.fg.opacity(0.46)), style: dashed)
         }
 
-        // The chosen source's line: solid white, with signals on their way in. Where Ignitris writes one thing
-        // back to that source, the line out to it is solid too.
+        // Selected lane: solid with travelling signals. A write-back lane out to that source is solid too.
         if let i = picked { light(&ctx, plan.lanes[i], length: plan.lengths[i], time: time, strength: 1) }
         if hasOuts, let j = back { light(&ctx, plan.outLanes[j], length: plan.outLengths[j], time: time, strength: 0.72) }
 
-        // A dot where each line joins the bus, and a small square where it leaves or reaches a slab.
+        // Dot at each bus junction, small square at each slab endpoint.
         func dot(_ p: CGPoint, _ lit: Bool) {
             ctx.fill(Path(ellipseIn: CGRect(x: p.x - 2.5, y: p.y - 2.5, width: 5, height: 5)), with: .color(lit ? .white : Color(hex: 0x9A9BA1)))
         }
@@ -707,8 +689,7 @@ private struct FlowBoard: View {
             for j in plan.outPorts.indices { square(plan.outPorts[j], j == back) }
         }
 
-        // An arrowhead where the bus runs into Ignitris and where each line reaches an outlet, so the way things
-        // flow is plain even when nothing moves.
+        // Arrowheads at the bus entry and at each outlet so direction reads without animation.
         func arrow(_ tip: CGPoint, _ dx: CGFloat, _ lit: Bool) {
             var head = Path()
             head.move(to: tip)
@@ -725,7 +706,6 @@ private struct FlowBoard: View {
             }
         }
 
-        // Leaders from the name plates to their slabs.
         for i in plan.pins.indices {
             Iso.leader(from: CGPoint(x: plan.rule, y: plan.plateY[i]), to: plan.pins[i], in: &ctx)
         }
@@ -735,7 +715,7 @@ private struct FlowBoard: View {
             }
         }
 
-        // The slabs, furthest first, so a nearer one stands in front of the one behind it.
+        // Painter's order: back to front.
         var order: [(y: CGFloat, kind: Int, index: Int)] = plan.slabs.indices.map { (plan.slabs[$0].y, 0, $0) }
         if hasOuts { order += plan.outSlabs.indices.map { (plan.outSlabs[$0].y, 1, $0) } }
         order.append((plan.hub.y, 2, 0))
@@ -757,7 +737,7 @@ private struct FlowBoard: View {
             }
         }
 
-        // What each line carries: the records read so far today on the way in, today's offers on the way out.
+        // Lane labels: records read today inbound, today's offers outbound.
         if sources.contains(where: { today($0) != nil }) {
             ctx.draw(capital("Today"), at: plan.head, anchor: .bottomTrailing)
         }
@@ -773,14 +753,14 @@ private struct FlowBoard: View {
         }
     }
 
-    /// A line drawn solid in the look's ink (white on dark, near-black on light), with short signals travelling along it.
+    /// Solid lane in the foreground ink with travelling signals.
     private func light(_ ctx: inout GraphicsContext, _ lane: Path, length: CGFloat, time: Double?, strength: Double) {
         var glow = ctx
         glow.addFilter(.blur(radius: 5))
         glow.opacity = 0.42 * strength
         glow.stroke(lane, with: .color(Color.fg), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
         ctx.stroke(lane, with: .color(Theme.text.opacity(0.92 * strength)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-        // Signals about 200 points apart, moving at the same pace on a long line as on a short one.
+        // ~200 pt signal spacing, constant speed regardless of lane length.
         let length = max(Double(length), 1)
         let count = min(max(Int((length / 200).rounded()), 1), 3)
         for k in 0..<count {
@@ -794,7 +774,7 @@ private struct FlowBoard: View {
         }
     }
 
-    /// A symbol lying flat on top of a slab, stretched sideways and squashed as the eye would see it.
+    /// Symbol projected onto a slab top (isometric squash).
     private func stamp(_ ctx: inout GraphicsContext, _ symbol: String, at top: CGPoint, box: CGFloat, tint: Color) {
         var g = ctx
         g.translateBy(x: top.x, y: top.y)
@@ -813,8 +793,7 @@ private struct FlowBoard: View {
 
 // MARK: Choosing a system
 
-/// The systems as pill tabs. The readouts under them are for the chosen one. They wrap on to a second line when
-/// the row runs out of room.
+/// Source pill tabs; wraps to a second line when needed.
 private struct SystemTabs: View {
     let sources: [Source]
     let chosen: String?
@@ -840,7 +819,7 @@ private struct SystemTabs: View {
                     }
                     .foregroundStyle(on || hover == s.id ? Theme.text : Theme.muted)
                     .padding(.horizontal, 14).padding(.vertical, 7.5)
-                    // The same box and hairline as every other control: white in the light look, not grey.
+                    // Shared control fill and hairline (white in light mode).
                     .background(on ? Theme.lift : hover == s.id ? Ov.controlHover : Ov.control, in: Capsule())
                     .overlay(Capsule().strokeBorder(on ? Color.fg.opacity(0.5) : Ov.controlEdge))
                     .contentShape(Capsule())
@@ -857,7 +836,6 @@ private struct SystemTabs: View {
     }
 }
 
-/// A source's symbol in a small sunk square.
 private struct SourceGlyph: View {
     let source: Source
     var on = false
@@ -877,18 +855,16 @@ private struct SourceGlyph: View {
 
 // MARK: The chosen source
 
-/// Everything about one source, as a bento: how much it holds beside what was read each day, the checks as colour
-/// tiles, and what is read and never read.
+/// Per-source bento: volume, daily reads, checks, read/never-read lists.
 private struct SourceDetail: View {
     let ws: Workspace
     let source: Source
     let words: Wording
-    /// The width this column has.
     var width: CGFloat = 720
     @Environment(\.textScale) private var scale
 
     var body: some View {
-        // Two cards side by side only where both keep a comfortable width at this text size.
+        // Side by side only when both cards keep a comfortable width at this text size.
         let roomy = width >= 860 * scale
         let tilesPerRow = max(1, min(source.checks.count, Int((width + 12) / (212 * scale + 12))))
         VStack(alignment: .leading, spacing: 16) {
@@ -910,7 +886,7 @@ private struct SourceDetail: View {
     }
 }
 
-/// What the source is and how much it holds: the number on file set large, then how Ignitris may use it.
+/// Records on file and the permitted uses.
 private struct SourceSummary: View {
     let ws: Workspace
     let source: Source
@@ -927,7 +903,7 @@ private struct SourceSummary: View {
                 SourceGlyph(source: source, on: true, size: 34)
             }
             Spacer(minLength: 18)
-            // The bars beside this count every record read in a day. This is how many are on file.
+            // The adjacent bars count daily reads; this is the total on file.
             Text("On file").eyebrow()
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .lastTextBaseline, spacing: 10) {
@@ -955,7 +931,7 @@ private struct SourceSummary: View {
     }
 }
 
-/// What was read on each of the last days, as thin bars. The last bar is only part of a day, so it is hatched.
+/// Daily read counts as thin bars. The last day is partial, so it's hatched.
 private struct DailyCard: View {
     let ws: Workspace
     let source: Source
@@ -966,7 +942,7 @@ private struct DailyCard: View {
         let days = (0..<n).map { ws.clock.addDays(ws.asOf, $0 - n + 1) }
         let shown = hover.flatMap { $0 < n ? $0 : nil } ?? n - 1
         VStack(alignment: .leading, spacing: 0) {
-            // The same title and line under it as the card beside this one.
+            // Title format matches the adjacent card.
             Text(n > 0 ? "Read each day, last \(Format.plural(n, "day", "days"))" : "Read each day").textStyle(.title).foregroundStyle(Theme.text)
             if n > 0 {
                 Text("The last bar is \(Format.day(ws.asOf)) up to \(Format.clock(ws.asOf)), when the data was read.")
@@ -998,7 +974,7 @@ private struct DailyBars: View {
     @Binding var hover: Int?
     @Environment(\.textScale) private var scale
 
-    /// A round number at or above the tallest bar, for the top of the scale.
+    /// Rounded axis maximum at or above the tallest bar.
     private var top: Double {
         let m = max(values.max() ?? 1, 1)
         let mag = pow(10, floor(log10(m)))
@@ -1020,7 +996,7 @@ private struct DailyBars: View {
             let foot = 20 * scale
             let plot = CGRect(x: 6, y: 8, width: max(size.width - gutter - 6, 10), height: max(size.height - foot - 8, 10))
 
-            // The scale: a line at the top, half way and the floor, each with its number on the right.
+            // Gridlines at 0, 50% and 100% with right-aligned labels.
             for (share, text) in [(1.0, Format.int(top)), (0.5, Format.int(top / 2)), (0.0, "0")] {
                 let y = plot.maxY - plot.height * share
                 var line = Path()
@@ -1041,12 +1017,11 @@ private struct DailyBars: View {
                 let dim = hover != nil && !lit
                 let blue = ChartInk.color(0)
                 if lit {
-                    // A soft column behind the day being pointed at.
                     let col = CGRect(x: x - pitch / 2 + 1, y: plot.minY, width: pitch - 2, height: plot.height)
                     ctx.fill(Path(roundedRect: col, cornerRadius: 4, style: .continuous), with: .color(Color.fg.opacity(0.04)))
                 }
                 if i == n - 1 {
-                    // Part of a day: an outline filled with hatching instead of a solid bar.
+                    // Partial day: outlined and hatched.
                     var inside = ctx
                     inside.clip(to: shape)
                     var hatch = Path()
@@ -1065,7 +1040,7 @@ private struct DailyBars: View {
                 }
             }
 
-            // A few dates along the foot: four when there is room for them, three when there is not.
+            // Four date ticks when wide enough, otherwise three.
             let marks = plot.width > 300 * scale ? Set([0, Int((Double(n - 1) / 3).rounded()), Int((Double(n - 1) * 2 / 3).rounded()), n - 1])
                                                  : Set([0, n / 2, n - 1])
             for i in marks.sorted() where i < days.count {
@@ -1076,7 +1051,7 @@ private struct DailyBars: View {
             }
         }
         .overlay {
-            // One strip per day over the bars: pointing at it shows that day's number above the chart.
+            // Per-day hover strips; hovering shows that day's count above the chart.
             GeometryReader { geo in
                 let gutter = CGFloat(Format.int(top).count) * 7 * scale + 10
                 HStack(spacing: 0) {
@@ -1097,8 +1072,7 @@ private struct DailyBars: View {
     }
 }
 
-/// The checks on a source, the numbers that matter most here, each on a plain tile. No colour dots: the four
-/// colours they used to carry stood for nothing, and a dot here means a status everywhere else in the app.
+/// Source checks as plain tiles. No status dots: elsewhere in the app a dot means status.
 private struct CheckTiles: View {
     let checks: [Check]
     let words: Wording
@@ -1107,8 +1081,7 @@ private struct CheckTiles: View {
     var body: some View {
         let step = max(perRow, 1)
         let rows = stride(from: 0, to: checks.count, by: step).map { Array($0..<min($0 + step, checks.count)) }
-        // 16 between the tiles, the page's one gutter, so the third tile starts where the right-hand card above
-        // it starts. (At 12 it stood 2 points to its left.)
+        // 16 pt is the page gutter, so the third tile aligns with the right-hand card above.
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 EyebrowTick()
@@ -1128,7 +1101,7 @@ private struct CheckTiles: View {
     }
 }
 
-/// The Ignitris eyes as a small mark: open for what it looks at, shut for what it never does.
+/// Eyes glyph: open for read, closed for never read.
 private struct EyesGlyph: View {
     let open: Bool
     var body: some View {
@@ -1158,7 +1131,7 @@ private struct EyesGlyph: View {
 private struct ReadingLists: View {
     let source: Source
     let words: Wording
-    /// One under the other, for a narrow window or large text.
+    /// Stack vertically (narrow window or large text).
     var stacked = false
 
     var body: some View {
@@ -1204,14 +1177,13 @@ private struct ReadList: View {
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
-            // What is never read sits behind hatching, like a part of a drawing that is closed off.
             if !open { Hatching().clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous)) }
         }
         .panel(fill: open ? nil : Theme.well)
     }
 }
 
-/// The one thing Ignitris writes back to a source, when it writes anything.
+/// The single field Ignitris writes back to a source, if any.
 private struct WriteCard: View {
     let text: String
     @Environment(\.textScale) private var scale
@@ -1235,7 +1207,7 @@ private struct WriteCard: View {
     }
 }
 
-/// Fine diagonal lines, fading out towards the left so text over them stays clear.
+/// Diagonal hatching, fading toward the leading edge to keep overlaid text legible.
 private struct Hatching: View {
     var body: some View {
         Canvas { ctx, size in
@@ -1255,7 +1227,7 @@ private struct Hatching: View {
 
 // MARK: How fields are matched
 
-/// The hairline from a field in their system to the same thing in Ignitris.
+/// Hairline joining a source field to its Ignitris field.
 private struct Joint: View {
     var body: some View {
         HStack(spacing: 0) {
@@ -1269,11 +1241,10 @@ private struct Joint: View {
     }
 }
 
-/// A two-sided list: the field as their system names it, what Ignitris calls it, and an example.
+/// Field mapping: source name, Ignitris name, example value.
 private struct MatchCard: View {
     let source: Source
     let words: Wording
-    /// The width of the card.
     let width: CGFloat
     @Environment(\.textScale) private var scale
 
@@ -1298,7 +1269,7 @@ private struct MatchCard: View {
             ForEach(Array(source.mapping.enumerated()), id: \.offset) { _, m in
                 Rectangle().fill(Theme.line).frame(height: 1)
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    // Their name for it, then a hairline that runs from it to ours, however short the name is.
+                    // Hairline fills the gap from their field name to ours regardless of name length.
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(m.theirs).textStyle(.data).foregroundStyle(Theme.text)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1331,8 +1302,8 @@ private struct MatchCard: View {
 
 // MARK: The audit trail
 
-/// The audit trail drawn as a chain: a square for the data as it was read, a dot for every change sealed to the
-/// one before, and an open ring where the next change will go.
+/// Audit trail as a hash chain: square for the imported snapshot, a dot per sealed change, an open ring for the
+/// next slot.
 private struct SealChain: View {
     let entries: Int
     let brokenAt: Int?
@@ -1344,14 +1315,14 @@ private struct SealChain: View {
             let y = size.height / 2
             func x(_ k: Int) -> CGFloat { 6 + step * CGFloat(k) }
             func dot(_ at: CGFloat, _ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: at - r, y: y - r, width: r * 2, height: r * 2)) }
-            // With more changes than places, the oldest are folded into three small dots after the square.
+            // Overflow: oldest entries collapse into three dots after the square.
             let folded = entries > slots - 2
             let shown = max(folded ? slots - 3 : entries, 0)
             let firstShown = entries - shown + 1
             let lead = folded ? 1 : 0
             func tone(_ entry: Int) -> Color { (brokenAt.map { entry >= $0 } ?? false) ? Theme.negative : Theme.text }
 
-            // The track every place sits on, then the part of it that is sealed.
+            // Track, then the sealed portion.
             var track = Path()
             track.move(to: CGPoint(x: x(0), y: y)); track.addLine(to: CGPoint(x: x(slots), y: y))
             ctx.stroke(track, with: .color(Color.fg.opacity(0.14)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
@@ -1359,16 +1330,16 @@ private struct SealChain: View {
             sealed.move(to: CGPoint(x: x(0), y: y)); sealed.addLine(to: CGPoint(x: x(lead + shown), y: y))
             ctx.stroke(sealed, with: .color(Color.fg.opacity(0.5)), lineWidth: 1)
 
-            // The data as it was read.
+            // Imported snapshot.
             ctx.fill(Path(roundedRect: CGRect(x: x(0) - 5, y: y - 5, width: 10, height: 10), cornerRadius: 2), with: .color(Theme.text))
             if folded {
                 let hidden = brokenAt.map { $0 < firstShown } ?? false
                 ctx.fill(Path(CGRect(x: x(1) - 9, y: y - 3, width: 18, height: 6)), with: .color(Theme.card))
                 for d in [-6.0, 0, 6] { ctx.fill(dot(x(1) + d, 1.5), with: .color(hidden ? Theme.negative : Theme.muted)) }
             }
-            // Every change, sealed to the one before.
+            // Sealed changes.
             for j in 0..<shown { ctx.fill(dot(x(lead + 1 + j), 4), with: .color(tone(firstShown + j))) }
-            // Where the next one goes, and the empty places after it.
+            // Next slot and remaining empty slots.
             let ring = x(lead + shown + 1)
             ctx.fill(dot(ring, 5), with: .color(Theme.card))
             ctx.stroke(dot(ring, 4.5), with: .color(Color.fg.opacity(0.7)), style: StrokeStyle(lineWidth: 1.2, dash: [2.5, 2]))
@@ -1384,7 +1355,7 @@ private struct SealChain: View {
     }
 }
 
-/// The audit trail and backups, as a tape along the foot of the page: why every number in Ignitris can be checked.
+/// Audit trail and backups, pinned along the page foot.
 struct TrustCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
@@ -1462,7 +1433,7 @@ struct TrustCard: View {
     private var buttons: some View {
         HStack(spacing: 16) {
             if let rec = model.record {
-                // The fingerprint itself is a code only support needs: it shows when the pointer rests here.
+                // Fingerprint is support-only; revealed on hover.
                 HStack(spacing: 6) {
                     Glyph("lock.doc", size: 11.5 * scale).accessibilityHidden(true)
                     Text("Sealed copy saved").textStyle(.label)

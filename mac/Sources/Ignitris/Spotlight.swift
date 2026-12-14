@@ -1,10 +1,9 @@
 import SwiftUI
 import IgnitrisCore
 
-// Search everything from one place: ⌘K, or the search pill in the top bar. Type a name, a location, a program or
-// something to do; the arrows move through what matches and Return goes there.
+// Global search (⌘K or the top-bar pill) over people, locations, programs and commands. Arrows navigate, Return
+// opens.
 
-/// One thing search can find.
 struct SpotItem: Identifiable, Equatable {
     enum Kind: String { case screen = "Go to", program = "Programs", location = "Locations", person = "People", action = "Actions" }
     let id: String
@@ -21,7 +20,7 @@ struct SpotItem: Identifiable, Equatable {
 
 @MainActor
 enum SpotIndex {
-    /// Everything that matches `query`, best first, grouped in the order the sections show.
+    /// Matches for `query`, best first, grouped in section order.
     static func results(_ q: String, model: AppModel) -> [SpotItem] {
         guard let ws = model.workspace else { return [] }
         let query = q.trimmingCharacters(in: .whitespaces).lowercased()
@@ -108,14 +107,14 @@ enum SpotIndex {
     }
 }
 
-/// The pill in the top bar that opens search.
+/// Top-bar pill that opens search.
 struct SpotPill: View {
     @Environment(AppModel.self) private var model
     @State private var hover = false
 
     var body: some View {
         Button { withAnimation(SpotlightOverlay.open) { model.searching = true } } label: {
-            // A plain grey box, wide enough to be found at once, starting on the page's left edge.
+            // Wide enough to spot immediately; aligned with the page's leading edge.
             HStack(spacing: 9) {
                 Glyph("magnifyingglass", size: 13).foregroundStyle(Ov.text3)
                 Text("Search").ov(14).foregroundStyle(hover ? Ov.text2 : Ov.text3)
@@ -137,7 +136,7 @@ struct SpotPill: View {
     }
 }
 
-/// The search panel, over the whole window.
+/// Full-window search panel.
 struct SpotlightOverlay: View {
     static let open = Animation.spring(response: 0.34, dampingFraction: 0.86)
     static let close = Animation.easeOut(duration: 0.16)
@@ -239,8 +238,8 @@ struct SpotlightOverlay: View {
                 .frame(height: 1).padding(.horizontal, 40)
         }
         .shadow(color: Color.shade.opacity(0.55), radius: 40, y: 24)
-        // Focus once the panel is in the window, and again on the next turn:
-        // set mid-transition, macOS can drop it and leave the keys with the page behind.
+        // Set focus on appear and again next runloop: set mid-transition, macOS can drop it and leave key events with the
+        // page behind.
         .onAppear { focused = true; DispatchQueue.main.async { focused = true } }
         .defaultFocus($focused, true)
         .onExitCommand { dismiss() }
@@ -310,15 +309,15 @@ struct SpotlightOverlay: View {
     private func dismiss() { withAnimation(Self.close) { model.searching = false } }
 }
 
-/// Two letters for a name: "Rosa Brennan" → "RB".
+/// "Rosa Brennan" → "RB".
 func initials(_ name: String) -> String {
     name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
 }
 
-/// A calm colour of its own for each name, the same every time.
+/// Deterministic muted tint per name.
 func avatarTint(_ name: String) -> Color {
-    // Each has its own pale partner for the light look. Left to the automatic pairing, the mid-dark ones stayed
-    // dark there and their near-black initials could not be read.
+    // Explicit light-mode partners: the automatic pairing left mid-dark tints dark, making near-black initials
+    // unreadable.
     let tints: [(UInt32, UInt32)] = [
         (0x3A4C6B, 0xDCE5F4), (0x4B3F66, 0xE6E0F4), (0x2F5A50, 0xD8ECE6), (0x6A4B35, 0xF1E4D8),
         (0x4A5160, 0xE4E7ED), (0x5B3946, 0xF3DFE6), (0x35566A, 0xD9E8F1),

@@ -1,21 +1,18 @@
 import SwiftUI
 import IgnitrisCore
 
-// Drawings in the style of a schematic: rounded slabs seen from above and to the side, in hairlines on graphite.
-// One slab at a time is "lit": a lighter slab with a bright edge, never a colour. Used for the three steps (spot, offer, prove) and for the
-// picture of a gym group's clubs.
+// Isometric schematic drawings: rounded slabs in hairlines on graphite. The highlighted slab is lighter with a bright
+// edge, never a hue. Used for the spot/offer/prove steps and the group's club field.
 
-/// What is drawn on top of a slab.
 enum IsoGlyph: Equatable {
     case none
-    /// The Ignitris eyes, lying flat.
+    /// Ignitris eyes mark, drawn flat on the top face.
     case eyes
     case symbol(String)
 }
 
 enum IsoLook { case wire, solid, lit }
 
-/// One slab: where its base is centred, how wide and tall it is, and how it is drawn.
 struct IsoSlab {
     var center: CGPoint
     var side: CGFloat
@@ -23,7 +20,7 @@ struct IsoSlab {
     var corner: CGFloat? = nil
     var look: IsoLook = .solid
     var glyph: IsoGlyph = .none
-    /// For a solid slab: a colour for the edge of its top, such as red for a loss.
+    /// Top-edge colour for solid slabs, e.g. red for a loss.
     var edge: Color? = nil
     var vents = true
 }
@@ -31,11 +28,10 @@ struct IsoSlab {
 enum Iso {
     static let cx: CGFloat = 0.8660254
     static let cy: CGFloat = 0.5
-    /// Vents and machined marks on the slabs. Off in the approved look.
+    /// Vents and machining marks. Disabled in the approved style.
     static let decorated = false
 
-    /// A point on the ground plane (u to the right and towards the viewer, v to the left and towards the viewer)
-    /// raised by z, as seen on screen.
+    /// Screen point for ground coordinates (u: right and toward viewer, v: left and toward viewer) raised by z.
     static func point(_ u: CGFloat, _ v: CGFloat, _ z: CGFloat = 0, origin: CGPoint) -> CGPoint {
         CGPoint(x: origin.x + (u - v) * cx, y: origin.y + (u + v) * cy - z)
     }
@@ -55,11 +51,10 @@ enum Iso {
         let band = CGRect(x: bb.minX, y: topC.y, width: bb.width, height: h)
         let left = CGPoint(x: bb.minX, y: 0), right = CGPoint(x: bb.maxX, y: 0)
 
-        // Walls.
         let wall: GraphicsContext.Shading
         switch m.look {
         case .wire:
-            // Opaque, so the lines of whatever stands behind stay hidden.
+            // Opaque so hairlines behind stay hidden.
             wall = .linearGradient(Gradient(stops: [.init(color: Color(hex: 0x131416), location: 0), .init(color: Color(hex: 0x18191B), location: 0.5),
                                                     .init(color: Color(hex: 0x0E0F10), location: 0.56), .init(color: Color(hex: 0x0B0C0D), location: 1)]),
                                    startPoint: left, endPoint: right)
@@ -72,27 +67,25 @@ enum Iso {
                                                     .init(color: Color(hex: 0x1F2024), location: 0.56), .init(color: Color(hex: 0x17181B), location: 1)]),
                                    startPoint: left, endPoint: right)
         }
-        // One shape for both walls, so nothing see-through is laid down twice where the foot and the band overlap.
+        // Single path for both walls avoids double-blending where the foot and band overlap.
         let walls = h > 0 ? bottom.union(Path(band)) : bottom
         ctx.fill(walls, with: wall)
-        // Vents were decoration; the approved look keeps slabs plain.
         if Iso.decorated, m.vents, h >= 16, s >= 44 {
             var slots = Path()
             let z0 = h * 0.3, z1 = h * 0.72
             let n = s >= 120 ? 12 : s >= 90 ? 9 : s >= 60 ? 6 : 5
             for i in 0..<n {
                 let d = r * 0.9 + 5 + CGFloat(i) * 3
-                // Left wall (v = +s/2), from its left end.
+                // Left wall (v = +s/2).
                 let a = point(-s / 2 + d, s / 2, 0, origin: c)
                 slots.move(to: CGPoint(x: a.x, y: a.y - z0)); slots.addLine(to: CGPoint(x: a.x, y: a.y - z1))
-                // Right wall (u = +s/2), from its right end.
+                // Right wall (u = +s/2).
                 let b = point(s / 2, -s / 2 + d, 0, origin: c)
                 slots.move(to: CGPoint(x: b.x, y: b.y - z0)); slots.addLine(to: CGPoint(x: b.x, y: b.y - z1))
             }
             ctx.stroke(slots, with: .color(m.look == .lit ? Color.shade.opacity(0.55) : Color.fg.opacity(m.look == .wire ? 0.2 : 0.28)), lineWidth: 1)
         }
 
-        // The top.
         let lineAlpha: Double = m.look == .wire ? 0.26 : m.look == .solid ? 0.32 : 0.85
         switch m.look {
         case .wire:
@@ -105,7 +98,7 @@ enum Iso {
                                                 startPoint: CGPoint(x: bb.minX, y: topC.y - bb.height / 2), endPoint: CGPoint(x: bb.maxX, y: topC.y + bb.height / 2)))
         }
 
-        // Edges: the top all round, the foot along the front, and the two outer uprights.
+        // Top outline, front foot edge, and the two outer verticals.
         var front = ctx
         front.clip(to: Path(CGRect(x: bb.minX - 2, y: c.y, width: bb.width + 4, height: bb.height)))
         front.stroke(bottom, with: .color(Color.fg.opacity(lineAlpha * (m.look == .lit ? 0.5 : 0.8))), lineWidth: 1)
@@ -115,7 +108,6 @@ enum Iso {
         ctx.stroke(ups, with: .color(Color.fg.opacity(lineAlpha * (m.look == .lit ? 0.5 : 0.8))), lineWidth: 1)
         ctx.stroke(top, with: .color((m.edge ?? Color.fg).opacity(m.edge == nil ? lineAlpha : 0.9)), lineWidth: m.look == .lit ? 1.4 : 1)
 
-        // A second line set in from the edge was decoration; the approved look leaves the top plain.
         if Iso.decorated, s >= 60 {
             let inset = footprint(side: s * 0.72, corner: r * 0.66, at: topC)
             ctx.stroke(inset, with: .color(Color.fg.opacity(m.look == .lit ? 0.5 : lineAlpha * 0.55)), lineWidth: 1)
@@ -127,7 +119,7 @@ enum Iso {
             }
         }
 
-        // What lies on top. Anything flat on the slab is stretched sideways and squashed, as the eye would see it.
+        // Glyphs on the top face get the isometric squash.
         switch m.glyph {
         case .none:
             break
@@ -137,7 +129,7 @@ enum Iso {
             g.translateBy(x: topC.x, y: topC.y)
             g.scaleBy(x: 1.2247, y: 0.7071)
             let disc = CGRect(x: -d / 2, y: -d / 2, width: d, height: d)
-            // The flat Ignitris mark. Its eyes are holes: the slab's own top shows through them, never white.
+            // Eyes are cut out so the slab's top shows through, never white.
             var mark = Path(ellipseIn: disc)
             let ew = d * MarkShape.eyeWidth, eh = d * MarkShape.eyeHeight, gap = d * MarkShape.eyeGap
             for x in [-(gap / 2 + ew), gap / 2] {
@@ -161,7 +153,7 @@ enum Iso {
         }
     }
 
-    /// A hairline from a name plate to its slab, ending in a small square on the slab, as on a wiring drawing.
+    /// Hairline leader from a plate to its slab, terminated by a small square.
     static func leader(from plate: CGPoint, to slab: CGPoint, tone: Color = Color.fg, in ctx: inout GraphicsContext) {
         var line = Path()
         line.move(to: plate); line.addLine(to: slab)
@@ -171,12 +163,11 @@ enum Iso {
         ctx.stroke(Path(dot), with: .color(tone.opacity(0.9)), lineWidth: 1)
     }
 
-    /// Dashed uprights joining the corners of two slabs, one above the other.
+    /// Dashed verticals joining the corners of two stacked slabs.
     static func connect(_ upper: IsoSlab, _ lower: IsoSlab, in ctx: inout GraphicsContext) {
         let s = min(upper.side, lower.side)
         var p = Path()
-        // The left and right corners only. An upright from the near corner ran straight down through the mark on
-        // the slab below, and the one from the far corner was mostly hidden.
+        // Left and right corners only: the near one crosses the lower slab's glyph and the far one is mostly occluded.
         for (u, v) in [(-s / 2, s / 2), (s / 2, -s / 2)] {
             let k: CGFloat = 0.78
             let a = point(u * k, v * k, 0, origin: upper.center)
@@ -189,15 +180,14 @@ enum Iso {
 
 // MARK: Name plates
 
-/// The name plate of a slab: wide capitals with an optional second line, on a small dark pane. It always stands
-/// clear of the slab it names (above it, or out in the margin), joined to it by `Iso.leader`; it never lies on the
-/// slab's top.
+/// Slab label: wide caps, optional second line, small dark pane. Always placed off the slab and tied to it with
+/// `Iso.leader`.
 struct SlabPlate: View {
     let title: String
     var detail: String? = nil
-    /// The colour of the second line and of the edge, such as red for a loss. nil is plain.
+    /// Second line and edge colour, e.g. red for a loss; nil is neutral.
     var tone: Color? = nil
-    /// A brighter plate, for the one that is marked.
+    /// Highlighted variant for the marked slab.
     var strong = false
 
     var body: some View {
@@ -220,21 +210,20 @@ struct SlabPlate: View {
 
 // MARK: The three steps
 
-/// Spot, Offer, Prove as three machined slabs, one above the other, joined by dashed uprights. One is lit.
+/// Spot, Offer, Prove as three stacked slabs joined by dashed verticals; one is highlighted.
 struct IsoStack: View {
-    /// 0 spot, 1 offer, 2 prove. The lit slab carries the sheen.
+    /// 0 spot, 1 offer, 2 prove.
     var lit: Int = 1
     var side: CGFloat = 150
-    /// Lift between slabs, in points.
+    /// Vertical spacing between slabs, in points.
     var gap: CGFloat = 92
 
     static let glyphs: [IsoGlyph] = [.symbol("scope"), .symbol("gift"), .symbol("checkmark.seal")]
 
-    /// The height the stack needs.
     var height: CGFloat { side * Iso.cy * 2 + gap * 2 + thick + 24 }
     private var thick: CGFloat { side * 0.2 }
 
-    /// Where the right-hand corner of slab `i` is, in the stack's own space of the given size.
+    /// Right-hand corner of slab `i` in the stack's local space.
     func corner(_ i: Int, in size: CGSize) -> CGPoint {
         let c = centre(i, in: size)
         return CGPoint(x: c.x + side * Iso.cx * 0.97, y: c.y - thick / 2)
@@ -250,56 +239,54 @@ struct IsoStack: View {
             let slabs = (0..<3).map { i in
                 IsoSlab(center: centre(i, in: size), side: side, height: thick, look: i == lit ? .lit : .wire, glyph: Self.glyphs[i])
             }
-            // Furthest first: the lowest slab is drawn first so the ones above overlap it.
+            // Back to front: draw the lowest slab first so upper slabs overlap it.
             for i in stride(from: 2, through: 0, by: -1) {
                 Iso.draw(slabs[i], in: &ctx)
                 if i > 0 { Iso.connect(IsoSlab(center: slabs[i - 1].center, side: side, height: 0), slabs[i], in: &ctx) }
             }
         }
         .frame(height: height)
-        // Wider than the stack itself, so the lit slab's pool of light is never cut off at the side.
+        // Overhang so the highlighted slab's glow isn't clipped at the sides.
         .padding(.horizontal, -side * 0.5)
         .accessibilityHidden(true)
     }
 }
 
-// MARK: The clubs
+// MARK: Club field
 
-/// A gym group seen from above: one slab per location around the Ignitris slab in the middle. A slab is as tall as
-/// the extra value proven there; a location where the result leans the wrong way lies flat with a red edge. The
-/// best and the worst carry a name plate on a leader; point at any other slab to read its plate.
+/// Group locations around a central Ignitris slab. Height is proportional to proven value; locations trending
+/// negative lie flat with a red edge. Best and worst get leader-labelled plates; others show theirs on hover.
 struct ClubField: View {
     struct Club: Identifiable, Equatable {
         let name: String
-        /// Extra value so far, in dollars. Sets the height.
+        /// Value to date in dollars; drives height.
         let value: Double
-        /// A line for the tag, such as "+$6,120".
+        /// Tag text, e.g. "+$6,120".
         let caption: String
         var id: String { name }
     }
 
     let clubs: [Club]
-    /// The club to mark, such as the one furthest ahead.
+    /// Club to highlight, e.g. the leader.
     var marked: String? = nil
-    /// Where the middle of the field sits in the space it is given.
+    /// Field centre within the available space.
     var anchor = UnitPoint(x: 0.5, y: 0.5)
-    /// Room kept clear at the top, for a caption that lies over the field.
+    /// Clear space at the top for an overlaid caption.
     var topInset: CGFloat = 0
     @Environment(\.textScale) private var scale
     @State private var pointed: String? = nil
 
     private struct Spot { let club: Club?; let center: CGPoint; let height: CGFloat; let depth: CGFloat }
 
-    /// Three rows of five, with Ignitris in the middle cell. The tallest clubs stand at the back so nothing hides
-    /// behind them.
+    /// 3×5 grid with Ignitris in the centre cell. Tallest clubs go to the back so nothing is occluded.
     private func layout(_ size: CGSize) -> (spots: [Spot], side: CGFloat) {
         let cols = 5, rows = 3
-        // With p between cells, the field is (cols + rows − 2)·p·cx wide between its end slabs and half that tall.
+        // With pitch p, the field spans (cols + rows − 2)·p·cx between end slabs, and half that vertically.
         let span = CGFloat(cols + rows - 2)
-        // The room either side of the anchor, so the field never runs off an edge.
+        // Horizontal room either side of the anchor, keeping the field inside the bounds.
         let half = min(anchor.x, 1 - anchor.x) * size.width - 16
-        // Up and down the field needs 4.38·p for its slabs (the back one at full height), plus a name plate above
-        // the tallest and, when a location is losing, one below the nearest.
+        // Vertical extent: 4.38·p for slabs (back one at full height), plus a plate above the tallest and, if any
+        // location is losing, one below the nearest.
         let plate = 40 * scale + 14
         let losing = clubs.contains { $0.value < 0 }
         let p = max(20, min(half / (span * Iso.cx / 2 + 0.55), (size.height - 20 - topInset - plate * (losing ? 2 : 1)) / 4.38))
@@ -318,7 +305,7 @@ struct ClubField: View {
         let ranked = clubs.sorted { $0.value > $1.value }
         var out: [Spot] = []
         for (k, club) in ranked.enumerated() where k < cells.count {
-            // Straight in proportion: a location with a quarter of the value stands a quarter as tall.
+            // Linear scale: a quarter of the value is a quarter of the height.
             let share = top > 0 ? max(club.value, 0) / top : 0
             out.append(Spot(club: club, center: Iso.point(cells[k].u, cells[k].v, origin: origin),
                             height: club.value < 0 ? 4 : 4 + CGFloat(share) * p * 0.78, depth: cells[k].u + cells[k].v))
@@ -336,7 +323,7 @@ struct ClubField: View {
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, size in
                     guard let hub else { return }
-                    // The floor: a pad under every slab, and a dashed line from Ignitris to each club.
+                    // Floor pads under every slab and dashed links from Ignitris to each club.
                     var links = Path()
                     for s in spots where s.club != nil { links.move(to: hub.center); links.addLine(to: s.center) }
                     ctx.stroke(links, with: .color(Color.fg.opacity(0.16)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
@@ -354,7 +341,6 @@ struct ClubField: View {
                             Iso.draw(IsoSlab(center: s.center, side: side * 1.18, height: s.height, look: .lit, glyph: .eyes, vents: false), in: &ctx)
                         }
                     }
-                    // Leaders from the name plates down to their slabs.
                     for s in spots {
                         guard let club = s.club, named.contains(club.name) else { continue }
                         let tone: Color = club.value < 0 ? Theme.negative : club.name == marked ? Theme.lime : Color.fg
@@ -391,8 +377,8 @@ struct ClubField: View {
         .accessibilityLabel(clubs.map { "\($0.name): \($0.caption)" }.joined(separator: ". "))
     }
 
-    /// Where a slab's name plate stands, and where its leader leaves it. The plate of the worst location hangs
-    /// below its slab (it lies at the front, with nothing under it); every other plate stands above.
+    /// Plate position and leader anchor. The worst location sits at the front, so its plate hangs below; all others
+    /// go above.
     private func plate(for s: Spot, side: CGFloat, worst: Bool, in size: CGSize) -> (centre: CGPoint, leaderEnd: CGPoint) {
         let half: CGFloat = 20 * scale
         if worst {
@@ -406,32 +392,31 @@ struct ClubField: View {
     private func clampX(_ x: CGFloat, in size: CGSize) -> CGFloat { min(max(x, 70 * scale), size.width - 70 * scale) }
 }
 
-// MARK: Offers as steps
+// MARK: Offer steps
 
-/// A program's offers as a row of slabs, each as tall as what it costs. The offers that cost more than the limit
-/// are edged in yellow under a bracket that says they wait for a yes. One step can be lit: the offer a person gets,
-/// or the one most people get today.
+/// A program's offers as slabs with height proportional to cost. Offers over the approval limit are edged yellow
+/// under a "needs approval" bracket. Optionally highlights one offer.
 struct OfferSteps: View {
     struct Step {
         var label: String
         var cost: Double
-        /// A short line under the name, such as "Best value" or "31% chance".
+        /// Subtitle, e.g. "Best value" or "31% chance".
         var note: String? = nil
     }
     let steps: [Step]
     var lit: Int? = nil
-    /// Offers that are not allowed, drawn as outlines only.
+    /// Disallowed offers, drawn as outlines.
     var off: Set<Int> = []
-    /// Offers that cost more than this wait for a yes.
+    /// Offers above this cost require approval.
     var limit: Double? = nil
     var limitLabel: String? = nil
-    /// Height of the drawing, without the names under it.
+    /// Drawing height, excluding labels.
     var height: CGFloat = 132
     var labels = true
-    /// The cost that stands at full height. Give every row on a screen the same one (the dearest offer on the
-    /// screen), so a dollar is as tall in one row as in the next. nil scales the row to its own dearest offer.
+    /// Cost mapped to full height. Share one value across rows on a screen so a dollar is the same height in each;
+    /// nil scales to this row's maximum.
     var scaleTop: Double? = nil
-    /// Keep room for the bracket even when this row has none, so rows drawn together line up.
+    /// Reserve bracket space even without one, so stacked rows align.
     var reserveHead = false
     @Environment(\.textScale) private var scale
 
@@ -477,7 +462,7 @@ struct OfferSteps: View {
         func tall(_ cost: Double) -> CGFloat { 5 + CGFloat(min(max(cost, 0) / top, 1)) * (room - 5) }
         func centre(_ i: Int) -> CGPoint { CGPoint(x: w * (CGFloat(i) + 0.5), y: base) }
 
-        // The floor: a pad under each step and a dashed line joining them.
+        // Floor pads and the dashed line joining them.
         var pads = Path(), link = Path()
         for i in 0..<n {
             pads.addPath(Iso.footprint(side: side * 1.24, corner: side * 0.26, at: centre(i)))
@@ -492,7 +477,7 @@ struct OfferSteps: View {
                              edge: look == .solid && waits(i) ? Theme.butter : nil, vents: side >= 44), in: &ctx)
         }
 
-        // The bracket over the offers that wait for a yes.
+        // Approval bracket.
         if let a = waiting.first, let b = waiting.last {
             let x0 = centre(a).x - side * Iso.cx, x1 = centre(b).x + side * Iso.cx, y: CGFloat = 19
             var br = Path()
@@ -501,7 +486,7 @@ struct OfferSteps: View {
             ctx.stroke(br, with: .color(Theme.butter.opacity(0.85)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             if let limitLabel {
                 let t = Text(limitLabel).font(.ig(11 * scale, .medium)).foregroundColor(Theme.butter)
-                // Kept inside the drawing however far right the bracket sits.
+                // Clamp inside the drawing however far right the bracket lands.
                 let resolved = ctx.resolve(t)
                 let tw = resolved.measure(in: size).width
                 let x = min(max((x0 + x1) / 2, tw / 2 + 2), size.width - tw / 2 - 2)

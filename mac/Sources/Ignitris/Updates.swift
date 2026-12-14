@@ -1,17 +1,16 @@
 import AppKit
 import Sparkle
 
-/// New versions of Ignitris, from a signed update feed (Sparkle). Each update is checked against the key in the
-/// app's Info.plist before it is installed, and Apple has checked it too (notarized).
+/// Sparkle updates from a signed feed. Each update is verified against the EdDSA key in Info.plist and is notarized.
 ///
-/// On only in a built app that names its feed and that key, which `build.sh` writes in when it is given them (see
-/// README, Shipping updates). A build without them, a test run and the pictures never look for updates.
+/// Enabled only when `build.sh` embeds both the feed URL and the key (see README, Shipping updates). Unconfigured
+/// builds, test runs and snapshots never check.
 @MainActor
 final class Updates {
     static let shared = Updates()
     private let controller: SPUStandardUpdaterController?
 
-    /// True when this copy of Ignitris looks for updates, and the menu offers Check for Updates.
+    /// Updates are configured; the menu shows Check for Updates.
     var isOn: Bool { controller != nil }
 
     private init() {
@@ -25,6 +24,6 @@ final class Updates {
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     }
 
-    /// Looks now, and says what it found, even "You're up to date".
+    /// User-initiated check; reports the result, including "You're up to date".
     func check() { controller?.checkForUpdates(nil) }
 }

@@ -1,13 +1,11 @@
 import Foundation
 import Compression
 
-// Member lists that come out of a gym's system as a spreadsheet rather than CSV: an Excel workbook (.xlsx),
-// or the web page some systems save with an Excel name. Either way the first sheet is read as rows of text,
-// as a CSV file would be, and goes through the same checks. Dates Excel stores as numbers come out as
-// "YYYY-MM-DD".
+// Non-CSV member exports: real .xlsx, and HTML tables saved with an Excel extension. The first sheet is
+// flattened to string rows and fed through the CSV pipeline. Date-styled serials become "YYYY-MM-DD".
 
 public enum Spreadsheet {
-    /// What the bytes of a file are.
+    /// Sniffed from content, not extension.
     public enum Kind: Equatable { case xlsx, oldExcel, webPage, text }
 
     public static func kind(_ data: Data) -> Kind {
@@ -15,9 +13,8 @@ public enum Spreadsheet {
         if data.starts(with: [0xD0, 0xCF, 0x11, 0xE0]) { return .oldExcel }
         let head = String(decoding: data.prefix(2048), as: UTF8.self).lowercased()
         if head.contains("<table") || head.contains("<html") { return .webPage }
-        // Mindbody's "Excel" files are web pages with no <html>, and can carry a long style block before the first
-        // table. A file that opens with a tag and has a table further on is one too; a list of members never opens
-        // with a tag.
+        // Mindbody's "Excel" export is an HTML fragment with no <html> and can have a long <style> block before the
+        // first <table>. A real CSV never starts with '<', so a leading tag plus a later <table> is enough.
         let opening = head.drop { $0.isWhitespace || $0 == "\u{FEFF}" }
         if opening.hasPrefix("<"), String(decoding: data.prefix(262_144), as: UTF8.self).lowercased().contains("<table") { return .webPage }
         return .text
@@ -25,7 +22,7 @@ public enum Spreadsheet {
 
     // MARK: Excel workbooks
 
-    /// The rows of the first sheet. Rows with nothing in them are left out, as blank lines are in CSV.
+    /// First sheet's rows; empty rows dropped, matching CSV blank-line handling.
     public static func xlsxRows(_ data: Data) throws -> [[String]] {
         let zip = try Zip(data)
         if zip.names.contains(where: { $0.hasSuffix(".iwa") }) {
@@ -34,7 +31,7 @@ public enum Spreadsheet {
         guard let sheetPath = firstSheet(zip) else {
             throw ImportError("Ignitris couldn’t find a sheet in this workbook. Save it as CSV and try again.")
         }
-        // A part that is there but can't be read whole means a damaged file: better no list than half of one.
+        // A present-but-unreadable part fails the whole import; a partial list is worse than none.
         let damaged = ImportError("This workbook seems to be damaged, so Ignitris didn’t read it. Export it again, or save it as CSV, and try again.")
         func part<T>(_ name: String, _ read: (Data) -> T?) throws -> T? {
             guard zip.has(name) else { return nil }
@@ -49,7 +46,7 @@ public enum Spreadsheet {
         return rows
     }
 
-    /// The first sheet's path, through the workbook's own list of sheets.
+    /// Resolves sheet order via workbook.xml rels; falls back to the lowest-numbered worksheet part.
     private static func firstSheet(_ zip: Zip) -> String? {
         if let wb = zip.file("xl/workbook.xml"), let rels = zip.file("xl/_rels/workbook.xml.rels") {
             let w = String(decoding: wb, as: UTF8.self), r = String(decoding: rels, as: UTF8.self)
@@ -72,7 +69,7 @@ public enum Spreadsheet {
         return String(s.dropFirst(name.count + 2).dropLast())
     }
 
-    /// Days since 1899-12-30 (or 1904-01-01) as "YYYY-MM-DD"; nil for anything that isn't a sensible day.
+    /// Excel serial to "YYYY-MM-DD". Epoch 1899-12-30 absorbs the 1900 leap-year bug; nil outside Excel's range.
     public static func day(serial: Double, base1904: Bool) -> String? {
         guard serial.isFinite, serial >= 1, serial < 2_958_466 else { return nil }
         var cal = Calendar(identifier: .gregorian)
@@ -84,11 +81,11 @@ public enum Spreadsheet {
         return String(format: "%04d-%02d-%02d", y, m, dd)
     }
 
-    /// True for a number format that shows a day: Excel's own date formats, or a custom one with days or years.
+    /// Built-in date format IDs, or a custom code containing d/y tokens.
     public static func isDateFormat(id: Int, code: String?) -> Bool {
         if (14...22).contains(id) || (27...36).contains(id) || (50...58).contains(id) { return true }
         guard var c = code?.lowercased() else { return false }
-        // Quoted text, [colours and locales] and escaped characters say nothing about what the number is.
+        // Strip quoted literals, [color/locale] sections and escapes before scanning for tokens.
         c = c.replacingOccurrences(of: #""[^"]*""#, with: "", options: .regularExpression)
         c = c.replacingOccurrences(of: #"\[[^\]]*\]"#, with: "", options: .regularExpression)
         c = c.replacingOccurrences(of: #"\\."#, with: "", options: .regularExpression)
@@ -97,13 +94,13 @@ public enum Spreadsheet {
 
     // MARK: Web pages saved as .xls
 
-    /// The cells of every table row in the page, tags taken out and entities decoded.
+    /// Cell text of every <tr>, tags stripped and entities decoded.
     public static func webRows(_ text: String) -> [[String]] {
         let opts: String.CompareOptions = [.regularExpression, .caseInsensitive]
         var rows: [[String]] = []
         var i = text.startIndex
         while let tr = text.range(of: #"<tr[\s>]"#, options: opts, range: i..<text.endIndex) {
-            // A row runs to its closing tag, or to the next row where the page leaves it out.
+            // </tr> is optional in HTML; a row also ends at the next <tr>.
             let end = text.range(of: #"</tr\s*>|<tr[\s>]"#, options: opts, range: tr.upperBound..<text.endIndex)
             let stop = end?.lowerBound ?? text.endIndex
             var row: [String] = []
@@ -126,7 +123,7 @@ public enum Spreadsheet {
         for (e, c) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'")] {
             s = s.replacingOccurrences(of: e, with: c, options: .caseInsensitive)
         }
-        // Numbered entities, then ampersands last so "&amp;lt;" stays "&lt;".
+        // Numeric entities, then &amp; last so "&amp;lt;" decodes to "&lt;", not "<".
         while let r = s.range(of: #"&#x?[0-9a-fA-F]+;"#, options: .regularExpression) {
             let body = s[r].dropFirst(2).dropLast()
             let n = body.first == "x" || body.first == "X" ? UInt32(body.dropFirst(), radix: 16) : UInt32(body)
@@ -137,7 +134,7 @@ public enum Spreadsheet {
     }
 }
 
-// MARK: The zip archive an .xlsx file is
+// MARK: Minimal ZIP reader
 
 struct Zip {
     private struct Entry { let method: UInt16; let compressed: Int; let size: Int; let local: Int }
@@ -151,7 +148,7 @@ struct Zip {
         func u16(_ o: Int) -> Int { o + 2 <= bytes.count ? Int(bytes[o]) | Int(bytes[o + 1]) << 8 : 0 }
         func u32(_ o: Int) -> Int { o + 4 <= bytes.count ? u16(o) | u16(o + 2) << 16 : 0 }
         let bad = ImportError("Ignitris couldn’t open this workbook. Open it in Excel or Numbers, save it again, and try once more.")
-        // The end record is within the last 64 KB, after any comment.
+        // EOCD sits in the last 22 + 65535 bytes (max archive comment length).
         var end = -1
         var o = bytes.count - 22
         while o >= max(0, bytes.count - 22 - 65_535) {
@@ -173,7 +170,7 @@ struct Zip {
 
     func has(_ name: String) -> Bool { entries[name] != nil }
 
-    /// One file's bytes, inflated. Nil if it isn't there or can't be read.
+    /// Inflated entry; nil if missing, unsupported method, or size mismatch.
     func file(_ name: String) -> Data? {
         guard let e = entries[name], e.size <= 400_000_000 else { return nil }
         let bytes = data
@@ -186,7 +183,7 @@ struct Zip {
         case 0: return raw
         case 8:
             guard e.size > 0 else { return Data() }
-            // One byte more than the stated size, so a part bigger than it says is caught rather than cut short.
+            // +1 byte so an entry larger than its declared size is detected instead of silently truncated.
             var out = Data(count: e.size + 1)
             let n = out.withUnsafeMutableBytes { dst in
                 raw.withUnsafeBytes { src in
@@ -200,9 +197,9 @@ struct Zip {
     }
 }
 
-// MARK: The parts of a workbook
+// MARK: Workbook XML parts
 
-/// An element's name without its namespace prefix: some tools write <x:c> where Excel writes <c>.
+/// Strips namespace prefix; some writers emit <x:c> instead of <c>.
 private func local(_ name: String) -> Substring { name.split(separator: ":").last ?? Substring(name) }
 
 private final class SharedStrings: NSObject, XMLParserDelegate {
@@ -238,7 +235,7 @@ private final class SharedStrings: NSObject, XMLParserDelegate {
 }
 
 private final class Styles: NSObject, XMLParserDelegate {
-    /// Which of the workbook's cell styles show a day.
+    /// cellXfs indices with a date number format.
     var dateStyles: Set<Int> = []
     private var codes: [Int: String] = [:]
     private var formats: [Int] = []
@@ -285,11 +282,10 @@ private final class SheetReader: NSObject, XMLParserDelegate {
         return p.parse() ? r.rows : nil
     }
 
-    /// Columns past this are ignored: no member list is this wide, and a stray cell far to the right would
-    /// otherwise widen every row.
+    /// Cap so a stray far-right cell (e.g. XFD1) can't pad every row to 16k columns.
     static let maxColumns = 1_024
 
-    /// "BC12" → 54: the column letters, counted from zero.
+    /// "BC12" -> 54, zero-based.
     private static func columnIndex(_ ref: String) -> Int? {
         var n = 0, any = false
         for ch in ref.unicodeScalars {

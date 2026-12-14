@@ -2,27 +2,27 @@ import SwiftUI
 import AppKit
 import IgnitrisCore
 
-// Win-backs for a gym's own members. One list at a time goes through four steps: who can be asked, the offer for
-// each person, the file for the front desk, and who came back. The card at the top says where the list stands and
-// holds the one thing to do next. The people are listed under it, and the offers stand beside them.
+// Win-backs for an imported gym. Each list moves through four steps: eligibility, per-person offer, front-desk
+// export, and returns. The top card shows the current step and its action; people are listed below with offers
+// alongside.
 
-// MARK: Words
+// MARK: Formatting
 
 enum WinbackWords {
-    /// A share of a list. Whole percents for fewer than 200 people, where a tenth of a percent means nothing.
+    /// Share of a list. Whole percents under 200 people, where tenths are noise.
     static func rate(_ a: Int, of b: Int) -> String {
         guard b > 0, a > 0 else { return "0%" }
         let x = Double(a) / Double(b)
         return Format.pct(x, b >= 200 ? 1 : 0)
     }
 
-    /// "Dec 9", or "Dec 9, 2026" with the year.
+    /// "Dec 9", or "Dec 9, 2026" with `year`.
     static func day(_ iso: String, year: Bool = false) -> String {
         guard let d = WallClock(dayShift: 0).parse(iso) else { return iso }
         return year ? Format.dayYear(d) : Format.day(d)
     }
 
-    /// A length of time in the largest unit that fits: "9 days", "6 weeks", "5 months", "2 years".
+    /// Duration in the largest fitting unit: "9 days", "6 weeks", "5 months", "2 years".
     static func span(_ days: Int) -> String {
         switch days {
         case ..<14: Format.plural(max(days, 0), "day", "days")
@@ -35,7 +35,7 @@ enum WinbackWords {
 
 // MARK: Rows
 
-/// One person as the list shows them, before a list is made (someone who can be asked) or on one.
+/// One person as listed, either a candidate before a list exists or an entry on one.
 struct WinbackRow: Identifiable, Equatable {
     enum Mark: Int { case pending, approved, declined, undecided, trying, plain, control, back, left }
 
@@ -43,21 +43,21 @@ struct WinbackRow: Identifiable, Equatable {
     let name: String
     let email: String
     let phone: String
-    /// The home location, or "No location".
+    /// Home location, or "No location".
     let club: String
     let left: String
     let leftSort: String
-    /// How long they were a member, in words. Empty when the file doesn't say.
+    /// Tenure in words; empty when the file lacks dates.
     let stayed: String
     let stayedSort: Int
-    /// The chance they come back with the offer on their row, in percent. −1 before a list is made.
+    /// Return probability with the row's offer, in percent. −1 before a list is made.
     let chance: Double
     let offer: String
     let cost: Double
     let given: Int
     let mark: Mark
     let markSort: Int
-    /// Their chance with each offer, and what moved it.
+    /// Probability per offer, with the drivers behind it.
     let chances: [Double]
     let signals: [Signal]
     let search: String
@@ -70,12 +70,12 @@ struct WinbackRow: Identifiable, Equatable {
         return (WinbackWords.span(d), d)
     }
 
-    /// Everyone the newest member list lets the gym ask back, or shows drifting away, before a list is made.
+    /// Everyone the newest member list makes eligible (or shows drifting) before a list is made.
     static func candidates(_ pool: WinbackPool) -> [WinbackRow] {
         let drifting = pool.job == .drifting
         return pool.candidates.map { c in
             let m = c.member
-            // A drifting member is still one: how long, up to today.
+            // Drifting members are still active: tenure runs to today.
             var stay = stay(joined: m.joined, left: c.left)
             if drifting, stay.1 >= 0 { stay = (WinbackWords.span(stay.1 + c.daysGone), stay.1 + c.daysGone) }
             let left = WinbackWords.day(c.left, year: true)
@@ -89,7 +89,7 @@ struct WinbackRow: Identifiable, Equatable {
         }
     }
 
-    /// The people on a list, each with the offer as it stands now: as handed over, or as chosen and decided so far.
+    /// List entries with their current offer: as handed over, or as chosen and approved so far.
     static func list(_ r: WinbackRound, book: WinbackBook, ws: Workspace) -> [WinbackRow] {
         let sent = book.sent[r.round]
         let count = book.counts[r.round]
@@ -98,21 +98,21 @@ struct WinbackRow: Identifiable, Equatable {
         return r.entries.map { e in
             let p = ws.people[e.id]
             let approval = p.flatMap { ws.approval(of: $0) }
-            // An offer still waiting for a yes is shown as asked for, as it is on Approvals.
+            // Pending approvals show the requested offer, matching Approvals.
             let given = sent?.given[e.id] ?? (approval == "pending" ? e.given : p.map { ws.given($0) } ?? e.given)
             let rung = r.offers[safe: given]
             let settled = count?.final == true
             let mark: Mark
-            // On a drifting list nearly everyone is still a member at first. Who has left is the news, and who
-            // stayed only once the result is settled.
+            // On a drifting list almost everyone is still a member initially: departures are the signal, and "stayed" only
+            // means something once the result settles.
             if drifting, count != nil, !back.contains(e.id) { mark = .left }
             else if back.contains(e.id), !drifting || settled { mark = .back }
             else if e.control { mark = .control }
-            // Once the result is in, how each offer came to go out no longer matters: only who came back does.
+            // After settlement only the outcome matters, not how the offer was decided.
             else if settled { mark = .plain }
             else if approval == "pending" { mark = .pending }
             else if approval == "approved" { mark = .approved }
-            // Handed over with no decision: nobody said no, the yes just never came.
+            // Handed over without a decision: not declined, just never approved.
             else if approval == "declined" { mark = sent != nil && sent?.decided[e.id] == nil ? .undecided : .declined }
             else if e.trying && given == e.given { mark = .trying }
             else { mark = .plain }
@@ -131,7 +131,6 @@ struct WinbackRow: Identifiable, Equatable {
     }
 }
 
-/// What a row's mark says.
 enum WinbackMark {
     static func words(_ m: WinbackRow.Mark, job: ListJob = .winback) -> String? {
         switch m {
@@ -162,18 +161,18 @@ enum WinbackMark {
     }
 }
 
-/// The list on screen, added up.
+/// Aggregates for the visible list.
 private struct WinbackFacts {
     var people = 0
     var control = 0
     var pending = 0
-    /// People on each offer, as it stands.
+    /// Head count per offer.
     var byOffer: [Int] = []
-    /// How many are likely to come back, and what their offers are likely to cost.
+    /// Expected returns and the expected cost of their offers.
     var likelyBack = 0.0
     var likelyCost = 0.0
     var back = [0, 0]
-    /// Not in the comparison group, and given an offer that costs something.
+    /// Outside the holdout and given a non-zero-cost offer.
     var offered = 0
 
     var ignitris: Int { people - control }
@@ -196,7 +195,7 @@ private struct WinbackFacts {
     }
 }
 
-// MARK: The page
+// MARK: Page
 
 private enum WinbackColumn: Hashable { case name, club, left, stayed, chance, offer, mark }
 
@@ -204,16 +203,16 @@ struct LiveWinbacksView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.textScale) private var scale
     let ws: Workspace
-    /// Win-backs, or drifting members: the same four steps for a different list.
+    /// Win-backs or drifting members: same four steps, different list.
     var job: ListJob = .winback
-    /// On the Front desk step of a list not yet handed over.
+    /// Showing the Front desk step for a list not yet handed over.
     @State private var saving = LiveWinbacksView.opensSaving
     @State private var picked: WinbackRow.ID?
     @State private var sort = [KeyPathComparator(\WinbackRow.name)]
     @State private var query = ""
     @State private var waitingOnly = false
 
-    /// Set by the development build's pictures to draw the Front desk step.
+    /// Debug snapshots set this to render the Front desk step.
     nonisolated(unsafe) static var opensSaving = false
 
     var body: some View {
@@ -228,8 +227,7 @@ struct LiveWinbacksView: View {
         return GeometryReader { geo in
             let beside = geo.size.width >= 1000 + (scale - 1) * 640
             let panel = min(410, max(360, geo.size.width * 0.33)) * min(scale, 1.12)
-            // The card above the list is tall. In a short window the list under it would show a row or two, so
-            // there the column scrolls as a page and the list keeps a height worth reading.
+            // The card is tall; in a short window, scroll the whole column so the list keeps a usable height.
             let short = geo.size.height < 820 * scale
             let column = VStack(alignment: .leading, spacing: 14) {
                 PageHeader(title: job == .winback ? "Win-backs" : "Drifting members", lede: lede(round),
@@ -279,7 +277,7 @@ struct LiveWinbacksView: View {
                             : "Ask people who left to come back, then see how many did."
     }
 
-    /// Which list is on screen, once there is more than one.
+    /// List picker, shown once there's more than one.
     @ViewBuilder private func picker(_ round: WinbackRound?) -> some View {
         if model.book(job).rounds.count > 1, let round {
             LiveMenuChip(title: "List", value: name(round), on: false) {
@@ -293,7 +291,7 @@ struct LiveWinbacksView: View {
 
     private func name(_ r: WinbackRound) -> String { "List \(r.round) · \(WinbackWords.day(r.madeDay))" }
 
-    // MARK: Above the list
+    // MARK: Header
 
     private func filters(_ all: [WinbackRow], facts: WinbackFacts, count: Int, round: WinbackRound?) -> some View {
         let noun = round == nil ? (job == .drifting ? "drifting" : "can be asked") : (all.count == 1 ? "person" : "people")
@@ -307,7 +305,7 @@ struct LiveWinbacksView: View {
         .controlSize(.large)
     }
 
-    // MARK: The list
+    // MARK: List
 
     private func columns(_ round: WinbackRound?) -> [ConsoleColumn<WinbackRow, WinbackColumn>] {
         var out: [ConsoleColumn<WinbackRow, WinbackColumn>] = [
@@ -321,7 +319,7 @@ struct LiveWinbacksView: View {
             out.append(ConsoleColumn(.stayed, job == .drifting ? "A member for" : "Was a member for", width: .flexible(min: 120 * scale, max: 220 * scale),
                                      sort: KeyPathComparator(\.stayedSort)))
         } else {
-            // When they left is in the panel beside the list, with the rest of why they got their offer.
+            // Leave date lives in the side panel with the rest of the offer rationale.
             out.append(ConsoleColumn(.chance, "Chance", width: .fixed(34 * scale + 62), sort: KeyPathComparator(\.chance), foldsInto: .offer, foldOrder: 1))
             out.append(ConsoleColumn(.offer, "Offer", width: .flexible(min: 170 * scale, weight: 2.2), sort: KeyPathComparator(\.cost)))
             out.append(ConsoleColumn(.mark, "", width: .fixed(150 * scale), sort: KeyPathComparator(\.markSort)))
@@ -377,10 +375,9 @@ struct LiveWinbacksView: View {
     }
 }
 
-// MARK: The card
+// MARK: Step card
 
-/// What the card says and offers for the list on screen: which of the four steps it is on, in plain words, and
-/// the buttons for it.
+/// Card content and actions for the visible list's current step.
 @MainActor private struct WinbackStepper {
     struct Act {
         let title: String
@@ -391,7 +388,7 @@ struct LiveWinbacksView: View {
 
     var at = 0
     var done: Set<Int> = []
-    /// A word on where the step stands, when there is one worth saying.
+    /// Optional status word for the step.
     var state: String?
     var title = ""
     var sub = ""
@@ -400,7 +397,7 @@ struct LiveWinbacksView: View {
     var other: Act?
     var quiet: Act?
     var back: Act?
-    /// The steps that can be opened from the track, and what opening one does.
+    /// Steps reachable from the track, and what opening each does.
     var reached: Int?
     var open: ((Int) -> Void)?
 
@@ -440,7 +437,7 @@ struct LiveWinbacksView: View {
                 sub = "\(canAsk == 1 ? "They" : "Each") left between 30 days and a year ago and \(canAsk == 1 ? "have" : "has") an email or phone."
                     + (kept == 1 && canAsk == 1 ? " Picked at random, they will stay on your usual offer so the gain can be measured."
                        : kept > 0 ? " \(kept) of them, picked at random, will stay on your usual offer so the gain can be measured." : "")
-                // A file with no leaving dates: say what stood in for them.
+                // No leave dates in the file: say what was used instead.
                 let fromVisit = model.members?.columns[MemberRead.endedFromVisit].map { "Your member list has no leaving dates, so each person’s \($0) counts as the day they left. Where an earlier list still showed someone as a member, the newer list’s day counts instead, so nobody is asked back too soon." }
                 let notes = [Self.leftOut(pool, unknown: ws.snapshot.setup?.locationsWithoutState ?? []), fromVisit].compactMap { $0 }
                 note = notes.isEmpty ? nil : notes.joined(separator: " ")
@@ -537,7 +534,7 @@ struct LiveWinbacksView: View {
         }
     }
 
-    /// Before the first drifting list: bring in the member list, switch the job on, or make the list.
+    /// Before the first drifting list: import, enable the job, or generate the list.
     private mutating func startDrifting(_ model: AppModel, ws: Workspace, pool: WinbackPool?, importNewer: Act) {
         let system = ws.meta.system ?? "your member system"
         let canAsk = pool?.candidates.count ?? 0
@@ -570,8 +567,8 @@ struct LiveWinbacksView: View {
         }
     }
 
-    /// Who the newest member list leaves out, as one line, and the locations no state's rules can be checked for.
-    /// Nil when there is neither.
+    /// One line on who the newest member list excludes, plus locations whose state rules can't be checked. Nil if
+    /// neither applies.
     private static func leftOut(_ pool: WinbackPool?, unknown: [String] = []) -> String? {
         var lines: [String] = []
         if let reasons = pool?.leftOut(), !reasons.isEmpty {
@@ -587,7 +584,7 @@ struct LiveWinbacksView: View {
 
 private struct WinbackCard: View {
     let step: WinbackStepper
-    /// A short window: the words sit closer.
+    /// Compact spacing for short windows.
     var tight = false
     @Environment(\.textScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -623,7 +620,7 @@ private struct WinbackCard: View {
 private struct WinbackCell: View {
     let row: WinbackRow
     let cell: ConsoleCell<WinbackColumn>
-    /// The highest chance on the list: the bars are drawn against it.
+    /// Highest chance on the list; bars scale to it.
     let top: Double
     let job: ListJob
     let approve: () -> Void
@@ -689,7 +686,7 @@ private struct WinbackCell: View {
             case .plain:
                 EmptyView()
             default:
-                // "Trying this offer" beside "No offer" would read as a contradiction.
+                // "Trying this offer" next to "No offer" reads as a contradiction.
                 Chip(text: row.mark == .trying && row.cost == 0 ? "Trying no offer" : WinbackMark.words(row.mark, job: job) ?? "", color: tone(row.mark),
                      hollow: row.mark != .back && row.mark != .approved)
                     .help(WinbackMark.tip(row.mark, job: job))
@@ -707,15 +704,15 @@ private struct WinbackCell: View {
     }
 }
 
-// MARK: Beside the list
+// MARK: Side panel
 
-/// The four numbers that matter at the step the list is on.
+/// The four key figures for the list's current step.
 @MainActor private enum WinbackNumbers {
     struct Number: Identifiable {
         let label: String
         let value: String
         let detail: String
-        /// Nothing to show yet ("Not counted"): said beside the list, left out of the one-line band.
+        /// No data yet ("Not counted"): shown beside the list, omitted from the compact band.
         var empty = false
         var id: String { label }
     }
@@ -760,7 +757,7 @@ private struct WinbackCell: View {
         case .settled:
             func rate(_ a: Int, _ b: Int) -> String { WinbackWords.rate(a, of: b) }
             let verb = drifting ? "stayed" : "came back"
-            // Over every settled list, not this one alone: a single small list proves nothing either way.
+            // Pooled over every settled list: one small list proves nothing either way.
             let proof = model.program(job).flatMap { Winback.proof(book, value: $0.value) }
             let proven: Number
             if let p = proof, p.proven {
@@ -780,7 +777,7 @@ private struct WinbackCell: View {
     }
 }
 
-/// The same numbers on one line, in a window too narrow for anything to stand beside the list.
+/// Single-line figures for windows too narrow for the side panel.
 private struct WinbackBand: View {
     let numbers: [WinbackNumbers.Number]
     var body: some View {
@@ -790,8 +787,8 @@ private struct WinbackBand: View {
     }
 }
 
-/// Beside the list: the offers, with how many people get each (or, for the person picked, their chance with
-/// each), the four numbers that matter at the step the list is on, and the gym's lists once there are several.
+/// Side panel: offers with head counts (or the selected person's chance per offer), the step's key figures, and
+/// the gym's lists once there are several.
 private struct WinbackSide: View {
     @Environment(AppModel.self) private var model
     let ws: Workspace
@@ -819,7 +816,7 @@ private struct WinbackSide: View {
     }
 }
 
-/// The gym's lists, newest first. Click one to see it.
+/// Gym's lists, newest first; click to select.
 private struct WinbackLists: View {
     @Environment(AppModel.self) private var model
     let job: ListJob
@@ -884,8 +881,8 @@ private struct WinbackListRow: View {
     }
 }
 
-/// The offers a former member can get, smallest first. With a list on screen each shows how many people get it;
-/// with a person picked, their chance of coming back with it, and why.
+/// Offers for a former member, cheapest first. Shows head counts for a list, or the selected person's chance and
+/// its drivers.
 private struct WinbackOffers: View {
     let job: ListJob
     let offers: [Rung]

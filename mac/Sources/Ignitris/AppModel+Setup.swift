@@ -2,7 +2,7 @@ import SwiftUI
 import IgnitrisCore
 import IgnitrisStore
 
-/// The screens of a gym that has set up but has no daily data yet.
+/// Screens for an imported gym that has no daily data feed yet.
 enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
     case start, overview, winbacks, drifting, members, report, setup
     var id: String { rawValue }
@@ -32,8 +32,8 @@ enum LiveScreen: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-/// The setup answers while setup is open: one JSON file, plus the member file exactly as chosen.
-/// Both are written whole (atomically), so a crash leaves the old copy or the new one, never half of one.
+/// Setup draft: one JSON file plus the member file as chosen. Both written atomically, so a crash leaves the old or
+/// new copy, never a partial one.
 @MainActor
 enum SetupDrafts {
     static var answersURL: URL { AppModel.dataDirectory.appendingPathComponent("Setup answers.json") }
@@ -68,7 +68,6 @@ enum SetupDrafts {
 }
 
 extension AppModel {
-    /// The setup answers as a binding for the setup screens.
     var setupBinding: Binding<GymSetup> {
         Binding(get: { self.setup ?? GymSetup() }, set: { self.setup = $0 })
     }
@@ -80,7 +79,7 @@ extension AppModel {
 
     // MARK: Opening and closing setup
 
-    /// Opens setup where it was left. `from` starts again from an earlier setup's answers, without its member file.
+    /// Resumes setup where it was left. `from` seeds answers from an earlier setup, without its member file.
     func startSetup(from earlier: GymSetup? = nil) {
         guard !locked else { return }
         signedIn = true
@@ -112,7 +111,7 @@ extension AppModel {
         flushDraft()
     }
 
-    /// Closes setup and keeps the answers for next time.
+    /// Closes setup, keeping the draft.
     func closeSetup() {
         flushDraft()
         setup = nil
@@ -120,7 +119,7 @@ extension AppModel {
         setupPreview = nil
     }
 
-    /// Throws the answers away. Nothing else is touched.
+    /// Deletes the draft; nothing else is touched.
     func discardSetup() {
         draftTask?.cancel()
         setup = nil
@@ -158,26 +157,25 @@ extension AppModel {
         }
     }
 
-    // MARK: The member file
+    // MARK: Member file
 
-    /// Reads the member files the person chose, away from the main thread, then keeps them beside the answers so
-    /// setup can be closed and resumed. Two or more files from one system (a list of people and a list of
-    /// memberships) are read as one list, and that list is what is kept.
+    /// Parses the chosen member files off the main thread and stores them beside the draft so setup can resume.
+    /// Multiple files from one system (e.g. people + memberships) merge into a single list, which is what's stored.
     func chooseMemberFiles(_ urls: [URL], forSetup: Bool = true) {
         guard !urls.isEmpty else { return }
         var files: [(name: String, data: Data)] = []
-        // When each file was last saved: the latest it can have been exported.
+        // Modification date bounds the export date from above.
         var saved: [Date] = []
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            // A Numbers document is a spreadsheet Ignitris can't read: say how to get one it can.
+            // Numbers documents aren't readable; tell the user how to export one that is.
             if url.pathExtension.lowercased() == "numbers" {
                 problem = Problem(title: "Ignitris can’t read Numbers files",
                                   message: "In Numbers, choose File > Export To > CSV or Excel, then choose the exported file here.")
                 return
             }
-            // On the app's own clock, which the pictures move forward.
+            // App clock, which snapshot runs shift forward.
             if let d = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
                 saved.append(d.addingTimeInterval(Self.clockShift))
             }
@@ -189,7 +187,7 @@ extension AppModel {
         readingFile = true
         let chosen = files
         let savedOn = saved.count == urls.count ? saved.min().map { DateText.iso($0, calendar: WallClock.localCalendar) } : nil
-        // A file with no location column can be named for one of the gym's locations.
+        // A file without a location column can be assigned to one of the gym's locations.
         let places = forSetup ? setup?.locations ?? [] : workspace?.meta.clubs ?? []
         Task {
             let result = await Task.detached(priority: .userInitiated) {
@@ -226,8 +224,8 @@ extension AppModel {
         }
     }
 
-    /// A member list opened from Finder (Open With, or dropped on the Dock icon). It goes into setup while setup
-    /// is open or before any gym is set up; otherwise it is offered to the person's gym as a newer list.
+    /// Member list opened from Finder (Open With or Dock drop). Goes to setup if open or if no gym exists yet;
+    /// otherwise offered to the gym as a reimport.
     func openFromFinder(_ urls: [URL]) {
         guard store != nil, !locked else { fileFromFinder = urls; return }
         if setup != nil {
@@ -246,7 +244,6 @@ extension AppModel {
         }
     }
 
-    /// One member file, as chosen or dropped.
     func chooseMemberFile(_ url: URL, forSetup: Bool = true) { chooseMemberFiles([url], forSetup: forSetup) }
 
     func removeMemberFile() {
@@ -283,8 +280,7 @@ extension AppModel {
         setup = s
     }
 
-    /// Notes where a picked place stands, once Apple Maps has said. Nothing happens if setup was closed or the place
-    /// removed in the meantime.
+    /// Records a picked place's coordinate once Maps resolves it. No-op if setup closed or the place was removed.
     func placeLocated(title: String, address: String, latitude: Double, longitude: Double) {
         guard var s = setup, let name = s.placeName(title: title, address: address) else { return }
         s.places?[name]?.latitude = latitude
@@ -292,10 +288,10 @@ extension AppModel {
         setup = s
     }
 
-    // MARK: Starting
+    // MARK: Finishing
 
-    /// Turns the answers into the gym's workspace: its snapshot, its first member list and the ledger entries
-    /// for both, stored in one transaction. The answers are kept until that has succeeded.
+    /// Commits setup: snapshot, first member list and their ledger entries in one transaction. The draft is kept
+    /// until the commit succeeds.
     func finishSetup() {
         guard let s = setup, let store else { return }
         if let step = s.firstUnfinished { setupGo(step); return }
@@ -326,9 +322,9 @@ extension AppModel {
         }
     }
 
-    // MARK: A newer member list
+    // MARK: Reimport
 
-    /// Matches a new file's columns to the ones used last time, by heading; anything else is guessed.
+    /// Maps a new file's columns to the previous mapping by header; unmatched columns are inferred.
     private func mapping(like earlier: MemberRead?, for t: MemberTable) -> [MemberField: Int] {
         var m = t.guessMapping()
         for (field, heading) in earlier?.columns ?? [:] {
@@ -363,7 +359,7 @@ extension AppModel {
         reimportMapping = [:]
     }
 
-    /// "Jan 8" for "2027-01-08".
+    /// "2027-01-08" → "Jan 8".
     static func shown(_ day: String) -> String {
         let f = DateFormatter()
         f.calendar = WallClock.localCalendar
@@ -374,17 +370,17 @@ extension AppModel {
         return Format.dayYear(d)
     }
 
-    /// Stores the newer list and its ledger entry together. The previous lists are kept.
+    /// Stores the new list with its ledger entry. Earlier lists are retained.
     func confirmReimport() {
         guard let t = reimportTable, let store, let rec = record, let ws = workspace else { return }
         let now = self.now
         do {
             let enc = JSONEncoder()
             enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            // A file with no leaving dates is dated from the list before it (see `leavingDated`).
+            // Files without leave dates inherit them from the previous list (see `leavingDated`).
             let mr = t.read(mapping: reimportMapping, system: ws.meta.system ?? "", now: now).leavingDated(after: members)
-            // A file that can't be newer than the list already in, or can't tell who left, would settle lists wrongly
-            // for good: it is turned away before anything is stored.
+            // A file that isn't provably newer, or can't identify who left, would permanently mis-score lists. Reject it
+            // before anything is stored.
             if let why = mr.notNewer(than: members) {
                 let system = ws.meta.system.flatMap { $0.isEmpty ? nil : $0 } ?? "your system"
                 switch why {
@@ -402,8 +398,7 @@ extension AppModel {
             }
             let data = try enc.encode(mr)
             let sha = Store.sha256(data)
-            // Every come-back list that has been handed over is looked up in the new member list. The list and
-            // what it shows about them are stored together: both, or neither.
+            // Every handed-over win-back list is scored against the new member list. List and scores commit atomically.
             var reads: [(source: String, data: Data)] = [("members", data)]
             var events: [Event] = [.membersImported(file: t.fileName, members: mr.members.count, rows: mr.rows, sha256: sha, merged: mr.merged)]
             var counts: [(ListJob, WinbackCount)] = []

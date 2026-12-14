@@ -1,45 +1,23 @@
-export default async function handler(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', 'https://useignitris.com');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+import { endpoint, fields, isBot, isEmail, log } from './_lib/http.js';
+import { WAITLIST_DB, createPage, queryDatabase, text } from './_lib/notion.js';
 
-    if (req.method === 'OPTIONS') return res.status(200).end();
-    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+export default endpoint({ name: 'waitlist', methods: ['POST'], limit: 5 }, async (req, res) => {
+  if (isBot(req.body)) return res.status(200).json({ success: true });
+  const { email: raw } = fields(req.body, ['email']);
+  const email = raw.toLowerCase();
+  if (!isEmail(email)) return res.status(400).json({ error: 'Invalid email' });
 
-    const { email } = req.body || {};
+  // Resubmits are common (double clicks, return visits); keep one row per address so the count stays honest.
+  const existing = await queryDatabase(WAITLIST_DB, {
+    filter: { property: 'Email', title: { equals: email } },
+    page_size: 1,
+  });
+  if (existing.results?.length) return res.status(200).json({ success: true });
 
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return res.status(400).json({ error: 'Invalid email' });
-    }
-
-    const token = process.env.NOTION_TOKEN;
-    const databaseId = 'a6cc514f81fd475a8c846df5a13a432b';
-
-    const response = await fetch('https://api.notion.com/v1/pages', {
-        method: 'POST',
-        headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-            'Notion-Version': '2022-06-28',
-        },
-        body: JSON.stringify({
-            parent: { database_id: databaseId },
-            properties: {
-                'Email': {
-                    title: [{ text: { content: email } }]
-                },
-                'Source': {
-                    rich_text: [{ text: { content: 'Homepage' } }]
-                }
-            }
-        })
-    });
-
-    if (!response.ok) {
-        const err = await response.text();
-        console.error('Notion waitlist error:', err);
-        return res.status(500).json({ error: 'Failed to save' });
-    }
-
-    return res.status(200).json({ success: true });
-}
+  await createPage(WAITLIST_DB, {
+    Email: { title: text(email) },
+    Source: { rich_text: text('Homepage') },
+  });
+  log('info', 'waitlist.joined');
+  return res.status(200).json({ success: true });
+});

@@ -1,26 +1,26 @@
 import Foundation
 
-// The policy simulator. Each person in the program's recent population has the model's chance under
-// every offer. Ignitris picks the offer with the most value after cost; a monthly budget adds a price
-// on spend (λ), found by bisection. Matches simulate() in demo/dashboard.js.
+// Policy simulator. Each person in the recent population has a modeled success probability per offer;
+// we pick argmax of expected value net of cost. A monthly budget adds a Lagrange multiplier on spend (λ),
+// solved by bisection. Must stay in lockstep with simulate() in demo/dashboard.js.
 
 public struct PolicySettings: Codable, Sendable, Hashable {
-    /// What one success is worth to the business, in dollars.
+    /// Dollar value of one success.
     public var value: Double
-    /// The most generous offer Ignitris may choose (index into the program's offers).
+    /// Highest allowed index into `Program.rungs`.
     public var maxRung: Int
-    /// Offers above this cost need a manager's yes.
+    /// Offers costing more than this require approval.
     public var approval: Double
-    /// Monthly offer budget in dollars; 0 means no limit.
+    /// Monthly budget in dollars; 0 is unlimited.
     public var budget: Double
-    /// Percent of people kept on today's rule so the result stays measured.
+    /// Holdout percent kept on the current rule.
     public var control: Double
 
     public init(value: Double, maxRung: Int, approval: Double, budget: Double, control: Double) {
         self.value = value; self.maxRung = maxRung; self.approval = approval; self.budget = budget; self.control = control
     }
 
-    /// The control group is never smaller than 5% or larger than 50%: without it nothing can be proven.
+    /// Holdout bounds. Below 5% the lift is unmeasurable.
     public static let controlRange: ClosedRange<Double> = 5...50
 }
 
@@ -30,16 +30,16 @@ public struct Simulation: Sendable {
     public let netPerPerson: Double
     public let netSquaredPerPerson: Double
     public let approvalShare: Double
-    /// Share of people given each offer.
+    /// Fraction assigned to each rung.
     public let mix: [Double]
     public let lambda: Double
     public let budgetBinding: Bool
     public let controlShare: Double
-    /// People Ignitris decides for over the program's volume period.
+    /// Treated (non-holdout) people per volume period.
     public let decided: Double
-    /// Expected gain per person over today's rule.
+    /// Expected per-person gain over the current rule.
     public let gain: Double
-    /// People needed for an 80% chance that the range clears zero by then; infinite when there is no gain.
+    /// Sample size for 80% power against the anytime-valid bound; `.infinity` when gain <= 0.
     public let need: Double
     public let isPerSend: Bool
     public let baseSuccessRate: Double
@@ -53,12 +53,12 @@ public struct Simulation: Sendable {
 }
 
 public enum Policy {
-    /// Monthly offer budgets in the sample workspace.
+    /// Sample-workspace budgets.
     public static func defaultBudget(for programID: String) -> Double {
         ["intro": 40000, "saves": 12000, "winback": 65000][programID] ?? 0
     }
 
-    /// `budgets` comes from a gym's own setup; without it (the sample) the sample's budgets apply.
+    /// `budgets` comes from `GymSetup`; nil falls back to sample budgets.
     public static func defaults(for prog: Program, stage: Stage, approvalOver: Double, budgets: [String: Double]? = nil) -> PolicySettings {
         PolicySettings(value: prog.value,
                        maxRung: prog.rungs.count - 1,
@@ -118,8 +118,8 @@ public enum Policy {
         bs /= n; bx /= n; bx2 /= n
         let varT = r.x2 - r.x * r.x, varC = bx2 - bx * bx
         let gain = r.x - bx
-        // People needed for an 80% chance that the range clears zero by then: the gain has to sit 0.84 standard
-        // errors beyond the range's reach, and the reach itself depends on how many people there are.
+        // 80% power: gain must exceed the anytime bound by 0.84 SE, and the bound depends on n, so iterate
+        // to a fixed point starting from z = 2.8.
         var need = Double.infinity
         if gain > 0 {
             let per = (varT / (1 - share) + varC / share) / (gain * gain)
@@ -138,8 +138,8 @@ public enum Policy {
 }
 
 public extension Simulation {
-    /// Days until the range is likely to clear zero, at the program's volume per 30 days.
+    /// Expected days to significance, given volume per 30 days.
     func days(volume: Double) -> Double? { isPerSend || !need.isFinite ? nil : need / (volume / 30) }
-    /// Email sends until the range is likely to clear zero.
+    /// Expected sends to significance, for per-send programs.
     func sends(volume: Double) -> Double? { isPerSend && need.isFinite ? need / volume : nil }
 }

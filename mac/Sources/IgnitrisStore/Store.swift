@@ -1,7 +1,10 @@
 import Foundation
 import CryptoKit
 import SQLite3
+import os
 import IgnitrisCore
+
+private let storeLog = Logger(subsystem: "com.ignitris.mac", category: "store")
 
 // Everything Ignitris keeps on this Mac lives in one SQLite file:
 //   • workspaces: each with the snapshot it was built from, fixed forever, and that snapshot's SHA-256;
@@ -288,24 +291,22 @@ public final class Store {
     /// Chains events onto the ledger. Must run inside a transaction.
     private func appendRows(_ events: [Event], actor: String, at: Date, workspace ws: WorkspaceRecord) throws -> [Recorded] {
         guard !events.isEmpty else { return [] }
-        do {
-            let head = try db.prepare("SELECT hash FROM ledger WHERE workspace_id = ? ORDER BY seq DESC LIMIT 1").bind(ws.id)
-            var prev = try head.step() ? (head.string(0) ?? Self.genesis(ws)) : Self.genesis(ws)
-            var seq = try db.scalarInt("SELECT COALESCE(MAX(seq), 0) FROM ledger")
-            let tms = Int64((at.timeIntervalSince1970 * 1000).rounded())
-            let insert = try db.prepare("INSERT INTO ledger (seq, workspace_id, t_ms, actor, kind, payload, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-            var out: [Recorded] = []
-            for e in events {
-                seq += 1
-                let payload = try Self.encode(e)
-                let hash = Self.entryHash(prev: prev, seq: seq, workspace: ws.id, tms: tms, actor: actor, kind: e.kind, payload: payload)
-                try insert.bind(seq, ws.id, tms, actor, e.kind, payload, prev, hash).run()
-                insert.reset()
-                out.append(Recorded(seq: seq, at: Date(timeIntervalSince1970: Double(tms) / 1000), actor: actor, event: e))
-                prev = hash
-            }
-            return out
+        let head = try db.prepare("SELECT hash FROM ledger WHERE workspace_id = ? ORDER BY seq DESC LIMIT 1").bind(ws.id)
+        var prev = try head.step() ? (head.string(0) ?? Self.genesis(ws)) : Self.genesis(ws)
+        var seq = try db.scalarInt("SELECT COALESCE(MAX(seq), 0) FROM ledger")
+        let tms = Int64((at.timeIntervalSince1970 * 1000).rounded())
+        let insert = try db.prepare("INSERT INTO ledger (seq, workspace_id, t_ms, actor, kind, payload, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        var out: [Recorded] = []
+        for e in events {
+            seq += 1
+            let payload = try Self.encode(e)
+            let hash = Self.entryHash(prev: prev, seq: seq, workspace: ws.id, tms: tms, actor: actor, kind: e.kind, payload: payload)
+            try insert.bind(seq, ws.id, tms, actor, e.kind, payload, prev, hash).run()
+            insert.reset()
+            out.append(Recorded(seq: seq, at: Date(timeIntervalSince1970: Double(tms) / 1000), actor: actor, event: e))
+            prev = hash
         }
+        return out
     }
 
     public func records(for ws: WorkspaceRecord) throws -> [Recorded] {
@@ -353,33 +354,58 @@ public final class Store {
     /// Copies the whole database to `directory` with SQLite's online backup, keeping the newest `keep` copies.
     @discardableResult
     public func backup(to directory: URL, keep: Int = 14, now: Date = Date()) throws -> URL {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd-HHmmss"
         let dest = directory.appendingPathComponent("Ignitris-\(f.string(from: now)).sqlite")
-        let target = try SQLite(path: dest.path)
+        // Written under a name the pruning and once-a-day checks ignore, then renamed once verified, so a crash or
+        // full disk mid-copy can't leave a truncated file that counts as today's backup or pushes a good one out.
+        let partial = directory.appendingPathComponent(".partial-\(UUID().uuidString).sqlite")
+        defer {
+            for suffix in ["", "-wal", "-shm", "-journal"] {
+                try? fm.removeItem(at: URL(fileURLWithPath: partial.path + suffix))
+            }
+        }
+        try copyVerified(to: partial)
+        if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+        try fm.moveItem(at: partial, to: dest)
+        let old = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("Ignitris-") && $0.pathExtension == "sqlite" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        for u in old.dropFirst(keep) { try? fm.removeItem(at: u) }
+        return dest
+    }
+
+    private func copyVerified(to url: URL) throws {
+        let target = try SQLite(path: url.path)
         guard let b = sqlite3_backup_init(target.handle, "main", db.handle, "main") else {
             throw StoreError(db: target.handle, code: sqlite3_errcode(target.handle))
         }
         let rc = sqlite3_backup_step(b, -1)
         sqlite3_backup_finish(b)
         guard rc == SQLITE_DONE else { throw StoreError(db: target.handle, code: rc) }
-        let old = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            .filter { $0.lastPathComponent.hasPrefix("Ignitris-") && $0.pathExtension == "sqlite" }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
-        for u in old.dropFirst(keep) { try? FileManager.default.removeItem(at: u) }
-        return dest
+        // The copy inherits WAL mode from the live database; switch it back so it is one self-contained file
+        // with no -wal/-shm sidecars for the rename to strand.
+        try target.exec("PRAGMA journal_mode = DELETE")
+        let check = try target.scalarString("PRAGMA integrity_check") ?? "no answer"
+        guard check == "ok" else { throw StoreError(SQLITE_CORRUPT, "The backup failed its check: \(check)") }
     }
 
-    /// Backs up once per calendar day.
+    /// Backs up once per calendar day. Failures are logged, not thrown: a missed backup must not block launch.
     public func backupIfDue(to directory: URL, now: Date = Date()) {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
         let today = "Ignitris-\(f.string(from: now))"
         let existing = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        if !existing.contains(where: { $0.hasPrefix(today) }) { _ = try? backup(to: directory, now: now) }
+        guard !existing.contains(where: { $0.hasPrefix(today) }) else { return }
+        do {
+            _ = try backup(to: directory, now: now)
+        } catch {
+            storeLog.error("Daily backup failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     // MARK: Helpers

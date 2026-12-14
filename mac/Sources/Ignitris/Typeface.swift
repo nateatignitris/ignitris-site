@@ -2,13 +2,12 @@ import SwiftUI
 import AppKit
 import CoreText
 
-// The typeface of Ignitris: Geist for words and numbers, Geist Mono for readouts and axis labels, the same as the
-// approved Overview. Both are bundled with the app under the SIL Open Font License (Resources/Fonts/OFL.txt) and
-// registered for this process only, so nothing is installed on the Mac. If they can't be found the system font
-// stands in, so text is never missing.
+// Geist for text and numerals, Geist Mono for readouts and axis labels. Bundled under the SIL OFL
+// (Resources/Fonts/OFL.txt) and registered process-scoped, so nothing is installed system-wide. Falls back to the
+// system font if missing.
 
 enum Typeface {
-    /// Registers the bundled fonts. Call once, before the first window.
+    /// Registers bundled fonts. Call once before the first window.
     static func register() {
         for name in ["Geist", "GeistMono"] {
             guard let url = fileURL(name) else { continue }
@@ -24,8 +23,8 @@ enum Typeface {
         if let u = Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts") { return u }
         if let u = Bundle.main.url(forResource: name, withExtension: "ttf") { return u }
         #if DEBUG
-        // A development build runs from .build, beside the sources: mac/Sources/Ignitris/Typeface.swift → mac/Resources.
-        // A release build never looks here, so it can only use the fonts inside the app.
+        // Development builds run from .build: mac/Sources/Ignitris/Typeface.swift → mac/Resources. Release builds only use
+        // the bundled fonts.
         let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let u = mac.appendingPathComponent("Resources/Fonts/\(name).ttf")
         return FileManager.default.fileExists(atPath: u.path) ? u : nil
@@ -48,7 +47,7 @@ enum Typeface {
         }
     }
 
-    /// Geist at `size` and a weight on its 100…900 axis.
+    /// Geist at `size` with `weight` on the 100…900 variation axis.
     static func font(_ size: CGFloat, weight: CGFloat, mono: Bool = false) -> Font {
         let key = "\(mono ? "m" : "s")\(size)-\(weight)"
         if let f = cache[key] { return f }
@@ -69,7 +68,7 @@ enum Typeface {
 }
 
 extension Font {
-    /// The Ignitris face: `Font.ig(15)`, `Font.ig(14, .medium)`, `Font.ig(11, mono: true)`.
+    /// App font: `Font.ig(15)`, `Font.ig(14, .medium)`, `Font.ig(11, mono: true)`.
     static func ig(_ size: CGFloat, _ weight: Font.Weight = .regular, mono: Bool = false) -> Font {
         Typeface.font(size, weight: Typeface.axis(weight), mono: mono)
     }
