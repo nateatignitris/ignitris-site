@@ -61,20 +61,26 @@ public enum StateRules {
 public extension GymSetup {
     /// The state a location is in, from the address it was picked with. Nil for one typed by hand.
     func state(of location: String) -> String? {
-        places?[location].flatMap { StateRules.state(in: $0.address) }
+        guard let p = places?[location] else { return nil }
+        if let s = p.state?.uppercased(), StateRules.names[s] != nil, p.country == nil || p.country == "US" { return s }
+        if p.country != nil, p.country != "US" { return nil }
+        return StateRules.state(in: p.address)
     }
 
-    /// Locations where Ignitris chooses no come-back offers, by lower-case name, with the state each is in.
+    /// Locations where Ignitris chooses no come-back offers, by lower-case name, with the state each is in. A
+    /// location's other names (see `clubNames`) are in it too, so a member file that writes "Gilbert" for "Life Time
+    /// Gilbert" is held to the same rule.
     var noWinbackOffers: [String: String] {
         var out: [String: String] = [:]
-        for l in locations { if let s = state(of: l), StateRules.noWinbackOffers.contains(s) { out[l.lowercased()] = s } }
+        for (name, l) in clubNames { if let s = state(of: l), StateRules.noWinbackOffers.contains(s) { out[name] = s } }
         return out
     }
 
-    /// The sentence each location's state requires beside an offer chosen for one person, by lower-case name.
+    /// The sentence each location's state requires beside an offer chosen for one person, by lower-case name and by
+    /// its other names.
     var offerNotices: [String: String] {
         var out: [String: String] = [:]
-        for l in locations { if let s = state(of: l), let n = StateRules.notices[s] { out[l.lowercased()] = n } }
+        for (name, l) in clubNames { if let s = state(of: l), let n = StateRules.notices[s] { out[name] = n } }
         return out
     }
 

@@ -74,7 +74,7 @@ extension AppModel {
     /// since a folder can hold other spreadsheets.
     func checkListFolder() {
         guard let folder = listFolder, let rec = record, !rec.isSample, case .ready = phase, !locked, setup == nil,
-              reimportTable == nil, !readingFile, problem == nil else { return }
+              reimportTable == nil, !readingFile, problem == nil, canTakeList else { return }
         let scoped = folder.startAccessingSecurityScopedResource()
         defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
         let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
@@ -103,14 +103,17 @@ extension AppModel {
                     return MemberTable.canName(m) && (m[.status] != nil || m[.ended] != nil || m[.lastVisit] != nil)
                 }
             }.value
-            guard !lists.isEmpty, reimportTable == nil, setup == nil, !readingFile, !locked else { return }
+            guard !lists.isEmpty, reimportTable == nil, setup == nil, !readingFile, !locked, canTakeList else { return }
             let scoped = folder.startAccessingSecurityScopedResource()
             defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
             say(lists.count == 1 ? "Found a newer member list in \(folder.lastPathComponent): \(lists[0].lastPathComponent)."
                                  : "Found \(lists.count) newer member list files in \(folder.lastPathComponent).")
-            chooseMemberFiles(lists, forSetup: false)
+            if gymDesk != nil { takeLists(lists) } else { chooseMemberFiles(lists, forSetup: false) }
         }
     }
+
+    /// Nothing is half done on screen that a new list would interrupt.
+    private var canTakeList: Bool { practiceDesk == nil && intake.step == .start && !(gymDesk?.busy ?? false) }
 
     // MARK: The reminder
 

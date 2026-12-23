@@ -233,16 +233,8 @@ extension AppModel {
         if setup != nil {
             setupGo(.members)
             chooseMemberFiles(urls, forSetup: true)
-        } else if let rec = record, !rec.isSample {
-            liveScreen = .start
-            chooseMemberFiles(urls, forSetup: false)
-        } else if let live = newestLive {
-            switchTo(live)
-            chooseMemberFiles(urls, forSetup: false)
         } else {
-            startSetup()
-            setupGo(.members)
-            chooseMemberFiles(urls, forSetup: true)
+            takeLists(urls)
         }
     }
 
@@ -290,6 +282,48 @@ extension AppModel {
         s.places?[name]?.latitude = latitude
         s.places?[name]?.longitude = longitude
         setup = s
+    }
+
+    /// Notes what Apple Maps knows of a picked place: where it stands and its address in parts, with Apple's own id
+    /// for it, so a later search knows it however its address is written.
+    func placeFound(title: String, address: String, site: FoundSite) {
+        guard let name = setup?.placeName(title: title, address: address) else { return }
+        placeLearned(name, site: site)
+    }
+
+    /// The same, for a location in the list by its name. What the owner saved is kept: only what is missing is filled in.
+    func placeLearned(_ name: String, site: FoundSite) {
+        guard var s = setup, var p = s.places?[name] else { return }
+        p.latitude = p.latitude ?? site.latitude
+        p.longitude = p.longitude ?? site.longitude
+        if p.street == nil, !site.street.isEmpty { p.street = site.street }
+        if p.city == nil, !site.city.isEmpty { p.city = site.city }
+        if p.state == nil, !site.region.isEmpty { p.state = site.region.uppercased() }
+        if p.postalCode == nil, !site.postalCode.isEmpty { p.postalCode = site.postalCode }
+        if p.country == nil, !site.country.isEmpty { p.country = site.country.uppercased() }
+        if !site.sourceIDs.isEmpty { p.sourceIDs = (p.sourceIDs ?? [:]).merging(site.sourceIDs) { old, _ in old } }
+        p.sources = Array(Set((p.sources ?? []) + site.sources.map(\.rawValue))).sorted()
+        s.places?[name] = p
+        setup = s
+    }
+
+    /// A location in the owner's list was clicked, in the list or in the drawing: lit at once, and its business's
+    /// other locations found, the same way as for a place clicked in the search.
+    func selectSaved(_ name: String) {
+        guard let setup else { return }
+        let line = FoundSites.fromLine(name: name, address: setup.places?[name]?.address ?? "")
+        var site = setup.foundSites.first { $0.name == name } ?? line
+        if site.street.isEmpty { site.street = line.street }
+        if site.city.isEmpty { site.city = line.city }
+        if site.region.isEmpty { site.region = line.region }
+        if site.postalCode.isEmpty { site.postalCode = line.postalCode }
+        let known = site
+        var click = LocationFinder.Click(from: .saved, key: LocationFinder.listKey(name), site: known)
+        if known.latitude != nil || !known.street.isEmpty {
+            click.lookup = { @MainActor @Sendable () async -> FoundSite? in await LocationFinder.identify(known) }
+        }
+        click.learned = { @MainActor @Sendable [weak self] (got: FoundSite) -> Void in self?.placeLearned(name, site: got) }
+        locationFinder.select(click, near: Array((setup.places ?? [:]).values))
     }
 
     // MARK: Starting

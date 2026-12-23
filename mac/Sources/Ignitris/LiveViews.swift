@@ -2264,6 +2264,7 @@ struct ReimportSheet: View {
                     // Straight on the sheet, with no panel of its own round it: the sheet is the card. (In a panel
                     // the fields sat four boxes deep, and its words wrapped 36 points early.)
                     MemberFileCard(table: t, mapping: model.reimportMapping, preview: model.reimportPreview, locations: ws.meta.clubs,
+                                   knownNames: ws.snapshot.setup.map { Array($0.clubNames.keys) },
                                    setColumn: { model.setReimportColumn($0, $1) },
                                    chooseAnother: { model.cancelReimport(); model.choosingNewerFile = true })
                 }

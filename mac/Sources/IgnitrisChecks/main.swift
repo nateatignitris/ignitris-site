@@ -1054,6 +1054,63 @@ do {
     check(fits("gold", "Gold’s Gym", "901 Wayne Ave") && fits("golds gym", "Gold's Gym", "901 Wayne Ave") && fits("gold's", "Gold’s Gym", "901 Wayne Ave"),
           "an apostrophe is neither here nor there")
     check(fits("cafe", "Café Pilates", "1 Rue St") && fits("PILATES café", "Café Pilates", "1 Rue St"), "nor are accents and capitals")
+    // Words run together or apart, and the kind of place typed after the name.
+    let sj = "10996 S River Front Pkwy, South Jordan, UT"
+    check(fits("lifetime fit", "Life Time", sj) && fits("Lifetime", "Life Time", sj) && fits("lifetime fit south jordan", "Life Time", sj)
+          && fits("life time fitness", "Life Time", sj) && fits("lifet", "Life Time", sj),
+          "“Lifetime fit” fits Life Time, with or without its town")
+    check(fits("cross fit", "CrossFit Hudson", "1 Main St, Hudson, OH") && fits("crossfit hud", "CrossFit Hudson", "1 Main St, Hudson, OH")
+          && fits("riverside gym", "Riverside Strength") && fits("riverside strength club", "Riverside Strength"),
+          "a name split or run together, with “gym” or “club” after it")
+    check(!fits("lifetime yoga", "Life Time", sj) && !fits("lifetime fit dallas", "Life Time", sj) && !fits("ifetime", "Life Time", sj)
+          && !fits("lifetimes", "Life Time", sj), "another word, another town, or the middle of a word does not fit")
+    check(GymSetup.isKindWord("fit") && GymSetup.isKindWord("gym") && GymSetup.isKindWord("fitn") && !GymSetup.isKindWord("fi")
+          && !GymSetup.isKindWord("yoga") && !GymSetup.isKindWord("time"), "what a kind-of-place word is")
+    check(GymSetup.siteFits(site: "www.lifetime.life", address: sj, typed: "lifetime fit south jordan")
+          && !GymSetup.siteFits(site: "www.lifetime.life", address: sj, typed: "lifetime fit dallas"),
+          "a website spelled by the name typed, with “fit” and the town after it")
+    check(FoundSites.fit("Life Time", brand: "Lifetime fit") != .none && FoundSites.fit("Life Time South Jordan", brand: "Lifetime fit") != .none
+          && FoundSites.fit("Lift Station", brand: "Lifetime fit") == .none && FoundSites.fit("Liftime Elevadores", brand: "Lifetime fit") == .none,
+          "a business typed with “fit” after its name is still that business")
+    // A page that opens with its opening date in a sentence, not a banner of its own.
+    let dayton = "<html><body><h1>Life Time Dayton, OH</h1><p class=\"lead\">Arriving December 21. Become a member today and receive preopening benefits.</p></body></html>"
+    let dec15 = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 12))!
+    let later = { (line: String) in LocationPage.opensLater(line, now: dec15) }
+    check(LocationPage.banner(dayton, now: dec15) == .upcoming && later("opening spring 2027") && later("coming in late 2027 to plano")
+          && later("arriving june") && later("now opening january 5") && later("arriving january 4") && later("arriving march"),
+          "“Arriving December 21. Become a member today…” says the club hasn’t opened")
+    check(!later("arriving november 18. become a member today") && !later("opening october") && later("arriving december 21")
+          && later("arriving december 15") && later("opening august 3"),
+          "a day already gone (“Arriving November 18” read in December) is a page not yet changed since it opened")
+    check(!LocationPage.opensLater("opening hours") && !LocationPage.opensLater("new classes coming in may") && !LocationPage.opensLater("coming soon: new spin bikes")
+          && !LocationPage.opensLater("opening the doors to a new kind of club, every day of the year, since 1992")
+          && LocationPage.banner("<html><body><p>Opening hours</p><p>Open 5am to 11pm. Arriving at the club? Park out back.</p></body></html>") == nil,
+          "opening hours, or classes coming in May, say nothing about the club opening")
+    // Return with no arrow pressed adds a place only when it is sure; otherwise it asks the owner to click theirs.
+    let decide = { (typed: Int, fits: [Bool], answered: Bool, refused: Bool, more: Bool, waited: Bool) in
+        ReturnKey.decide(typed: typed, fits: fits, answered: answered, refused: refused, more: more, waited: waited)
+    }
+    // Nate's list: Richfield's lone "Life Time Fitness" first, then four of Life Time's clubs.
+    let nate = [true, true, true, true, true]
+    check(decide(12, nate, true, false, false, false) == .ask(.several) && decide(12, nate, false, false, false, false) == .ask(.several)
+          && decide(12, nate, true, false, false, true) == .ask(.several) && decide(12, [true, false], true, false, false, false) == .ask(.several),
+          "“Lifetime fit” with five places that fit: Return adds none of them and asks which, websites known or not")
+    check(decide(12, [true], true, true, false, false) == .ask(.noAnswer) && decide(12, [true], false, true, false, true) == .ask(.noAnswer)
+          && decide(12, [], true, true, false, false) == .ask(.noAnswer) && decide(12, nate, true, true, false, false) == .ask(.noAnswer),
+          "Apple Maps refusing (asked too often): Return never adds the one place left over from looking up the gym’s own name")
+    check(decide(12, [true], false, false, false, false) == .wait && decide(12, [true], false, false, false, true) == .ask(.noAnswer)
+          && decide(12, [], false, false, false, false) == .wait && decide(12, [], false, false, false, true) == .ask(.noAnswer)
+          && decide(12, [true], true, false, true, false) == .wait && decide(12, [true], true, false, true, true) == .ask(.noAnswer),
+          "before Apple Maps has answered, or while another list is still coming, Return waits, then asks rather than guess")
+    check(decide(25, [true], true, false, false, false) == .add && decide(25, [true], true, false, false, true) == .add,
+          "“Lifetime fit South Jordan”: one gym fits, the answer is in, Return adds it")
+    check(ReturnKey.decide(typed: 12, fits: [true], answered: true, refused: false, more: false, waited: false, confirmed: false) == .ask(.noAnswer)
+          && ReturnKey.decide(typed: 12, fits: [true], answered: true, refused: false, more: false, waited: true, confirmed: false) == .ask(.noAnswer)
+          && ReturnKey.decide(typed: 12, fits: [true], answered: true, refused: false, more: false, waited: false, confirmed: true) == .add,
+          "Apple Maps answering with an empty list: Richfield, left over from the gym’s own name, is not added for it")
+    check(decide(9, [false], true, false, false, false) == .ask(.notAGym) && decide(9, [], true, false, false, false) == .ask(.noneFits)
+          && decide(1, [true], true, false, false, false) == .ask(.tooShort) && decide(0, [], true, false, false, false) == .ask(.tooShort),
+          "one place not filed as a gym, none that fits, or one letter: Return asks, and never adds the words as typed")
 }
 
 // MARK: 5b. Real exports
@@ -1921,6 +1978,726 @@ winbacks: do {
     check(false, "win-backs: \(error)")
 }
 
+
+do {
+    var clubs = GymSetup()
+    let batch = (1...500).map { "Gym \($0), TX" }
+    clubs.addClubs(batch + [" gym  1, tx ", ""])
+    clubs.addClubs(batch)
+    check(clubs.locations == batch, "Bulk add preserves order and skips duplicates")
+    check(clubs.noWinbackOffers.count == 500, "A listed name's state is kept")
+    check(clubs.places?["Gym 1, TX"]?.address == "", "A listed name gets no made-up address")
+    let restored = try JSONDecoder().decode(GymSetup.self, from: JSONEncoder().encode(clubs))
+    check(restored == clubs, "500 locations survive a save and reload")
+} catch { check(false, "Bulk save failed") }
+
+// The location finder: reading websites, putting listings together, and adding what the owner chose.
+finder: do {
+    // robots.txt: the group for everyone, the longest rule wins, and sitemaps are found.
+    let robots = Robots("User-agent: *\nAllow: /\nDisallow: *?location_id\nDisallow: /private/\nAllow: /private/ok$\n\nUser-agent: GPTBot\nDisallow: /\nSitemap: https://g.com/sitemap.xml")
+    check(robots.allows("/locations/acworth") && !robots.allows("/locations?location_id=3") && !robots.allows("/private/x")
+          && robots.allows("/private/ok") && !robots.allows("/private/ok2"), "robots.txt rules are read as RFC 9309 says")
+    check(robots.sitemaps == ["https://g.com/sitemap.xml"], "robots.txt names the sitemap")
+    check(!Robots("User-agent: *\nDisallow: /").allows("/locations"), "a site that says no to everyone isn't read")
+    check(Robots("User-agent: ignitris\nDisallow: /\n\nUser-agent: *\nAllow: /").allows("/x") == false, "a group for Ignitris itself wins")
+
+    // Branches a home page links to, with no page listing them.
+    do {
+        let under = LocationPages.branchLinks(["https://hp.com/locations/memphis", "https://hp.com/locations/orlando", "https://hp.com/contact"])
+        check(under == ["https://hp.com/locations/memphis", "https://hp.com/locations/orlando"], "pages under /locations are branches")
+        let joined = LocationPages.branchLinks(["https://a.net/location-hudson/", "https://a.net/location-wadsworth", "https://a.net/events-in-hudson/",
+                                                "https://a.net/contact-us/"])
+        check(Set(joined) == ["https://a.net/location-hudson/", "https://a.net/location-wadsworth/"], "\"/location-hudson\" pages are branches")
+        let menu = ["/", "/lehi", "/sandy", "/trolley", "/katy", "/about", "/lehi/rates", "/lehi/classes", "/sandy/rates", "/sandy/classes",
+                    "/katy/rates", "/katy/classes", "/trolley/rates", "/about/team"].map { "https://m.com" + $0 }
+        check(Set(LocationPages.branchLinks(menu)) == Set(["lehi", "sandy", "katy", "trolley"].map { "https://m.com/\($0)/" }),
+              "a gym page with only one of the others' pages, among them in the menu, is a branch; one after them is not")
+        check(LocationPages.branchLinks(["https://a.net/location-hudson/", "https://a.net/contact-us/"]).isEmpty, "one such page alone isn't a list")
+        check(LocationPages.branchLinks(["https://a.net/gym-membership/", "https://a.net/gym-classes/"]).isEmpty, "\"/gym-membership\" and \"/gym-classes\" are not branches")
+        let sections = LocationPages.branchLinks(["katy", "lehi", "sodo", "about"].flatMap { b in
+            b == "about" ? ["https://m.com/about/", "https://m.com/about/team"]
+                         : ["https://m.com/\(b)/", "https://m.com/\(b)/classes", "https://m.com/\(b)/rates/?tab=day", "https://m.com/\(b)/youth"] })
+        check(sections == ["https://m.com/katy/", "https://m.com/lehi/", "https://m.com/sodo/"], "sections with the same pages under them are branches")
+        check(LocationPages.branchLinks(["https://x.com/blog/a", "https://x.com/blog/b", "https://x.com/about/team"]).isEmpty, "a blog is not branches")
+    }
+    // A list page that gives its gyms' addresses only in its text.
+    do {
+        let html = "<p>NODA | Charlotte 2300 North Davidson Street Suite 1 Charlotte, NC 28205</p><p>BIRKDALE | Huntersville 16620 Cranlyn Road Suite #110 Huntersville, NC 28078</p><p>FORT MILL 1034 Gold Hill Road Suite #103 Fort Mill, SC 29708</p>"
+        let t = LocationPage.textSites(html, page: "https://c.com/locations", name: "CORE 704")
+        check(t.count == 3 && t.allSatisfy { $0.status == .uncertain } && t.map(\.city) == ["Charlotte", "Huntersville", "Fort Mill"],
+              "every address on a list page's text, held as not sure")
+        check(Set(t.map(\.id)).count == 3, "each address on a list page is its own gym")
+        check(LocationPage.textSites("<p>1 Main St, Springfield, IL 62701</p>", page: "https://c.com/x", name: "X").isEmpty, "one address is not a list")
+        // A footer that writes the state out, with or without a comma before it.
+        let foot = LocationPage.textSites("<footer><p>FAQ 1304 W. Washington St. Bloomington, Illinois 61701 309-829-8255</p><p>1874 Lackland Hill Pkwy St. Louis, Missouri 63146</p><p>17375 Edison Ave. Chesterfield Missouri 63005</p></footer>", page: "https://u.com/", name: "Upper Limits")
+        check(foot.count == 3 && Set(foot.map(\.region)) == ["IL", "MO"] && Set(foot.map(\.city)) == ["Bloomington", "St. Louis", "Chesterfield"],
+              "addresses with the state written out are read, as two letters")
+        let dc = LocationPage.textAddresses("<p>City Vista 445 K Street, NW, Washington, DC 20001 Mon – Fri</p>")
+        check(dc.first?.street == "445 K Street NW" && dc.first?.city == "Washington" && dc.first?.region == "DC",
+              "a street's quarter after a comma (\"445 K Street, NW\") is read with the street")
+        let grid = LocationPage.textAddresses("<p>220 W. 10600 S., Sandy, UT 84070</p><p>602 East 500 South, Suite P103, Salt Lake City, UT 84102</p>")
+        check(grid.map(\.street) == ["220 W. 10600 S.", "602 East 500 South, Suite P103"], "Utah's grid streets are read")
+        check(FoundSites.sameStreet("602 East 500 South, Suite P103", "602 E 500 S"), "a grid street written out is the same street")
+        let two = LocationPage.textAddresses("<p>10516 Katy Fwy Suite C & D, Houston, Texas 77043</p>")
+        check(two.first?.street == "10516 Katy Fwy Suite C & D" && two.first?.region == "TX", "a suite of two (\"C & D\") is read")
+        let caps = LocationPage.textAddresses("<p>AUSTIN BARBELL NORTH 500 VICTOR ST, STE 600 AUSTIN, TX 78753</p><p>The Austin Barbell Club 714 Shelby Lane, Unit F, Austin, TX, 78745, United States</p>")
+        check(caps.map(\.street) == ["500 VICTOR ST, STE 600", "714 Shelby Lane, Unit F"] && caps.map(\.postalCode) == ["78753", "78745"],
+              "an address in capitals, and one with a comma before its ZIP, are read")
+        check(GymSetup.siteFits(site: "www.clubfitness.us", address: "739 Gravois Bluffs Boulevard, Fenton, MO", typed: "club fitness fenton mo")
+              && !GymSetup.siteFits(site: "www.clubfitness.us", address: "739 Gravois Bluffs Boulevard, Fenton, MO", typed: "club fitness dover")
+              && !GymSetup.siteFits(site: "www.clubelite.com", address: "1 Main St, Fenton, MO", typed: "club fitness fenton")
+              && !GymSetup.siteFits(site: "gym.com", address: "1 Main St, Fenton, MO", typed: "gym fenton"),
+              "a place listed under another name fits a search by its website's name and its town")
+        check(GymSetup.typedSiteName(site: "www.clubfitness.us", typed: "Club Fitness Fenton MO") == "Club Fitness"
+              && GymSetup.typedSiteName(site: "momentumclimbing.com", typed: "Momentum Indoor Climbing Millcreek") == nil,
+              "the business's name, as typed, from a search that spells its website")
+        check(GymSetup.asTyped("CLUB FITNESS", typed: "Club Fitness Affton") == "Club Fitness" && GymSetup.asTyped("CORE 704", typed: "core 704") == "CORE 704"
+              && GymSetup.asTyped("Gold's Gym", typed: "golds gym venice") == "Gold's Gym" && GymSetup.asTyped("VIDA Fitness", typed: "Vida Fitness") == "VIDA Fitness"
+              && GymSetup.asTyped("LVAC", typed: "Las Vegas Athletic") == "LVAC",
+              "a business's name in the owner's own letters, when they typed it")
+        let hwy = LocationPage.textAddresses("<p>CLUB FITNESS Florissant 745 N Hwy 67 Florissant, Missouri 63031</p><p>6705 US-290 E, Austin, TX 78735</p>")
+        check(hwy.map(\.street) == ["745 N Hwy 67", "6705 US-290 E"], "a highway written by its number is a street")
+        let ends = LocationPage.textAddresses("<p>3651 N St. Peters Pkwy St. Peters, MO 63304</p><p>2947 Highway K O'Fallon, MO 63368</p><p>12 Main St St. Peters, MO 63376</p><p>9 Elm St, Center Point, AL 35215</p>")
+        check(ends.map { $0.street + " | " + $0.city } == ["3651 N St. Peters Pkwy | St. Peters", "2947 Highway K | O'Fallon", "12 Main St | St. Peters", "9 Elm St | Center Point"],
+              "a street is read to its end, and a town is only the town: \(ends.map { $0.street + " | " + $0.city })")
+        let webHV = FoundSite(name: "Club Fitness", street: "12 Hampton Village St", city: "Louis", region: "MO", sources: [.website])
+        let mapHV = FoundSite(name: "Club Fitness", street: "12 Hampton Village Plz", city: "St. Louis", region: "MO", sources: [.appleMaps])
+        let webAf = FoundSite(name: "Club Fitness", street: "10047 Gravois Rd", city: "Affton", region: "MO", sources: [.website])
+        let mapAf = FoundSite(name: "Club Fitness", street: "10047 Gravois Rd", city: "St. Louis", region: "MO", sources: [.appleMaps])
+        let webK = FoundSite(name: "Club Fitness", street: "2947 Highway", city: "K O'Fallon", region: "MO", sources: [.website])
+        let mapK = FoundSite(name: "Club Fitness", street: "2947 Highway K", city: "O'Fallon", region: "MO", sources: [.appleMaps])
+        check(FoundSites.mapReadsBetter(web: webHV, map: mapHV) && !FoundSites.mapReadsBetter(web: webAf, map: mapAf)
+              && FoundSites.mapReadsBetter(web: webK, map: mapK),
+              "a map's address stands for a website's read cut short, and only then")
+        check(FoundSites.streetLine("10516 Katy Fwy, Suite C & D") == "10516 Katy Fwy" && FoundSites.streetLine("602 East 500 South Suite P103") == "602 East 500 South"
+              && FoundSites.streetLine("1 Main St #4") == "1 Main St" && FoundSites.streetLine("2320 E 3300 S") == "2320 E 3300 S",
+              "a street without its suite, for a name plate")
+        let rangeA = FoundSite(name: "Planet Fitness", street: "2001-2215 W Patapsco Ave", city: "Baltimore", region: "MD", postalCode: "21230", sources: [.website])
+        let rangeB = FoundSite(name: "Planet Fitness", street: "2215 W Patapsco Ave", city: "Baltimore", region: "MD", postalCode: "21230", sources: [.website])
+        let rangeC = FoundSite(name: "Planet Fitness", street: "6475- 101H East Dobbin Rd", city: "Columbia", region: "MD", postalCode: "21045", sources: [.website])
+        let rangeD = FoundSite(name: "Planet Fitness", street: "101H East Dobbin Rd", city: "Columbia", region: "MD", postalCode: "21045", sources: [.website])
+        let rangeE = FoundSite(name: "Planet Fitness", street: "2300 W Patapsco Ave", city: "Baltimore", region: "MD", postalCode: "21230", sources: [.website])
+        check(FoundSites.sameSite(rangeA, rangeB) && FoundSites.sameSite(rangeD, rangeC) && !FoundSites.sameSite(rangeA, rangeE),
+              "a gym written by a range of numbers is the gym at either of them, and no other")
+        let company = "<html><head><title>Club Fitness</title><script type=\"application/ld+json\">{\"@type\":\"HealthClub\",\"name\":\"Club Fitness\",\"url\":\"https://www.clubfitness.us/\"}</script></head><body><h1>Club Fitness</h1></body></html>"
+        let a = LocationPage.sites(company, page: "https://www.clubfitness.us/location/creve-coeur/")
+        let b = LocationPage.sites(company, page: "https://www.clubfitness.us/location/florissant/")
+        check(a.count == 1 && b.count == 1 && a[0].id != b[0].id && a[0].page == "https://www.clubfitness.us/location/creve-coeur/",
+              "two gym pages with only the company's entry and no address stay two gyms, each its own page")
+        let abq = LocationPage.textAddresses("<p>Metro Club 4930 McLeod NE, Albuquerque, NM 87109</p>")
+        check(abq.first?.street == "4930 McLeod NE", "a street written with only its quarter is read")
+        // A gym page with the business's whole list at its foot: its own address is the one under its own name.
+        let footer = "<footer>KATY, TX, 25410 Katy Mills Parkway, Katy, Texas 77494, Phone: 832-437-9091, MEMORIAL, TX, 10516 Katy Fwy, Suite C & D, Houston, Texas 77043, Phone: 281-993-7532, SILVERSTREET, TX, 1401 Silver Street, Houston, Texas 77007</footer>"
+        let own = LocationPage.sites("<html><head><title>Momentum Climbing Gym</title></head><body><h1>Momentum Climbing Gym</h1>" + footer + "</body></html>",
+                                     page: "https://m.com/memorial/")
+        check(own.first?.street.hasPrefix("10516 Katy Fwy") == true, "a page's own address is the one labelled with its name, not the first in its footer")
+        let silver = LocationPage.sites("<html><head><title>Momentum Climbing Gym</title></head><body>" + footer + "</body></html>", page: "https://m.com/silver-street/")
+        check(silver.first?.street == "1401 Silver Street", "a label written as one word (\"SILVERSTREET\") still names the page")
+    }
+    // "Coming soon" beside other gyms in a list on every page is theirs, not this page's.
+    do {
+        let list = "<div><p>KATY, TX<br>25410 Katy Mills Parkway<br>Katy, Texas 77494</p><p>SANDY, UT<br>220 W 10600 S<br>Sandy, UT 84070</p><p>LEHI, UT<br>401 S 850 E<br>Lehi, Utah 84043</p><p>HEIGHTS, TX</p><p>coming soon</p></div>"
+        let page = "<html><head><title>Sandy - Momentum</title><script type=\"application/ld+json\">{\"@type\":\"SportsActivityLocation\",\"name\":\"Momentum Sandy\",\"address\":{\"streetAddress\":\"220 W 10600 S\",\"addressLocality\":\"Sandy\",\"addressRegion\":\"UT\",\"postalCode\":\"84070\"}}</script></head><body>" + list + "</body></html>"
+        check(LocationPage.sites(page, page: "https://m.com/sandy/").first?.status == .open, "a list's coming soon is not this page's")
+        let own = "<html><head><title>Heights - Momentum</title></head><body><h1>Heights</h1><p>coming soon</p></body></html>"
+        check(LocationPage.sites(own, page: "https://m.com/heights/").first?.status == .upcoming, "a page's own coming soon still counts")
+    }
+    check(LocationPage.isSection("PArties & Groups") && LocationPage.isSection("Downtown Camps") && LocationPage.isSection("YOGA")
+          && !LocationPage.isSection("Chattanooga Downtown") && !LocationPage.isSection("Huntsville Lincoln Mill"), "site sections are not gyms")
+    check(FoundSites.streetName("80 Old Ridgefield Rd") == FoundSites.streetName("84 Old Ridgefield Road"), "a street without its number")
+    check(FoundSites.streetKey("1034 Gold Hill Road Suite #103") == FoundSites.streetKey("1034 Gold Hill Rd"), "a suite written with # is still left out")
+    check(FoundSites.sameStreet("4930 McLeod NE", "4930 McLeod Rd NE"), "a street written without its kind is the same street")
+    check(FoundSites.namedLike("www.cityfitnessphilly.com", "cityfitness.com"), "a local website named like the business's")
+    check(!FoundSites.namedLike("fitnesscitynj.com", "cityfitness.com") && !FoundSites.namedLike("cityfitness.com", "cityfitness.com"),
+          "another name, or the same website, is not named like it")
+    check(!FoundSites.namedLike("gymnastics.com", "gym.com"), "a short name isn't enough to go by")
+    check(!FoundSites.sameStreet("4930 McLeod NE", "4932 McLeod Rd NE"), "another number is another place")
+    check(!FoundSites.sameStreet("12 Elm St", "12 Oak St"), "another street is another place")
+    check(FoundSites.sameStreet("2499 Keith St NW", "2499 NW Keith St") && FoundSites.sameStreet("300 Ken Mar Pkwy.", "300 Ken Mar Ind Pkwy")
+          && FoundSites.sameStreet("4400 Jager Way NE", "4400 Jager Dr"), "a street with its quarter moved, a word more, or another kind")
+    do {
+        var pool = FoundSites.Pool()
+        _ = pool.add(FoundSite(name: "Cleveland", street: "2499 Keith St NW", city: "Cleveland", region: "TN", postalCode: "37311", country: "US", sources: [.website]))
+        _ = pool.add(FoundSite(name: "High Point Climbing", street: "2499 NW Keith St", city: "Cleveland", region: "TN", postalCode: "37311", country: "US",
+                               latitude: 35.17, longitude: -84.87, sources: [.appleMaps]))
+        check(pool.sites.count == 1 && pool.sites[0].latitude != nil, "a page's address with no map point joins the map's listing of it")
+        _ = pool.add(FoundSite(name: "Momentum", street: "10516 Katy Fwy, Suite C & D", city: "Houston", region: "TX", postalCode: "77043", country: "US", sources: [.website]))
+        _ = pool.add(FoundSite(name: "Momentum", street: "10516 IH-10 W", city: "Houston", region: "TX", postalCode: "77043", country: "US",
+                               latitude: 29.78, longitude: -95.55, sources: [.appleMaps]))
+        _ = pool.add(FoundSite(name: "Momentum", street: "10516 Old Katy Rd", city: "Houston", region: "TX", postalCode: "77043", country: "US",
+                               latitude: 29.80, longitude: -95.52, sources: [.appleMaps]))
+        check(pool.sites.count == 3, "a page's address joins a map listing at its number and ZIP, but two map listings need more than that")
+    }
+    do {
+        let web = FoundSite(name: "Metro Club", street: "4930 McLeod NE", city: "Albuquerque", region: "NM", postalCode: "87109", country: "US", sources: [.website])
+        let map = FoundSite(name: "Defined Fitness", street: "4930 McLeod Rd NE", city: "Albuquerque", region: "NM", postalCode: "87109", country: "US", sources: [.appleMaps])
+        check(FoundSites.sameSite(web, map), "the website's \"4930 McLeod NE\" is Apple's \"4930 McLeod Rd NE\"")
+    }
+    check(FoundSites.streetKey("2729 South Blvd Suite B") == FoundSites.streetKey("2729 South Blvd"), "a suite is left out")
+    check(FoundSites.streetKey("12 Main St #4") == FoundSites.streetKey("12 Main Street"), "a bare # unit is left out")
+    check(FoundSites.sameWebsite("www.clubfitness.us", "clubfitness.us") && !FoundSites.sameWebsite("clubfitct.com", "clubfitness.us")
+          && !FoundSites.sameWebsite(nil, "clubfitness.us"), "the same business's website")
+
+    // A company's office on the map is not one of its gyms.
+    check(FoundSites.isOffice("Upper Limits Midwest, Inc.") && FoundSites.isOffice("Crunch Fitness Corporate Office")
+          && !FoundSites.isOffice("Upper Limits - Bloomington") && !FoundSites.isOffice("Lincoln Inn Fitness"),
+          "a company's office listing is not a gym")
+    check(FoundSites.withoutThe("The Village Health Clubs & Spas") == "Village Health Clubs & Spas", "a leading The")
+
+    // The business a clicked location belongs to, by its name.
+    check(FoundSites.businessName("Planet Fitness Anchorage", city: "Anchorage") == "Planet Fitness"
+          && FoundSites.businessName("Orangetheory Fitness - Acworth", city: "Acworth") == "Orangetheory Fitness"
+          && FoundSites.businessName("Crunch Fitness (Park Slope)", city: "Brooklyn") == "Crunch Fitness"
+          && FoundSites.businessName("Gold's Gym", city: "Venice") == "Gold's Gym"
+          && FoundSites.businessName("Anchorage", city: "Anchorage") == "Anchorage", "a business's name from one of its locations' names")
+
+    // What a found location goes by in the drawing: its branch, else its town, never only its state.
+    check(FoundSites.shortName("Life Time Gilbert", city: "Gilbert", street: "1 Main St", region: "AZ", brand: "Life Time") == "Gilbert"
+          && FoundSites.shortName("Chuze Fitness | Arizona", city: "Tucson", street: "7145 E 22nd St", region: "AZ", brand: "Chuze Fitness") == "Tucson"
+          && FoundSites.shortName("Chuze Fitness", city: "", street: "7145 E 22nd St", region: "AZ", brand: "Chuze Fitness") == "7145 E 22nd St"
+          && FoundSites.shortName("SF Fillmore", city: "San Francisco", street: "1455 Fillmore St", region: "CA", brand: "Fitness SF") == "Fillmore"
+          && FoundSites.shortName("Momentum Climbing Gym", city: "Sandy", street: "220 W 10600 S", region: "UT", brand: "Momentum Indoor Climbing") == "Sandy"
+          && FoundSites.shortName("Momentum Academy", city: "Salt Lake City", street: "2320 E 3300 S", region: "UT", brand: "Momentum Indoor Climbing") == "Academy",
+          "a found location's short name")
+    // A town's word that only happens to sit inside the brand's letters stays: "Des" is in "northsiDEStrength".
+    check(FoundSites.shortName("Northside Strength Des Moines", city: "Des Moines", street: "1 Main St", region: "IA", brand: "Northside Strength") == "Des Moines"
+          && FoundSites.shortName("Northside Strength St. Paul", city: "St. Paul", street: "1 Main St", region: "MN", brand: "Northside Strength") == "St. Paul"
+          && FoundSites.shortName("Orange Theory Fitness Acworth", city: "Acworth", street: "1 Main St", region: "GA", brand: "Orangetheory") == "Acworth"
+          && FoundSites.shortName("Planet Fitness St. Louis Park", city: "St. Louis Park", street: "1 Main St", region: "MN", brand: "Planet Fitness") == "St. Louis Park",
+          "a short name keeps a town whose word is inside the brand's letters")
+
+    // Many locations in groups that open: every location in exactly one group at each level, at most 24 groups and
+    // at least 2, each smaller than the one it is in, so opening groups always comes down to 30 or fewer.
+    do {
+        typealias P = Clusters.Place
+        /// Opens every group, all the way down: what each level held, and every location reached.
+        func walk(_ places: [P], _ members: [Int], depth: Int, _ out: inout (ok: Bool, leaves: [Int], deepest: Int, most: Int)) {
+            let here = members.map { places[$0] }
+            let groups = Clusters.split(here)
+            if groups.isEmpty { out.leaves += members; out.deepest = max(out.deepest, depth); out.ok = out.ok && members.count <= 30; return }
+            out.most = max(out.most, groups.count)
+            let inside = groups.flatMap(\.members).sorted()
+            out.ok = out.ok && groups.count >= 2 && groups.count <= 24 && inside == Array(here.indices) && Set(groups.map(\.id)).count == groups.count
+                && groups.allSatisfy { $0.members.count < members.count && !$0.members.isEmpty }
+            for g in groups { walk(places, g.members.map { members[$0] }, depth: depth + 1, &out) }
+        }
+        func reaches(_ places: [P]) -> (ok: Bool, deepest: Int, most: Int) {
+            var out = (ok: true, leaves: [Int](), deepest: 0, most: 0)
+            walk(places, Array(places.indices), depth: 0, &out)
+            return (out.ok && out.leaves.sorted() == Array(places.indices), out.deepest, out.most)
+        }
+        let states = ["AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA","HI","ID","IL","IN","IA","KS","KY","LA","ME","MD","MA","MI","MN","MS",
+                      "MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND","OH","OK","OR","PA","RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY"]
+        // In all 50 states: four parts of the country first, then states.
+        let fifty = states.flatMap { st in (0..<(st == "TX" ? 8 : 2)).map { P(region: st, town: "\(st) town \($0 % 2)", postal: "") } }
+        let parts = Clusters.split(fifty)
+        check(Set(parts.map(\.title)) == ["Northeast", "Midwest", "South", "West"] && parts.allSatisfy { $0.kind == .part }
+              && parts.first { $0.title == "South" }!.members.count == 15 * 2 + 8, "50 states open as four parts of the country")
+        let fiftyWalk = reaches(fifty)
+        check(fiftyWalk.ok && fiftyWalk.most <= 24, "every location in 50 states reached through the groups")
+        check(Clusters.part(of: "tx") == "South" && Clusters.part(of: "ON") == "Canada" && Clusters.part(of: "") == "Not given", "a state's part of the country")
+        // 100 in Texas: by state, then nearby towns, then ZIP codes in one town.
+        var texas: [P] = []
+        for (town, zips, count) in [("Houston", ["77002","77003","77004","77005","77006","77007","77008","77019","77024","77027","77030","77036","77040","77042","77056","77057","77098"], 34),
+                                    ("Dallas", ["75201","75204","75206"], 18), ("Austin", ["78701","78702"], 14), ("San Antonio", ["78204"], 12),
+                                    ("Fort Worth", ["76102"], 6), ("El Paso", ["79901"], 4), ("Plano", ["75024"], 3), ("Frisco", ["75034"], 2),
+                                    ("Round Rock", ["78664"], 2), ("Katy", ["77494"], 2), ("Corpus Christi", ["78401"], 1), ("Lubbock", ["79401"], 1), ("Waco", ["76701"], 1)] {
+            for t in 0..<count { texas.append(P(region: "TX", town: town, postal: zips[t % zips.count])) }
+        }
+        let withNeighbours = texas + (0..<20).map { P(region: ["OK", "LA", "NM", "AR", "CO"][$0 % 5], town: "Town", postal: "") }
+        let top = Clusters.split(withNeighbours)
+        let tx = top.first { $0.id == "state:TX" }
+        check(top.count == 6 && tx?.members.count == 100 && tx?.title == "Texas", "120 locations open by their six states")
+        let areas = Clusters.split(texas)
+        check(areas.allSatisfy { $0.kind == .area } && areas.count >= 4 && areas.count <= 24
+              && areas.contains { $0.title == "Houston" && $0.members.count == 34 } && areas.contains { $0.title == "Dallas area" }
+              && areas.allSatisfy { a in a.title == "Houston" || a.members.count <= 30 }, "Texas's 100 open by nearby towns, named by the biggest")
+        let houston = Clusters.split(areas.first { $0.title == "Houston" }!.members.map { texas[$0] })
+        check(houston.count == 2 && houston.allSatisfy { $0.kind == .zip && $0.members.count <= 30 } && houston.first?.title.hasPrefix("Houston 77002–") == true,
+              "34 in Houston open by ZIP codes")
+        let texasWalk = reaches(withNeighbours)
+        check(texasWalk.ok && texasWalk.deepest == 3, "every one of the 120 reached, three groups in at most")
+        // Odd ones: one town and one ZIP code; nothing known; a few thousand.
+        let sameZip = (0..<75).map { _ in P(region: "CA", town: "Los Angeles", postal: "90001") }
+        let pieces = Clusters.split(sameZip)
+        check(pieces.count == 3 && pieces.allSatisfy { $0.kind == .piece && $0.members.count == 25 } && pieces.first?.title == "Los Angeles, part 1 of 3",
+              "75 at one address open in even parts")
+        check(reaches((0..<400).map { _ in P(region: "", town: "", postal: "") }).ok, "400 with no state, town or ZIP all reached")
+        var many: [P] = []
+        for k in 0..<2826 {
+            let st = states[(k * 7 + k / 13) % states.count]
+            many.append(P(region: k % 97 == 0 ? "" : st, town: "\(st) \((k * 31) % (k % 5 == 0 ? 3 : 40))", postal: String(format: "%05d", (k * 7919) % 99999)))
+        }
+        let big = reaches(many)
+        check(big.ok && big.most <= 24 && big.deepest <= 5, "2,826 locations all reached, at most 24 slabs at once")
+        check(Clusters.split(Array(fifty.prefix(30))).isEmpty && Clusters.split(Array(fifty.prefix(25)), limit: 24).count >= 2, "30 drawn as they are; groups past the limit")
+    }
+
+    // A gym's name as a page's data writes it, markup and opening notes and all.
+    do {
+        func page(_ name: String) -> String {
+            "<html><head><script type=\"application/ld+json\">{\"@type\":\"ExerciseGym\",\"name\":\"\(name)\",\"address\":{\"streetAddress\":\"1 Main St\",\"addressLocality\":\"Sacramento\",\"addressRegion\":\"CA\",\"postalCode\":\"95825\"}}</script></head><body></body></html>"
+        }
+        let coming = LocationPage.sites(page("Sacramento:<br> Arden Creek<small> (Coming in 2027)</small>"), page: "https://ex.com/locations/ca/arden/")
+        check(coming.first?.name == "Sacramento: Arden Creek" && coming.first?.status == .upcoming, "a name's markup and its coming-in note")
+        let open = LocationPage.sites(page("Fresno:  West Shaw <br>(Now Open!)"), page: "https://ex.com/locations/ca/fresno/")
+        check(open.first?.name == "Fresno: West Shaw" && open.first?.status == .open, "a name's now-open note")
+        check(LocationPage.withoutNotes("Roseville: Fairway Commons (Opening 2028)") == "Roseville: Fairway Commons"
+              && LocationPage.withoutNotes("Gym (Downtown)") == "Gym (Downtown)", "only opening notes come off a name")
+    }
+
+    // State pages that lead to the gyms' own don't stand for them; a gym's parts with the same names don't hide it.
+    do {
+        let states = ["az", "ca", "co"].map { "https://chuzefitness.com/gym-locations/\($0)/" }
+        let gyms = ["ca/anaheim", "ca/cudahy", "ca/fresno", "az/tucson", "az/22nd-kolb", "co/aurora", "co/denver"].map { "https://chuzefitness.com/gym-locations/\($0)/" }
+        let g = LocationPages.groups(states + gyms, site: "chuzefitness.com")
+        check(g.count == 1 && g.first?.pages.count == 7, "state pages above the gyms' own are a directory level")
+        let clubs = ["anaheim", "irvine", "tustin"].map { "https://ex.com/locations/\($0)/" }
+        let parts = ["anaheim", "irvine", "tustin"].flatMap { c in ["pool", "kids-club"].map { "https://ex.com/locations/\(c)/\($0)/" } }
+        let h = LocationPages.groups(clubs + parts, site: "ex.com")
+        check(h.first?.depth == 1 && h.first?.pages.count == 3, "a gym's parts with the same names don't hide the gyms")
+    }
+
+    // A website's own directory: its state pages with their counts, its towns, its gyms' pages, its next pages.
+    let country = #"<ul><li><a href="/clubs/il"><span>Illinois</span>(<!-- -->113<!-- -->)</a></li><li><a href="/clubs/ak"><span>Alaska</span> (6)</a></li><li><a href="/clubs/new-york">New York 161</a></li><li><a href="/clubs">All</a><a href="https://other.com/clubs/tx">Texas (5)</a></li></ul><a href="/gyms">Find a gym</a>"#
+    let top = LocationPages.directory(in: country, base: URL(string: "https://www.pf.com/clubs/")!)
+    check(top.children.map(\.url) == ["https://www.pf.com/clubs/il", "https://www.pf.com/clubs/ak", "https://www.pf.com/clubs/new-york"]
+          && top.children.map(\.count) == [113, 6, nil], "a directory's state pages, with the counts their links give")
+    check(top.pages.contains("https://www.pf.com/gyms") && !top.pages.contains { $0.contains("other.com") }, "other links stay on the same site")
+    let state = #"<a href="/clubs/ak/anchorage">Anchorage (3)</a><a href="/gyms/fairbanks-ak">Fairbanks</a><a href="/gyms/anchorage-x-ak/offers">Offers</a><a href="/clubs/ak?page=2" rel="next">Next</a>"#
+    let ak = LocationPages.directory(in: state, base: URL(string: "https://www.pf.com/clubs/ak")!)
+    check(ak.children.map(\.count) == [3] && ak.pages.contains("https://www.pf.com/gyms/fairbanks-ak") && ak.next == ["https://www.pf.com/clubs/ak?page=2"],
+          "a state's page leads to its towns, its gyms and its next page")
+    check(LocationPages.directory(in: country, base: URL(string: "https://www.pf.com/")!).children.isEmpty, "the home page is not a directory of its own")
+    let town = #"<a href="/gyms/houston-a-tx">A</a><a href="/clubs/tx/houston?limit=12">Show More Clubs</a>"#
+    let hou = LocationPages.directory(in: town, base: URL(string: "https://www.pf.com/clubs/tx/houston")!)
+    check(hou.next == ["https://www.pf.com/clubs/tx/houston?limit=12"] && LocationPages.asking(for: 25, in: hou.next[0]) == "https://www.pf.com/clubs/tx/houston?limit=25"
+          && LocationPages.asking(for: 5, in: hou.next[0]) == hou.next[0], "a \"show more\" link is the list's next page, and asks for all of them when the count is known")
+    check(LocationPages.language(of: "https://pf.com/es/clubs/ak") == "es" && LocationPages.language(of: "https://pf.com/clubs/ak") == nil
+          && LocationPages.language(of: "https://x.com/in/indianapolis") == nil && LocationPages.language(of: "https://x.com/fr-ca/locations/a") == "fr",
+          "a copy of the locations in another language")
+    check(LocationPages.oneLanguage(["https://pf.com/clubs", "https://pf.com/es/clubs"], reader: "en") == ["https://pf.com/clubs"]
+          && LocationPages.oneLanguage(["https://x.com/fr/locations"], reader: "en") == ["https://x.com/fr/locations"],
+          "the same locations are read in one language, even when the only one isn't the reader's")
+    check(Regions.code(slug: "il") == "IL" && Regions.code(slug: "new-york") == "NY" && Regions.code(slug: "District-of-Columbia") == "DC"
+          && Regions.code(slug: "chicago") == nil && Regions.code(slug: "on") == "ON", "state and province words in page addresses")
+    check(Regions.code(inPage: "https://www.pf.com/gyms/addison-il") == "IL" && Regions.code(inPage: "https://x.com/locations/tx/austin/") == "TX"
+          && Regions.code(inPage: "https://x.com/locations/downtown") == nil, "the state a gym's page address names")
+
+    // From a review: a byte-order mark, a query, a closing slash and an anchored star don't open what a site closes.
+    check(!Robots("\u{FEFF}User-agent: *\nDisallow: /locations/").allows("/locations/x"), "a robots.txt starting with a byte-order mark is still obeyed")
+    check(!Robots("User-agent: *\nDisallow: /*?").allows(Robots.path(of: URL(string: "https://g.com/club?id=5")!))
+          && !Robots("User-agent: *\nDisallow: /locations/az/").allows(Robots.path(of: URL(string: "https://g.com/locations/az/")!)),
+          "robots.txt is matched against the address's query and closing slash")
+    check(!Robots("User-agent: *\nDisallow: /*/$").allows("/locations/az/") && Robots("User-agent: *\nDisallow: /*/$").allows("/locations/az"),
+          "an anchored rule with a star matches the end of the address")
+
+    // Sitemaps: pages, an index of sitemaps, and one sitemap per country where a site keeps one per language.
+    let index = Sitemap.read("<sitemapindex><sitemap><loc>https://o.com/en-ca/sitemap.xml</loc></sitemap><sitemap><loc>https://o.com/fr-ca/sitemap.xml</loc></sitemap><sitemap><loc>https://o.com/en-us/sitemap.xml</loc></sitemap><sitemap><loc>https://o.com/blog-sitemap.xml</loc></sitemap></sitemapindex>")
+    check(index.pages.isEmpty && index.sitemaps.count == 4, "a sitemap index lists sitemaps")
+    check(Sitemap.pick(index.sitemaps) == ["https://o.com/blog-sitemap.xml", "https://o.com/en-ca/sitemap.xml", "https://o.com/en-us/sitemap.xml"],
+          "one sitemap per country, in English when there is one")
+    check(Sitemap.read("<urlset><url><loc>https://a.com/x?a=1&amp;b=2</loc></url></urlset>").pages == ["https://a.com/x?a=1&b=2"], "sitemap addresses are unescaped")
+
+    // Which pages are locations: the shallowest group under a location word, without class and trainer pages.
+    let lt = ["https://www.lifetime.life/locations/az/gilbert.html", "https://www.lifetime.life/locations/az/gilbert/classes.html",
+              "https://www.lifetime.life/locations/mn/chanhassen.html", "https://www.lifetime.life/locations/mn/chanhassen/kids/swim.html",
+              "https://www.lifetime.life/about.html", "https://elsewhere.com/locations/x"]
+    let groups = LocationPages.groups(lt, site: "lifetime.life")
+    check(groups.first?.depth == 2 && groups.first?.pages.count == 2 && groups.first?.prefix == "/locations", "location pages are told from their class pages")
+    let next = LocationPages.links(in: #"<a href="/locations/one">One</a><a href="/locations?page=2">2</a><a rel="next" href="/locations/p3">Next</a><a href="https://other.com/x">x</a>"#,
+                                   base: URL(string: "https://g.com/locations")!)
+    check(next.pages == ["https://g.com/locations/one"] && next.next == ["https://g.com/locations?page=2", "https://g.com/locations/p3"], "a list's next pages are followed")
+
+    // A location page's schema.org data.
+    let gym = #"<html><head><title>Life Time Gilbert | Life Time</title><script type="application/ld+json">[{"@context":"https://schema.org","@type":"ExerciseGym","name":"Life Time Gilbert","address":{"@type":"PostalAddress","streetAddress":"381 East Warner Rd","addressLocality":"Gilbert","addressRegion":"AZ","postalCode":"85296","addressCountry":"US"},"geo":{"@type":"GeoCoordinates","latitude":"33.33426117","longitude":"-111.782924"},"url":"https://www.lifetime.life/locations/az/gilbert.html","telephone":"480-892-5020"}]</script></head></html>"#
+    let g = LocationPage.sites(gym, page: "https://www.lifetime.life/locations/az/gilbert.html")
+    check(g.count == 1 && g[0].street == "381 East Warner Rd" && g[0].region == "AZ" && g[0].latitude == 33.33426117 && g[0].status == .open
+          && g[0].id == "web:lifetime.life/locations/az/gilbert", "a gym's page gives its address, spot and id")
+    let soon = #"<title>Join the Waitlist at Santana Row | Life Time</title><meta name="description" content="Life Time is coming to San Jose!"><h1>Life Time Santana Row</h1><script type="application/ld+json">[{"@type":"ExerciseGym","telephone":"866-770-1546"}]</script>"#
+    let s1 = LocationPage.sites(soon, page: "https://www.lifetime.life/locations/ca/santana-row.html")
+    check(s1.count == 1 && s1[0].status == .upcoming && s1[0].name == "Life Time Santana Row", "a gym not open yet is marked opening soon")
+    let graph = #"<script type="application/ld+json">{"@graph":[{"@type":"Organization","name":"Crunch Fitness","url":"https://www.crunch.com/"},{"@type":["LocalBusiness","ExerciseGym"],"@id":"https://www.crunch.com/locations/aberdeen#gym","name":"Crunch Fitness Aberdeen","address":{"streetAddress":"1121 NJ-34","addressLocality":"Aberdeen","addressRegion":"NJ","postalCode":"07747","addressCountry":"United States"}}]}</script>"#
+    let c1 = LocationPage.sites(graph, page: "https://www.crunch.com/locations/aberdeen")
+    check(c1.count == 1 && c1[0].name == "Crunch Fitness Aberdeen" && c1[0].country == "US" && c1[0].page == "https://www.crunch.com/locations/aberdeen",
+          "the gym is taken from a graph, not the company")
+    let closed = #"<title>Studio closed | Brand</title><script type="application/ld+json">{"@type":"ExerciseGym","name":"Brand Oak","address":{"streetAddress":"1 Oak St","addressLocality":"Austin","addressRegion":"TX","postalCode":"78701"}}</script>"#
+    check(LocationPage.sites(closed, page: "https://b.com/locations/oak").first?.status == .closed, "a closed gym's page marks it closed")
+    let text = #"<h1>Holiday Hours</h1><title>SF CASTRO</title><p>Mon - Thu: 5 am - 12 am Sat - Sun: 7 am - 8 pm</p><p>1-415-348-6377</p><p>2301 Market Street,<br> San Francisco, CA 94114</p><p>2301 Market Street, San Francisco, CA 94114</p>"#
+    let t1 = LocationPage.sites(text, page: "https://fitnesssf.com/location/castro")
+    check(t1.count == 1 && t1[0].street == "2301 Market Street" && t1[0].city == "San Francisco" && t1[0].status == .uncertain && t1[0].name == "SF CASTRO",
+          "an address only in the text is read, and marked not sure")
+
+    let polk = #"<title>SF POLK</title><p>1-415-348-6377 ext. 7</p><p>1600 Jackson Street</p><p>San Francisco, CA 94109</p>"#
+    check(LocationPage.sites(polk, page: "https://fitnesssf.com/location/sf-polk").first?.street == "1600 Jackson Street",
+          "an address with no comma after the street is read")
+    let soonBanner = #"<header><div class="hero"><p class="hero__coming__soon__text">Club Coming Soon</p><h1>Ambassador</h1></div></header><script type="application/ld+json">{"@type":"ExerciseGym","name":"Crunch Fitness","address":{"streetAddress":"1 A St","addressLocality":"Lafayette","addressRegion":"LA","postalCode":"70508"}}</script><footer><a>Coming Soon</a></footer>"#
+    let openPage = #"<h1>Acworth</h1><p>New classes coming soon to this club.</p><footer><p>Coming Soon</p></footer><script type="application/ld+json">{"@type":"ExerciseGym","name":"Crunch Fitness","address":{"streetAddress":"2 B St","addressLocality":"Acworth","addressRegion":"GA","postalCode":"30101"}}</script>"#
+    check(LocationPage.sites(soonBanner, page: "https://crunch.com/locations/ambassador").first?.status == .upcoming
+          && LocationPage.sites(openPage, page: "https://crunch.com/locations/acworth").first?.status == .open,
+          "a club's own \"Coming Soon\" banner marks it opening soon; the words in a sentence or footer don't")
+
+    let homeIDs = #"<script type="application/ld+json">[{"@type":"ExerciseGym","name":"Iron Gym North","url":"https://irongym.com/","address":{"streetAddress":"10 North Rd","addressLocality":"Albany","addressRegion":"NY","postalCode":"12205","addressCountry":"U.S."},"geo":{"latitude":"NaN","longitude":"-73.8"}},{"@type":"ExerciseGym","name":"Iron Gym South","url":"https://irongym.com/","address":{"streetAddress":"Westgate Shopping Center","addressLocality":"Albany","addressRegion":"NY","postalCode":"12208"}},{"@type":"ExerciseGym","name":"Iron Gym East","address":{"streetAddress":"5 East Ave","addressLocality":"Albany","addressRegion":"NY","postalCode":"12206"}}]</script>"#
+    let iron = LocationPage.sites(homeIDs, page: "https://irongym.com/locations")
+    var ironPool = FoundSites.Pool()
+    for s in iron { ironPool.add(s) }
+    check(iron.count == 3 && Set(iron.map(\.id)).count == 3 && ironPool.sites.count == 3, "three gyms on one list page stay three, with ids of their own")
+    check(iron.first?.latitude == nil && iron.first?.country == "US", "a map point that isn't a number is dropped, and \"U.S.\" is the US")
+    var ironGym = GymSetup()
+    ironGym.addFound(iron, brand: "Iron Gym")
+    check(ironGym.listedNames(iron).count == 3 && ironGym.noWinbackOffers.isEmpty == false || ironGym.places?.values.allSatisfy { $0.state == "NY" } == true,
+          "each of them is added, with its state")
+
+    // Putting listings together: by address or spot, never by name.
+    let web = FoundSite(name: "Planet Fitness Dallas", street: "4800 Columbia Avenue, Suite 100", city: "Dallas", region: "TX", postalCode: "75226",
+                        latitude: 32.7939, longitude: -96.7636, page: "https://pf.com/gyms/dallas-columbia", sources: [.website])
+    let map = FoundSite(name: "Planet Fitness", street: "4800 Columbia Ave", city: "Dallas", region: "TX", postalCode: "75226-1234",
+                        latitude: 32.7945, longitude: -96.7630, website: "planetfitness.com", sources: [.appleMaps], sourceIDs: ["appleMaps": "123"])
+    let other = FoundSite(name: "Planet Fitness", street: "912 W 12th St", city: "Dallas", region: "TX", postalCode: "75208",
+                          latitude: 32.7476, longitude: -96.8380, website: "planetfitness.com", sources: [.appleMaps], sourceIDs: ["appleMaps": "456"])
+    check(FoundSites.sameSite(web, map) && !FoundSites.sameSite(map, other), "one gym however its address is written; two gyms of one name stay two")
+    let mall1 = FoundSite(name: "Brand", street: "100 Main St", city: "X", latitude: 40, longitude: -75, sources: [.appleMaps])
+    let mall2 = FoundSite(name: "Brand", street: "120 Main St", city: "X", latitude: 40.0001, longitude: -75, sources: [.appleMaps])
+    check(!FoundSites.sameSite(mall1, mall2), "two street numbers are two gyms, however close")
+    let listPage = #"<script type="application/ld+json">{"@type":"ItemList","itemListElement":[{"@type":"ExerciseGym","name":"Brand","address":{"streetAddress":"1 Oak St","addressLocality":"Austin","addressRegion":"TX","postalCode":"78701"}},{"@type":"ExerciseGym","name":"Brand","address":{"streetAddress":"9 Elm St","addressLocality":"Austin","addressRegion":"TX","postalCode":"78702"}}]}</script>"#
+    let both = LocationPage.sites(listPage, page: "https://b.com/locations")
+    check(both.count == 2 && FoundSites.dedupe(both).count == 2, "two gyms on one list page stay two")
+    var twoOnOne = FoundSites.Pool()
+    for st in ["2128 Ford Parkway", "2152 Ford Parkway"] {
+        twoOnOne.add(FoundSite(id: "web:crunch.com/locations/stpaulhighlands", name: "Crunch Fitness St. Paul Highland Park", street: st,
+                               city: "St. Paul", region: "MN", page: "https://www.crunch.com/locations/stpaulhighlands", sources: [.website]))
+    }
+    check(twoOnOne.sites.count == 2 && Set(twoOnOne.sites.map(\.id)).count == 2, "two gyms from one page get ids of their own")
+    var pool = FoundSites.Pool()
+    for s in [map, other, web, map] { pool.add(s) }
+    check(pool.sites.count == 2 && pool.sites[0].id == map.id && pool.sites[0].sources == [.website, .appleMaps]
+          && pool.sites[0].name == "Planet Fitness Dallas" && pool.sites[0].street == "4800 Columbia Avenue, Suite 100",
+          "listings come together under the first id, with the website's name and address")
+    var big = FoundSites.Pool()
+    let started = Date()
+    for i in 0..<1500 { big.add(FoundSite(name: "Chain", street: "\(i) Main St", city: "Town\(i % 40)", postalCode: String(10000 + i),
+                                           latitude: 30 + Double(i) * 0.01, longitude: -90, sources: [.appleMaps], sourceIDs: ["appleMaps": "\(i)"])) }
+    for i in 0..<1500 { big.add(FoundSite(name: "Chain \(i)", street: "\(i) Main Street", city: "Town\(i % 40)", postalCode: String(10000 + i),
+                                           page: "https://chain.com/locations/\(i)", sources: [.website])) }
+    check(big.sites.count == 1500 && big.sites.allSatisfy { $0.sources.count == 2 } && Date().timeIntervalSince(started) < 10,
+          "3,000 listings of 1,500 gyms come together quickly")
+    var bigGym = GymSetup()
+    let addStart = Date()
+    let bigAdded = bigGym.addFound(big.sites, brand: "Chain")
+    let lookStart = Date()
+    let bigListed = bigGym.listedNames(big.sites)
+    print("  (1,500 added in \(String(format: "%.2f", lookStart.timeIntervalSince(addStart)))s, looked up in \(String(format: "%.2f", Date().timeIntervalSince(lookStart)))s; added \(bigAdded.added.count), known \(bigListed.count))")
+    check(bigAdded.added.count == 1500 && bigListed.count == 1500 && Date().timeIntervalSince(lookStart) < 2 && lookStart.timeIntervalSince(addStart) < 10,
+          "1,500 found locations are added, and known as added, quickly")
+
+    // Which business: one website with nearly all, or several to choose from.
+    let elevate = ["elevatefitnessmd.com", "elevatefitathens.com", "elevatesyracuse.com", "elevatesyracuse.com", "elevatefitnesskc.com"].enumerated().map {
+        FoundSite(name: "Elevate Fitness", street: "\($0.offset + 1) Main St", city: "Town\($0.offset)", latitude: 30 + Double($0.offset), longitude: -80,
+                  website: $0.element, sources: [.appleMaps])
+    }
+    let brands = FoundSites.brands(elevate, brand: "Elevate Fitness")
+    check(brands.count == 4 && brands[0].website == "elevatesyracuse.com" && brands[0].count == 2 && FoundSites.isAmbiguous(brands),
+          "several businesses with one name are asked about")
+    let chain = (0..<30).map { FoundSite(name: "Life Time", street: "\($0) Main St", city: "T\($0)", latitude: 30 + Double($0), longitude: -90,
+                                         website: "lifetime.life", sources: [.appleMaps]) }
+        + [FoundSite(name: "Lifetime Fitness Store", street: "9 Elm St", city: "Q", latitude: 10, longitude: 10, website: "lifetimeproducts.com", sources: [.appleMaps])]
+    let lb = FoundSites.brands(chain, brand: "Life Time")
+    check(!FoundSites.isAmbiguous(lb) && lb[0].website == "lifetime.life", "one business with nearly every listing isn't asked about")
+    let foreign = FoundSites.classify(chain.last!, brand: "Life Time", websites: ["lifetime.life"])
+    let noSite = FoundSites.classify(FoundSite(name: "Life Time", street: "5 A St", city: "B", sources: [.appleMaps]), brand: "Life Time", websites: ["lifetime.life"])
+    check(foreign.status == .unrelated && noSite.status == .uncertain, "other businesses and listings with no website are kept apart")
+    let short = FoundSites.classify(FoundSite(name: "Orangetheory", street: "112 Burlington Mall Rd", city: "Burlington", sources: [.appleMaps]),
+                                    brand: "Orangetheory Fitness", websites: ["orangetheory.com"])
+    let near = FoundSites.classify(FoundSite(name: "Orange Fitness Lab", street: "1 A St", city: "B", sources: [.appleMaps]),
+                                   brand: "Orangetheory Fitness", websites: ["orangetheory.com"])
+    check(short.status == .uncertain && near.status == .unrelated, "the brand's name shortened is not sure, not another business")
+    check(FoundSites.fit("LIFETIME", brand: "Life Time") == .full && FoundSites.fit("Elevate Interval Fitness", brand: "Elevate Fitness") == .partial
+          && FoundSites.fit("24 Hour Fitness", brand: "Fitness SF") == .none, "names fit the brand typed")
+
+    // Adding what the owner chose: names told apart, ids, towns, states and other names kept; nothing twice.
+    var gymSetup = GymSetup()
+    gymSetup.business = "Planet Fitness"
+    let dallas2 = FoundSite(name: "Planet Fitness", street: "5744 Skillman St", city: "Dallas", region: "TX", postalCode: "75206",
+                            latitude: 32.85, longitude: -96.76, website: "planetfitness.com", sources: [.appleMaps], sourceIDs: ["appleMaps": "789"])
+    let plano = FoundSite(name: "Planet Fitness", street: "1 Park Blvd", city: "Plano", region: "TX", postalCode: "75093",
+                          latitude: 33.03, longitude: -96.75, website: "planetfitness.com", sources: [.appleMaps], sourceIDs: ["appleMaps": "999"])
+    let first = gymSetup.addFound([other, dallas2, plano], brand: "Planet Fitness")
+    check(first.added == ["Planet Fitness – W 12th St", "Planet Fitness – Skillman St", "Planet Fitness – Plano"], "same-name branches get names of their own: \(first.added)")
+    check(gymSetup.places?[first.added[2]]?.siteID == plano.id && gymSetup.places?[first.added[2]]?.state == "TX"
+          && gymSetup.places?[first.added[2]]?.city == "Plano", "a found location keeps its id, town and state")
+    let again = gymSetup.addFound([plano, other], brand: "Planet Fitness")
+    check(again.added.isEmpty && again.already == 2 && gymSetup.locations.count == 3, "adding the same locations again adds nothing")
+    var moved = plano
+    moved.id = "web:pf.com/plano"
+    moved.sourceIDs = [:]
+    moved.street = "1 Park Boulevard"
+    check(gymSetup.listed(moved) == first.added[2], "a later search's listing of the same gym is known by its address")
+    let saved = try JSONDecoder().decode(GymSetup.self, from: JSONEncoder().encode(gymSetup))
+    check(saved == gymSetup, "found locations survive a save and reload")
+    var reopened = saved
+    check(reopened.addFound([plano], brand: "Planet Fitness").already == 1, "after reopening, a location already added isn't added again")
+    // Member files: a location's other names, and its state's rules under them.
+    check(gymSetup.location(forClub: "plano") == first.added[2] && gymSetup.location(forClub: "Planet Fitness Plano") == first.added[2],
+          "a member file's \"Plano\" is the Plano location")
+    check(gymSetup.location(forClub: "Dallas") == nil, "a name two locations share means neither")
+    check(gymSetup.noWinbackOffers["plano"] == "TX" && gymSetup.noWinbackOffers[first.added[2].lowercased()] == "TX",
+          "a state's rules hold under a location's other names")
+    var lt2 = GymSetup()
+    lt2.addFound(g, brand: "Life Time")
+    check(lt2.locations == ["Life Time Gilbert"] && lt2.location(forClub: "Gilbert") == "Life Time Gilbert"
+          && lt2.places?["Life Time Gilbert"]?.page == "https://www.lifetime.life/locations/az/gilbert.html", "a website's name for a gym is kept")
+} catch { check(false, "The finder checks failed: \(error)") }
+
+// MARK: The business of a clicked location
+do {
+    let bn = { (t: String, c: String, w: String?) in FoundSites.businessName(t, city: c, website: w) }
+    check(bn("Life Time South Jordan", "South Jordan", "lifetime.life") == "Life Time", "its town after a club's name is not the business's")
+    check(bn("Lifetime Fitness Cherry Creek", "Denver", "lifetime.life") == "Lifetime", "a neighbourhood after the name: the words that spell the website")
+    check(bn("VASA Fitness Sandy", "Salt Lake City", "vasafitness.com") == "VASA Fitness", "\(bn("VASA Fitness Sandy", "Salt Lake City", "vasafitness.com"))")
+    check(bn("Life Time Fitness", "Richfield", "lifetimefitness.com") == "Life Time Fitness", "the whole name when it is the website's")
+    check(bn("Gold’s Gym Round Rock", "Austin", "goldsgym.com") == "Gold’s Gym", "an apostrophe in the name: \(bn("Gold’s Gym Round Rock", "Austin", "goldsgym.com"))")
+    check(bn("Iron Gym Downtown", "Boise", nil) == "Iron Gym" && bn("Brax Fitness at The Yards", "Denver", nil) == "Brax Fitness"
+          && bn("Korvath Strength - Northgate", "Seattle", nil) == "Korvath Strength", "a word or part that only says which location goes, with no website")
+    check(bn("Fitness Village", "Austin", nil) == "Fitness Village" && bn("Iron City", "Pittsburgh", nil) == "Iron City",
+          "a name that is only kind-of-place words and a local word is kept whole")
+    check(bn("Crunch Fitness - Brooklyn Heights", "Brooklyn", "crunch.com") == "Crunch", "\(bn("Crunch Fitness - Brooklyn Heights", "Brooklyn", "crunch.com"))")
+    // On a list: the same gym however its address is written, never a gym down the road.
+    let clicked = FoundSite(name: "Korvath Fitness", street: "120 Oak St", city: "Millbrook", region: "OH", postalCode: "43001",
+                            latitude: 40.0, longitude: -82.0, website: "korvathfitness.com", sources: [.appleMaps])
+    var page = clicked
+    page.street = "120 Oak Street"; page.latitude = 40.0012; page.longitude = -82.0008; page.website = nil; page.sources = [.website]
+    page.id = "web:korvath.fit/locations/millbrook"
+    var down = clicked
+    down.street = "300 Oak St"; down.latitude = 40.001; down.longitude = -82.0; down.id = "x"
+    check(FoundSites.isAmong(clicked, [page]) && !FoundSites.isAmong(clicked, [down]),
+          "the clicked gym is on a list when the list has it, not when it has a gym down the road")
+    check(Reach.of(working: true, others: 3, failed: false) == .looking && Reach.of(working: false, others: 0, failed: false) == .single(confirmed: true)
+          && Reach.of(working: false, others: 0, failed: true) == .single(confirmed: false)
+          && Reach.of(working: false, others: 4, failed: true) == .group(5, confirmed: false),
+          "only the one clicked is confirmed when every source answered, partial when one didn't")
+    let line = FoundSites.fromLine(name: "Life Time", address: "10220 S River Heights Dr, South Jordan, UT 84095, United States")
+    check(line.street == "10220 S River Heights Dr" && line.city == "South Jordan" && line.region == "UT" && line.postalCode == "84095",
+          "an address on one line in its parts: \(line.street) | \(line.city) | \(line.region) | \(line.postalCode)")
+    let short = FoundSites.fromLine(name: "Iron Gym", address: "12 River Rd, Portland, OR")
+    check(short.street == "12 River Rd" && short.city == "Portland" && short.region == "OR", "one with no postcode: \(short.city) \(short.region)")
+    check(FoundSites.fromLine(name: "Iron Gym", address: "").street.isEmpty, "no address, no parts")
+    // A place saved from the list whose own listing never came: only its address line. The same gym found on the map
+    // is known to be it, so it isn't drawn twice or counted as one more to add; another on that street isn't.
+    var lineOnly = GymSetup()
+    _ = lineOnly.addPlace(title: "Lorndris Strength", address: "5218 Main St, Strellville, LA")
+    var again = FoundSites.fromLine(name: "Lorndris Strength", address: "5218 Main St, Strellville, LA 70112")
+    again.id = "map:1"; again.latitude = 30.1; again.longitude = -91.2; again.sources = [.appleMaps]
+    var next = again
+    next.id = "map:2"; next.street = "5300 Main St"; next.latitude = 30.12
+    let named = lineOnly.listedNames([again, next])
+    check(named["map:1"] == "Lorndris Strength" && named["map:2"] == nil, "a place saved with only its address line is known when found again: \(named)")
+    check(lineOnly.addFound([again], brand: "Lorndris Strength").already == 1, "and isn't added a second time")
+}
+// MARK: Three screens: who's leaving, write today, who came back
+
+do {
+    let today = "2026-12-23"
+    let read = PracticeGym.list(today: today)
+    var s = PracticeGym.settings
+    let pool = DailyPool(read, states: s.states)
+    check(pool.members == 2412 && pool.quietCount == 412 && pool.quitCount == 188, "the practice gym: \(pool.members) members, \(pool.quietCount) quiet, \(pool.quitCount) quit")
+    check(pool.places.map(\.count) == [118, 92, 71, 64, 39, 28] && pool.places.map(\.name) == PracticeGym.clubs, "by location: \(pool.places.map(\.count))")
+    check(Set(read.members.flatMap { Identity.keys($0).prefix(1) }).count == read.members.count, "no two practice members are the same person")
+    check(zip(pool.quiet, pool.quiet.dropFirst()).allSatisfy { $0.score >= $1.score }, "best chances come first")
+    check(pool.quiet.allSatisfy { $0.days >= ($0.isNew ? 14 : 30) && $0.days <= 365 }, "everyone on the list has been away long enough, and not over a year")
+
+    // Today's twenty.
+    var book = DailyBook([DailyBatch(at: "", by: "", settings: s)])
+    let plan = book.plan(pool, today: today, seed: "a")
+    check(plan.people.count == 20 && Set(plan.people.map(\.id)).count == 20, "twenty people a day: \(plan.people.count)")
+    check(plan.people.filter(\.quit).count == 3 && !(plan.people.first?.quit ?? true), "three of them quit: \(plan.people.filter(\.quit).count)")
+    check(plan.people.contains { !$0.byEmail }, "someone in the first twenty has only a phone number, so the practice gym shows a call")
+    check(plan.people.map(\.id) == book.plan(pool, today: today, seed: "a").people.map(\.id), "the same twenty however often the list is made")
+    let eligible = pool.quiet.count + pool.quit.count
+    let all = book.plan(pool, today: today, seed: "a", limit: 100_000)
+    check(all.people.count + all.alone.count == eligible, "everyone is written to or left alone, nobody lost")
+    close(Double(all.alone.count) / Double(eligible), 0.2, "about one in five is left alone", tol: 0.25)
+    check(plan.people.count + plan.later == all.people.count, "today's and later ones add up: \(plan.people.count) + \(plan.later) = \(all.people.count)")
+    var every = s; every.compare = false
+    let noAlone = DailyBook([DailyBatch(at: "", by: "", settings: every)]).plan(pool, today: today, seed: "a", limit: 100_000)
+    check(noAlone.alone.isEmpty && noAlone.people.count == eligible, "with the box unticked nobody is left alone")
+
+    // Dealing with some of them.
+    func sent(_ p: DailyPerson, _ how: DailyHow = .sent, _ day: String = today) -> (person: DailyPerson, how: DailyHow, kind: DailyKind, subject: String?, body: String?) {
+        (person: p, how: how, kind: DailyWords.kind(p, today: day), subject: "s", body: "b")
+    }
+    let three = book.dealing(with: [sent(plan.people[0]), sent(plan.people[1], .skipped), sent(plan.people[2], .called)], in: plan, today: today)
+    check(three.filter { $0.how != .alone }.map(\.how) == [.sent, .skipped, .called], "what was done is what is kept")
+    book.apply(DailyBatch(at: "", by: "", touches: three))
+    let after = book.plan(pool, today: today, seed: "a")
+    check(after.people.map(\.id) == plan.people.map(\.id), "the day's list keeps its people and its order once some are dealt with")
+    check(after.people.filter { book.touch(of: $0, on: today) == nil }.count == 17, "seventeen to go")
+    let tomorrow = book.plan(pool, today: "2026-12-24", seed: "a")
+    check(tomorrow.people.count == 20 && Set(tomorrow.people.map(\.id)).isDisjoint(with: plan.people.prefix(3).map(\.id)), "nobody dealt with today comes up tomorrow")
+    var undone = book
+    undone.apply(DailyBatch(at: "", by: "", undone: three.map(\.id)))
+    check(undone.touches.isEmpty && undone.plan(pool, today: today, seed: "a").people.map(\.id) == plan.people.map(\.id), "undo puts everything back")
+    // One location: its own people, out of the same twenty a day.
+    var boise = pool; boise.quiet.removeAll { $0.club != "Boise" }; boise.quit.removeAll { $0.club != "Boise" }
+    let there = book.plan(boise, today: today, seed: "a")
+    check(there.people.filter { book.touch(of: $0, on: today) == nil }.count == min(17, there.people.count) && there.people.allSatisfy { $0.club == "Boise" },
+          "a location's list has only its own people, and shares the day's twenty")
+    // A member who quits again can be asked again; one who hasn't been back can't.
+    let q = plan.people.first(where: \.quit)!
+    var asked = DailyBook()
+    asked.apply(DailyBatch(at: "", by: "", touches: asked.dealing(with: [sent(q)], in: plan, today: today)))
+    check(!asked.canComeUpForChecks(q, on: "2027-08-01"), "someone who quit is asked back once")
+    let quiet0 = plan.people[0]
+    var wrote = DailyBook()
+    wrote.apply(DailyBatch(at: "", by: "", touches: wrote.dealing(with: [sent(quiet0)], in: plan, today: today)))
+    check(!wrote.canComeUpForChecks(quiet0, on: "2027-03-01") && wrote.canComeUpForChecks(quiet0, on: "2027-03-24"), "a member hears from the gym at most every 90 days")
+    wrote.apply(DailyBatch(at: "", by: "", stops: [DailyStop(day: today, name: quiet0.name, keys: quiet0.keys)]))
+    check(!wrote.canComeUpForChecks(quiet0, on: "2027-09-24"), "someone who asked to stop never comes up again")
+    let coded = try JSONDecoder().decode(DailyBatch.self, from: JSONEncoder().encode(DailyBatch(at: "x", by: "y", settings: s, touches: three)))
+    check(coded.settings == s && coded.touches == three, "a batch reads back as it was kept")
+
+    // Washington, Texas and Kentucky: nobody who quit there gets a discount.
+    var wa = s.states; wa["Hawthorne"] = "WA"
+    let held = DailyPool(read, states: wa)
+    check(held.quit.allSatisfy { $0.club != "Hawthorne" } && held.byLaw["WA"] == 52 && held.quietCount == 412, "nobody who quit in Washington is offered a discount: \(held.byLaw)")
+
+    // A location nobody has said the state of: nobody who quit there is offered anything until someone does.
+    var fresh = s.states; fresh["Hawthorne"] = nil
+    let ask1 = DailyPool(read, states: fresh)
+    check(ask1.unplaced == ["Hawthorne"] && ask1.waiting == 52 && ask1.quit.allSatisfy { $0.club != "Hawthorne" } && ask1.quietCount == 412, "a new location waits for its state: \(ask1.unplaced), \(ask1.waiting)")
+    check(DailyPool(read).unplaced.isEmpty && DailyPool(read, states: Dictionary(uniqueKeysWithValues: PracticeGym.clubs.map { ($0, "--") })).unplaced.isEmpty, "nothing waits before the gym is asked, or outside the United States")
+
+    // People who share an inbox, stand-ins the front desk types, and lists with gaps in them.
+    var row = 0
+    func made(_ name: String, _ email: String, _ club: String = "Main", last: String = "2026-11-10", quit: String? = nil, phone: String = "") -> ImportedMember {
+        row += 1
+        var m = read.members[0]
+        m.id = row; m.name = name; m.email = email; m.phone = phone; m.club = club; m.number = nil; m.leaving = nil
+        m.status = quit == nil ? .active : .ended; m.joined = "2024-01-05"; m.lastVisit = last; m.ended = quit
+        return m
+    }
+    func list(_ m: [ImportedMember]) -> MemberRead {
+        MemberRead(file: "n", readAt: "\(today)T08:00:00", system: "", columns: [:], rows: m.count, skippedNoName: 0, unreadableDates: 0, members: m)
+    }
+    var open = DailySettings(); open.compare = false; open.states = ["Main": "OR"]
+    let house = DailyPool(list([made("Ana Ruiz", "ruiz@x.com"), made("Ana M Ruiz", "Ruiz@X.com"), made("Ben Ruiz", "ruiz@x.com"), made("Cy Dow", "cy@x.com")]), states: open.states)
+    var home = DailyBook([DailyBatch(at: "", by: "", settings: open)])
+    let once = home.plan(house, today: today, seed: "h")
+    check(house.quiet.count == 4 && once.people.count == 2 && once.later == 0, "an inbox gets one message, however many share it: \(once.people.map(\.name))")
+    let theirs = once.people.first { $0.email.lowercased() == "ruiz@x.com" }!
+    let others = house.quiet.filter { $0.email.lowercased() == "ruiz@x.com" && $0.id != theirs.id }
+    check(home.mayEmail(theirs, on: today), "a message may go before anything has")
+    home.apply(DailyBatch(at: "", by: "", touches: home.dealing(with: [sent(theirs)], in: once, today: today)))
+    check(!home.mayEmail(theirs, on: today) && others.allSatisfy { !home.mayEmail($0, on: today) } && home.plan(house, today: today, seed: "h").people.map(\.id) == once.people.map(\.id), "and not again that day, to any of them")
+    check(others.allSatisfy { !home.canComeUpForChecks($0, on: "2027-03-01") && home.canComeUpForChecks($0, on: "2027-03-24") }, "nor for 90 days")
+    check(others.allSatisfy { !home.canComeUpForChecks($0, on: "2026-12-22") } && !home.canComeUpForChecks(theirs, on: "2026-12-22"), "nor when the Mac’s clock goes back a day")
+    home.apply(DailyBatch(at: "", by: "", stops: [DailyStop(day: today, name: theirs.name, keys: theirs.keys)]))
+    check(others.allSatisfy { !home.canComeUpForChecks($0, on: "2028-01-01") && home.hasStopped($0) }, "one of them says stop, and the inbox is left alone for good")
+    let typed = DailyBook([DailyBatch(at: "", by: "", settings: open), DailyBatch(at: "", by: "", stops: [DailyStop(day: today, name: "cy@x.com", keys: ["e:cy@x.com|"])])])
+    check(!typed.plan(house, today: today, seed: "h").people.contains { $0.name == "Cy Dow" }, "an address typed on its own is stopped too")
+    let desk = DailyPool(list((1...8).map { made("Person \("ABCDEFGH".map(String.init)[$0 - 1])ole", "none@x.com", phone: $0 == 1 ? "503 555 0100" : "") }), states: open.states)
+    check(desk.quietCount == 8 && desk.quiet.count == 1 && !desk.quiet[0].byEmail, "an address eight people share is nobody’s: \(desk.quiet.map(\.name))")
+    let gaps = list([made("Al Orr", "al@x.com", "", quit: "2026-10-01"), made("Bo Orr", "bo@x.com", "Main", quit: "2026-10-01"), made("Di Orr", "di@x.com", "Main")])
+    check(DailyPool(gaps, states: ["Main": "TX"]).byLaw["TX"] == 2 && DailyPool(gaps, states: ["Main": "TX"]).quit.isEmpty, "someone with no location in a Texas gym is in Texas")
+    check(DailyPool(gaps, states: ["Main": "OR", "East": "TX"]).waiting == 1, "with locations in two states, they wait")
+    var nyc = open; nyc.states = ["Main": "NY"]
+    check(DailyWords.body(DailyPool(gaps, states: nyc.states).quit.first { $0.club.isEmpty }!, nyc, today: today).contains("SET BY AN ALGORITHM"), "and New York’s sentence is there for them too")
+
+    // A setting changed while the list is open leaves the same people on it.
+    let onScreen = Set(plan.people.map(\.id)), off = DailyBook([DailyBatch(at: "", by: "", settings: every)])
+    check(Set(off.plan(pool, today: today, seed: "a", keeping: onScreen).people.map(\.id)) == onScreen, "the twenty on screen stay when nobody is left alone any more")
+    check(Set(off.plan(pool, today: today, seed: "a").people.map(\.id)) != onScreen, "and wouldn’t have, dealt again")
+
+    // Words.
+    check(DailyWords.tidy("LINDGREN, AVA") == "Ava Lindgren" && DailyWords.tidy("Lindgren, Ava") == "Ava Lindgren" && DailyWords.tidy("Ana de la Cruz") == "Ana de la Cruz"
+          && DailyWords.tidy("Paul King, Jr.") == "Paul King, Jr.", "names the way people say them")
+    check(DailyWords.first("J. Smith") == "J. Smith" && DailyWords.first("Ava Lindgren") == "Ava", "called by their first name")
+    check(DailyWords.initials("Ana de la Cruz") == "AC" && DailyWords.initials("Cher") == "C", "initials")
+    check(DailyWords.away(35) == "5 weeks" && DailyWords.away(120) == "4 months" && DailyWords.away(364) == "a year" && DailyWords.away(14) == "2 weeks", "how long away")
+    check(DailyWords.tenure(1096) == "3 years" && DailyWords.tenure(65) == "2 months" && DailyWords.tenure(430) == "14 months" && DailyWords.tenure(370) == "1 year" && DailyWords.tenure(730) == "2 years", "how long a member")
+    check(DailyWords.offerEnds("2026-12-23") == "2027-01-31" && DailyWords.offerEnds("2026-12-05") == "2026-12-31" && DailyWords.offerEnds("2028-01-25") == "2028-02-29", "an offer is good for two weeks or more, to a month's end")
+    check(DailyWords.nextMonday("2026-12-23") == "2026-12-28" && DailyWords.nextMonday("2026-12-28") == "2027-01-04" && DailyWords.nextMonday("2026-12-27") == "2026-12-28", "the next Monday")
+    check(DailyWords.short("2026-11-18", now: today) == "Nov 18" && DailyWords.short("2026-01-02", now: today) == "Jan 2, 2026", "a day, with its year when it is long ago")
+    let ask = DailyWords.body(q, s, today: today)
+    check(ask.contains("$29.50 instead of $59, with no joining fee") && ask.contains("January 31") && ask.hasSuffix(DailyWords.signer(q, s)), "the offer in full: \(ask)")
+    var plain = s; plain.samePrice = false; plain.joiningFee = nil
+    check(DailyWords.body(q, plain, today: today).contains("your first month is half price. The offer") && !DailyWords.facts(q, plain, today: today).contains("$"), "no price named when members pay different prices")
+    plain.half = false
+    check(!DailyWords.body(q, plain, today: today).contains("half"), "no offer when the gym makes none")
+    var ny = s; ny.states[q.club] = "NY"
+    check(DailyWords.body(q, ny, today: today).contains("THIS PRICE WAS SET BY AN ALGORITHM USING YOUR PERSONAL DATA"), "New York's sentence is beside the offer")
+    for p in pool.quiet + pool.quit where p.byEmail {
+        let b = DailyWords.body(p, s, today: today)
+        if !b.hasPrefix("Hi \(p.first),") || b.contains("Optional") || (!p.quit && b.contains("$")) || b.contains("  ") { check(false, "a message reads right: \(b)"); break }
+    }
+    check(DailyWords.foot(s).contains(s.address) && DailyWords.foot(s).contains("stop"), "every email says where the gym is and how to stop them")
+    check(DailySettings().missing.count == 3 && s.missing.isEmpty, "what is still to fill in before the first email")
+    check(DailyPool.isEmail("a@b.co") && !DailyPool.isEmail("a@b") && !DailyPool.isEmail("none") && !DailyPool.isEmail("a b@c.co") && !DailyPool.isEmail("@b.co"), "an email address is one that can be sent to")
+
+    // Who came back: from the newer list alone.
+    var few = DailyBook()
+    let four = Array(plan.people.filter { !$0.quit }.prefix(3)) + [q]
+    few.apply(DailyBatch(at: "", by: "", touches: few.dealing(with: four.map { sent($0) }, in: DailyPlan(), today: today)))
+    func newer(_ day: String, _ change: (inout ImportedMember) -> Void) -> MemberRead {
+        MemberRead(file: "n", readAt: "\(day)T08:00:00", system: "", columns: [:], rows: 0, skippedNoName: 0, unreadableDates: 0,
+                   members: read.members.map { var m = $0; change(&m); return m })
+    }
+    check(few.lookFor(in: read).isEmpty, "the list they were found on brings nobody back")
+    let jan = newer("2027-01-20") { m in
+        let k = Set(Identity.keys(m))
+        if !k.isDisjoint(with: four[0].keys) { m.lastVisit = "2027-01-04" }
+        if !k.isDisjoint(with: four[1].keys) { m.status = .ended; m.lastVisit = "2027-01-04"; m.ended = "2027-01-06" }
+        if !k.isDisjoint(with: q.keys) { m.status = .active; m.joined = "2027-01-02"; m.lastVisit = nil }
+    }
+    let seen = few.lookFor(in: jan)
+    check(Set(seen.map(\.touch)) == [few.touches[0].id, few.touches[3].id] && seen.contains { $0.day == "2027-01-04" } && seen.contains { $0.day == "2027-01-02" },
+          "back when they came in, or joined again; not when they came in and quit: \(seen)")
+    check(few.lookFor(in: newer("2027-04-20") { m in if !Set(Identity.keys(m)).isDisjoint(with: four[0].keys) { m.lastVisit = "2027-04-02" } }).isEmpty,
+          "a visit months later isn't put down to the message")
+    few.apply(DailyBatch(at: "", by: "", returns: seen, looked: "2027-01-20"))
+    let fr = few.results()
+    check(fr.back == 2 && fr.wrote == 4 && fr.answer == .noComparison && fr.latest.first?.day == "2027-01-04", "counted, latest first")
+    few.apply(DailyBatch(at: "", by: "", returns: few.lookFor(in: jan), looked: "2027-01-20"))
+    check(few.results().back == 2, "nobody is counted twice")
+
+    // Four weeks on.
+    let ahead = PracticeGym.ahead(read, book: DailyBook([DailyBatch(at: "", by: "", settings: s)]), from: today, seed: "practice")
+    var later = DailyBook([DailyBatch(at: "", by: "", settings: s)])
+    for b in ahead.batches { later.apply(b) }
+    let r = later.results()
+    check(ahead.today == "2027-01-20" && r.listDay == "2027-01-20", "four weeks on: \(ahead.today)")
+    if case .about(let n, _) = r.answer { check(n > 10 && n < r.back, "a best guess of what writing did: \(n) of \(r.back)") } else { check(false, "a best guess: \(r)") }
+    check(Set(later.touches.map(\.id)).count == later.touches.count, "every one has its own number")
+    check(Dictionary(grouping: later.touches.filter { $0.how != .alone }, by: \.day).values.allSatisfy { $0.count <= 20 }, "never over twenty a day")
+    print("  practice, four weeks on: wrote \(r.wrote), \(r.wroteBack) back; alone \(r.alone), \(r.aloneBack) back; \(r.answer); quiet now \(DailyPool(ahead.read, states: s.states).quietCount)")
+    check(r.rate > 0.27 && r.rate < 0.38 && r.aloneRate > 0.14 && r.aloneRate < 0.26, "an ordinary month: \(r.rate) against \(r.aloneRate)")
+    for other in ["2026-12-28", "2027-02-14", "2027-06-30"] {
+        let l = PracticeGym.list(today: other), a = PracticeGym.ahead(l, book: DailyBook([DailyBatch(at: "", by: "", settings: s)]), from: other, seed: "practice")
+        var b = DailyBook([DailyBatch(at: "", by: "", settings: s)]); for x in a.batches { b.apply(x) }
+        let o = b.results()
+        check(o.rate > 0.27 && o.rate < 0.38 && o.aloneRate > 0.14 && o.aloneRate < 0.26, "ordinary from \(other) too: \(o.rate) against \(o.aloneRate)")
+    }
+    s.compare = false
+    let none = PracticeGym.ahead(read, book: DailyBook([DailyBatch(at: "", by: "", settings: s)]), from: today, seed: "practice")
+    var lone = DailyBook([DailyBatch(at: "", by: "", settings: s)]); for b in none.batches { lone.apply(b) }
+    check(lone.results().answer == .noComparison && lone.results().back > 0, "with nobody left alone there is no guess to make")
+
+    // The guess is fair: when writing does nothing, it says so on average, over many gyms.
+    var guesses = 0.0, surely = 0
+    for g in 0..<60 {
+        var b = DailyBook([DailyBatch(at: "", by: "", settings: PracticeGym.settings)])
+        for d in 0..<14 {
+            let day = DayNumber.text(DayNumber.of(today)! + d), pl = b.plan(pool, today: day, seed: "gym\(g)")
+            b.apply(DailyBatch(at: "", by: "", touches: b.dealing(with: pl.people.filter { b.touch(of: $0, on: day) == nil }.map { sent($0, .sent, day) }, in: pl, today: day)))
+        }
+        let back = b.touches.filter { Shuffle.unit("luck\(g)|\($0.keys[0])") < 0.25 }.map { DailyReturn(touch: $0.id, day: "2027-01-10", list: "2027-02-20") }
+        b.apply(DailyBatch(at: "", by: "", returns: back, looked: "2027-02-20"))
+        let x = b.results()
+        guesses += (x.rate - x.aloneRate) / 60
+        if case .about(_, true) = x.answer { surely += 1 }
+    }
+    check(abs(guesses) < 0.03 && surely <= 8, "when writing does nothing the guess averages nothing (\(guesses)), and is rarely called sure (\(surely) of 60)")
+}
 
 print(failures == 0 ? "ALL \(passes) CHECKS PASS" : "\(failures) FAILED, \(passes) passed")
 exit(failures == 0 ? 0 : 1)

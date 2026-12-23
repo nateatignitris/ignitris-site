@@ -20,12 +20,19 @@ open build/Ignitris.app --args --preview-data trial1   # any name; each name is 
 `./build.sh --debug` builds a debug copy. The build stops if any check fails, so a version with wrong numbers or
 a broken ledger can never be packaged.
 
+`build.sh` uses the 26.5 SDK when only the Command Line Tools are installed, because version 27.3 of them leaves out
+the SwiftUI macros its own SDK needs. For a plain `swift build`, set it yourself:
+
+```bash
+export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+```
+
 You need either Apple's Command Line Tools (`xcode-select --install`) or Xcode. Xcode is recommended: it adds
 the debugger, Instruments and asset catalogs, and it is required for App Store builds.
 
 ## What the checks cover
 
-`IgnitrisChecks` runs 716 checks before every build:
+`IgnitrisChecks` runs about 1,700 checks before every build:
 
 - **The same numbers as the web demo.** `Tools/make_reference.mjs` runs the demo's own JavaScript
   (`demo/dashboard.js`) on `demo/sample_data.json` and writes `Tests/reference.json`. The Swift engine has to
@@ -36,6 +43,9 @@ the debugger, Instruments and asset catalogs, and it is required for App Store b
   and tampering must be detected.
 - **Gym setup.** Each step's answers are checked, offers are priced from the gym's own dues and fee, and a
   number with an extra digit (6,405,949 members, $39,000 dues) is caught before it can skew prices.
+- **The three screens.** Who counts as having stopped, the day's twenty, who is left alone, what each message says,
+  who came back, and that the guess of what writing did averages nothing when writing does nothing. Also that an inbox
+  a household shares hears once, and that nobody is offered a discount at a location whose state isn't known.
 - **Member lists.** Exports from Mindbody, ABC Fitness, Glofox and spreadsheets are read, matched to the right
   columns, and refused when they are empty or unreadable.
 
@@ -46,21 +56,35 @@ the debugger, Instruments and asset catalogs, and it is required for App Store b
 2. **Sign in.** With a gym set up, Ignitris asks for Touch ID or the Mac's password, so someone else at the front
    desk can't open members' details. There are no Ignitris passwords to forget. It can be turned off in
    Settings, and ⇧⌘L locks Ignitris at any time. The eyes follow the pointer on this page.
-3. **Welcome** (first launch only). What Ignitris does in three lines, then "Set Up Your Gym" or "Look Around a
-   Sample Gym First".
-4. **Gym setup.** Four short steps, saved as you go: the gym, where member records live (and the member list if
-   it's to hand), offers and limits, then check and start.
-5. **The workspace.** Getting started, Members and Your setup for a real gym; Overview, Programs, People,
-   Approvals, Data and Report for the sample. A gym with results opens on the Overview: a slim rail of icons, a
-   top bar with the gym and your photo, what intro offers have earned over a range you choose, the day's offer
-   decisions on any day you pick, and the programs.
+3. **The first page.** Drop in the member list the gym's system gives, or try a practice gym. For a list of its own
+   there are three short questions a list doesn't answer: the gym's name, its price and its state.
+4. **Who's leaving.** How many members have stopped coming in, what they still pay a month, and where.
+5. **Write today.** Twenty people a day, best chances first: the list on the left, the message on the right. Send,
+   Skip, or Send all. Someone with no email gets a phone script instead.
+6. **Who came back.** With each newer list: who has been in since, and a guess of how many came because of the
+   message, from the 1 in 5 left alone.
+
+The three screens are in `Sources/Ignitris/Desk/`, and what they work out is in `IgnitrisCore/Daily.swift` and
+`DailyWords.swift`. The earlier screens (setup with the gym finder, the sample's Overview, Programs and Approvals, win-backs)
+are still in the code but nothing in the app opens them.
+
+**How emails go out.** Through Mail on this Mac, from an address the gym already has there: `Desk/Mailer.swift` asks
+Mail to make a message and send it. The sandbox permission covers writing and sending and nothing else in Mail, and
+macOS asks the person the first time. Each email waits six seconds and can be cancelled. An email is written down as
+sent once Mail has taken it. When Mail doesn't say, it is written down as sent too, and the person can say it didn't go:
+better one email too few than the same one twice. Just before each one leaves, `DailyBook.mayEmail` looks once more that
+nobody at that address asked to stop or heard from the gym in the last 90 days. A gym that doesn't use Mail can have each message opened in its own email program
+instead. The practice gym, `--preview-data` and `--snapshot` never send anything.
 
 A member list can also be opened by dropping a CSV on the Ignitris icon in the Dock, or with Open With in
 Finder. If Ignitris is locked, the file waits until someone signs in.
 
 ## How it looks
 
-The sample workspace and the gym setup workspace share a graphite window, top bar and icon rail. The active destination and decisions waiting for approval use blue. Stage and status colors have text labels.
+The three screens and the first page are light: a pale ground, white sheets, one blue, Geist in regular and medium,
+and big targets. Their colours, buttons and fields are in `Desk/DeskLook.swift`.
+
+The earlier screens look different. The sample workspace and the gym setup workspace share a graphite window, top bar and icon rail. The active destination and decisions waiting for approval use blue. Stage and status colors have text labels.
 
 The app bundles Geist and Geist Mono. Numeric figures lead each results panel, with lighter text for supporting amounts and dates. Compact windows scroll and the larger text settings can stack the Overview panels. The printed report uses two US Letter pages with a white background.
 
@@ -75,7 +99,12 @@ A debug build can draw each screen into a PNG without anyone clicking through th
     swift build --product Ignitris
     .build/debug/Ignitris --snapshot /tmp/ignitris-shots [--only overview,people] [--width 1080 --height 700] [--text 0...3]
 
-It uses its own throwaway data, never real data, and is left out of release builds (`Snapshot.swift`).
+It uses its own throwaway data, never real data, and is left out of release builds (`Snapshot.swift`). The three
+screens are the scenes that start with `desk-`.
+
+To click through them in the real window, on practice data and with a stand-in for Mail (the release build can do this too):
+
+    .build/debug/Ignitris --preview-data desk --ui-click-test desk [--part practice|own|sending] --pictures /tmp/clicks
 
 ## How it is built
 

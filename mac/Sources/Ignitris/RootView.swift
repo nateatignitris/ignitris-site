@@ -37,7 +37,7 @@ struct RootView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: page)
         .environment(\.brandOnly, flight != nil ? .inFlight : shown)
         // The flat page under everything, so a fade between two screens never shows the desktop through.
-        .background { Theme.page.ignoresSafeArea() }
+        .background { Paper.ground.ignoresSafeArea() }
         // One character flies between screens: from where the last screen kept it to where the next one does.
         // (The spots are read in one layer and the flyer drawn in another: what is drawn in the layer that reads
         // them doesn't animate.)
@@ -71,6 +71,7 @@ struct RootView: View {
     private var place: BrandSpot? {
         if !introDone { return .intro }
         if model.setup != nil { return .setup }
+        if model.practiceDesk != nil { return .topBar }
         switch model.phase {
         case .welcome: return .welcome
         case .ready: return model.signedIn ? .topBar : .signIn
@@ -82,6 +83,7 @@ struct RootView: View {
     private var page: String {
         if !introDone { return "intro" }
         if model.setup != nil { return "setup" }
+        if model.practiceDesk != nil { return "practice" }
         switch model.phase {
         case .loading: return "loading"
         case .failed: return "failed"
@@ -94,7 +96,7 @@ struct RootView: View {
     private func glow(_ s: BrandSpot) -> Double {
         switch s {
         case .intro: 0.9
-        case .welcome, .signIn: 0.7
+        case .welcome, .signIn: 0
         case .setup: 0.35
         case .topBar, .inFlight: 0
         }
@@ -133,6 +135,8 @@ struct RootView: View {
         if model.setup != nil {
             SetupView()
                 .transition(.opacity)
+        } else if let desk = model.practiceDesk {
+            DeskView(desk: desk).transition(.opacity)
         } else {
             switch model.phase {
             case .loading:
@@ -141,17 +145,22 @@ struct RootView: View {
                     ProgressView().controlSize(.small)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(ConsoleGround(kind: .glass, grid: 0))
+                .background(Paper.ground.ignoresSafeArea())
             case .failed(let message):
                 FailureView(message: message)
             case .welcome:
                 // Fades in like every page; its eyes stay hidden until the flying character lands on them.
-                WelcomeView()
+                StartFlow()
                     .transition(.opacity)
             case .ready:
                 if !model.signedIn {
-                    SignInView()
-                        .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 1.06))))
+                    LockPage()
+                        .transition(.opacity)
+                } else if let desk = model.gymDesk {
+                    DeskView(desk: desk).transition(.opacity).zIndex(1)
+                } else if model.record?.isSample == false {
+                    // A gym set up by hand, before it ever had a member list.
+                    StartFlow().transition(.opacity)
                 } else if let ws = model.workspace {
                     Group {
                         if model.showsResults { MainView(ws: ws) } else { LiveMainView(ws: ws) }

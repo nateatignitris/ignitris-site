@@ -100,6 +100,12 @@ public enum Identity {
         if p.count >= 7 { out.append("p:\(p)|\(name)"); more.append("p:\(p)|\(loose)") }
         return out + more
     }
+
+    /// The email address in one of those keys, on its own: a household shares one, and whoever reads it reads for all.
+    public static func address(_ key: String) -> String? {
+        guard key.hasPrefix("e:"), let bar = key.lastIndex(of: "|") else { return nil }
+        return String(key[key.index(key.startIndex, offsetBy: 2)..<bar])
+    }
 }
 
 // MARK: What is stored

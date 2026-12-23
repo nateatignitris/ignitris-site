@@ -113,6 +113,14 @@ final class AppModel {
     /// The open workspace's snapshot exactly as stored. What the screens read is built on it afresh.
     private var stored: Snapshot?
 
+    // The three screens: who's leaving, write today, who came back (see Desk).
+    /// The practice gym, while it is open.
+    var practiceDesk: GymDesk?
+    /// The person's own gym, once a member list has come in.
+    var gymDesk: GymDesk?
+    /// A member list on its way in.
+    let intake = Intake()
+
     // Setup. `setup` is non-nil while the setup assistant is open; its answers are saved to disk as they change.
     var setup: GymSetup? { didSet { if setup != nil { draftChanged() } } }
     var setupTable: MemberTable?
@@ -153,6 +161,10 @@ final class AppModel {
         return false
     }
     /// Test data opened with `--preview-data` lives in its own throwaway folder and needs no sign-in.
+    /// Finds the gym's locations by its name on "Where are your gyms?". Kept here so going back and forth in setup
+    /// doesn't start it again.
+    let locationFinder = LocationFinder()
+
     static let isSnapshot = CommandLine.arguments.contains("--snapshot")
     static let isPreview = CommandLine.arguments.contains("--preview-data") || isSnapshot
     /// Settings › Ask for Touch ID or your Mac password when Ignitris opens. On unless turned off.
@@ -267,6 +279,8 @@ final class AppModel {
     func enter() {
         signInMessage = nil
         withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { signedIn = true }
+        // Midnight may have passed while it was locked.
+        gymDesk?.newDay()
         if let urls = fileFromFinder {
             fileFromFinder = nil
             openFromFinder(urls)
@@ -291,11 +305,15 @@ final class AppModel {
             let store = try Store(url: Self.dataDirectory.appendingPathComponent("Ignitris.sqlite"))
             self.store = store
             allWorkspaces = try store.workspaces()
-            if let rec = try store.activeWorkspace() {
+            let active = try store.activeWorkspace()
+            if let rec = active, sampleIfEmpty || !rec.isSample {
                 try open(rec, in: store)
             } else if sampleIfEmpty {
                 try open(createSample(in: store), in: store)
+            } else if let live = newestLive {
+                try open(live, in: store)
             } else {
+                // No gym of their own yet. A sample gym from an earlier Ignitris stays stored and isn't opened.
                 phase = .welcome
             }
             store.backupIfDue(to: Self.backupsDirectory)
@@ -350,6 +368,7 @@ final class AppModel {
         ledger = try store.verify(rec)
         allWorkspaces = try store.workspaces()
         if workspace?.programs[programID] == nil { programID = snap.programs.first?.id ?? "" }
+        try openDesk(rec, in: store, snapshot: snap, read: read)
         phase = .ready
         startWatchingLists()
     }

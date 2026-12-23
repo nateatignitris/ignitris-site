@@ -135,11 +135,31 @@ public struct ProgramInfo: Sendable {
     public let mature: Int
 }
 
-/// A location found by searching for it: its address as one line, and its spot on the map.
+/// A location found by searching for it: its address as one line, and its spot on the map. One found by the
+/// location finder also keeps the id it was found under, its town, state and country apart, where it was found and
+/// the other names it goes by, so a later search and a member file's location column can be matched to it.
 public struct SetupPlace: Codable, Sendable, Equatable {
     public var address: String
     public var latitude: Double?
     public var longitude: Double?
+    /// The finder's id for it (see `FoundSite.id`). Kept as it is through later searches.
+    public var siteID: String?
+    public var street: String?
+    public var city: String?
+    /// The state or province as written: "AZ".
+    public var state: String?
+    public var postalCode: String?
+    public var country: String?
+    /// Where it was found: "website", "appleMaps".
+    public var sources: [String]?
+    /// Each source's own id for it, so a later search knows it however its address is written.
+    public var sourceIDs: [String: String]?
+    /// Other names it goes by in a member file's location column: "Gilbert", "Life Time Gilbert".
+    public var aliases: [String]?
+    /// Its page on the gym's website.
+    public var page: String?
+    /// "upcoming" when it was added before opening; nil when open.
+    public var status: String?
 
     public init(address: String, latitude: Double? = nil, longitude: Double? = nil) {
         self.address = address
@@ -472,7 +492,67 @@ extension GymSetup {
     public static func placeFits(title: String, address: String, typed: String) -> Bool {
         let wanted = words(typed), name = words(title), where_ = words(address)
         func starts(_ list: [String], _ w: String) -> Bool { list.contains { $0.hasPrefix(w) } }
-        return wanted.contains { starts(name, $0) } && wanted.allSatisfy { starts(name, $0) || starts(where_, $0) }
+        if wanted.contains(where: { starts(name, $0) }) && wanted.allSatisfy({ starts(name, $0) || starts(where_, $0) }) { return true }
+        // Words run together or split apart: "lifetime fit" fits Life Time, "cross fit" CrossFit. Some words typed,
+        // run together, start the name's words run together from one of them; each word left over is in the name or
+        // the address, or only says what kind of place it is ("fit", "gym").
+        let n = wanted.count
+        guard n > 0 else { return false }
+        let tails = name.indices.map { name[$0...].joined() }
+        for i in 0..<n {
+            for j in (i + 1)...n {
+                let run = wanted[i..<j].joined()
+                guard run.count >= 3, tails.contains(where: { $0.hasPrefix(run) }) else { continue }
+                let rest = wanted[..<i] + wanted[j...]
+                if rest.allSatisfy({ starts(name, $0) || starts(where_, $0) || isKindWord($0) }) { return true }
+            }
+        }
+        return false
+    }
+
+    /// A word typed after a gym's name that only says what kind of place it is, or the start of one: "fit" of
+    /// fitness, "gym", "club". Three letters at least, so a name's own short words never count.
+    public static func isKindWord(_ w: String) -> Bool {
+        w.count >= 3 && kindWords.contains { $0.hasPrefix(w) }
+    }
+    static let kindWords = ["fitness", "gym", "gyms", "club", "clubs", "health", "athletic", "athletics", "center", "centre",
+                            "studio", "studios", "sports", "wellness", "the"]
+
+    /// Or a place listed under another name whose website is the name typed, with the rest of what was typed in its
+    /// address: "Club Fitness Fenton MO" fits Club Elite, 739 Gravois Bluffs Blvd, Fenton, MO, of clubfitness.us.
+    public static func siteFits(site: String?, address: String, typed: String) -> Bool {
+        guard let site, !site.isEmpty else { return false }
+        let name = FoundSites.siteName(FoundSites.domain(site)).filter { $0.isLetter || $0.isNumber }
+        let wanted = words(typed)
+        guard name.count >= 6 else { return false }
+        var joined = "", k = 0
+        while k < wanted.count, joined.count < name.count { joined += wanted[k]; k += 1 }
+        guard joined == name else { return false }
+        let place = words(address)
+        return wanted[k...].allSatisfy { w in place.contains { $0.hasPrefix(w) } || isKindWord(w) }
+    }
+
+    /// The words typed that spell a place's website, as typed: "Club Fitness" of "Club Fitness Fenton MO" for
+    /// clubfitness.us. Nil when the typing doesn't start with it.
+    public static func typedSiteName(site: String?, typed: String) -> String? {
+        guard let site, !site.isEmpty else { return nil }
+        let name = FoundSites.siteName(FoundSites.domain(site)).filter { $0.isLetter || $0.isNumber }
+        guard name.count >= 6 else { return nil }
+        let tokens = typed.split(whereSeparator: \.isWhitespace).map(String.init)
+        var joined = "", k = 0
+        while k < tokens.count, joined.count < name.count { joined += words(tokens[k]).joined(); k += 1 }
+        return joined == name ? tokens[..<k].joined(separator: " ") : nil
+    }
+
+    /// A name a map writes in capitals, as the owner typed it in capitals and small letters: "CLUB FITNESS" is Club
+    /// Fitness after "Club Fitness Affton". Otherwise the name as it is: "CORE 704" stays CORE 704 after "core 704".
+    public static func asTyped(_ name: String, typed: String) -> String {
+        let want = words(name)
+        let tokens = typed.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !want.isEmpty, !name.contains(where: \.isLowercase), tokens.count >= want.count,
+              tokens.prefix(want.count).map({ words($0).joined() }) == want else { return name }
+        let mine = tokens.prefix(want.count).joined(separator: " ")
+        return mine.contains(where: \.isUppercase) && mine.contains(where: \.isLowercase) ? mine : name
     }
 
     /// Plain lower-case words, without accents. An apostrophe joins: "Gold’s Gym" is golds, gym.
@@ -512,5 +592,5 @@ extension GymSetup {
 }
 
 extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    public var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }

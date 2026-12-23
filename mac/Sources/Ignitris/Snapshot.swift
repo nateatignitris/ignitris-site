@@ -19,8 +19,8 @@ import IgnitrisStore
 @MainActor
 enum ScreenShots {
     static let all = ["intro", "welcome", "signin", "overview", "programs", "people", "person", "approvals", "data", "report",
-                      "setup1", "setup2", "setup3", "setup4", "places", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb",
-                      "change-offer", "reimport", "overview-popups"] + winbackScenes + driftingScenes + ["own-settings"]
+                      "setup1", "setup2", "setup3", "setup4", "places", "finder", "finder-sheet", "finder-choose", "click", "click-single", "start", "members-empty", "members", "yoursetup", "settings", "failure", "orb",
+                      "change-offer", "reimport", "overview-popups"] + winbackScenes + driftingScenes + ["own-settings"] + deskScenes
 
     /// A gym's win-backs, in the order they happen. Each scene takes the made-up gym as far as it needs and no
     /// further, so they are drawn in this order. The last one moves the clock on a month: keep them at the end.
@@ -44,6 +44,11 @@ enum ScreenShots {
     private static let driftingStage = ["drifting-off": 1, "drifting": 2, "drifting-offers": 3, "drifting-desk": 4,
                                         "drifting-waiting": 5, "own-overview-drifting": 5, "start-drifting": 5, "drifting-results": 6,
                                         "own-overview-drifted": 6]
+
+    /// The three screens and the way in to them, on the practice gym and then on a gym of its own with a made-up list.
+    static let deskScenes = ["desk-start", "desk-system", "desk-columns", "desk-name", "desk-price", "desk-state", "desk-lock",
+                             "desk-leaving", "desk-write", "desk-typed", "desk-offer", "desk-call", "desk-place", "desk-check", "desk-sending", "desk-sent", "desk-undo", "desk-all",
+                             "desk-done", "desk-back-empty", "desk-back", "desk-own", "desk-own-write", "desk-own-check", "desk-own-stuck", "desk-own-perhaps", "desk-own-state", "desk-own-details", "desk-own-back", "desk-settings", "desk-reading"]
 
     static func argument(_ name: String) -> String? {
         let a = CommandLine.arguments
@@ -123,6 +128,91 @@ enum ScreenShots {
                 SetupScene.pick = Int(argument("--pick") ?? "")
                 view = AnyView(SetupView())
                 wait = 1.2
+            case "finder", "finder-sheet", "finder-choose":
+                // The location finder with made-up answers (it never goes online here): the line on "Where are your
+                // gyms?" once it has finished, the sheet to choose from, and the question of which business it is.
+                model.signedIn = true
+                var s = filledSetup(owner: model.actor)
+                s.locations = []; s.places = nil
+                let sites = FinderSamples.sites
+                s.addFound([sites[0]], brand: "Riverside Strength")
+                s.step = .gym
+                s.reached = .review
+                model.setup = s
+                let f = model.locationFinder
+                if scene == "finder-choose" {
+                    f.fill(brand: "Riverside Strength", sites: FinderSamples.rivals, web: [], areas: 2, stage: .choosing,
+                           brands: FoundSites.brands(FinderSamples.rivals, brand: "Riverside Strength"))
+                } else if let path = argument("--finder-json"), let data = FileManager.default.contents(atPath: path),
+                          let real = try? JSONDecoder().decode([FoundSite].self, from: data) {
+                    // A real search's results, saved by `--find-locations … --json`: --finder-brand "Life Time"
+                    // --finder-web lifetime.life:230 --finder-areas 1450
+                    // The website's own counts, saved beside the results, when the search had them.
+                    let counts = FileManager.default.contents(atPath: path + ".counts.json")
+                        .flatMap { try? JSONDecoder().decode([String: Int].self, from: $0) } ?? [:]
+                    let web = argument("--finder-web").map { w -> [LocationFinder.WebRead] in
+                        let p = w.split(separator: ":")
+                        return [LocationFinder.WebRead(site: String(p[0]), state: .done, listed: Int(p.last ?? "") ?? 0, read: Int(p.last ?? "") ?? 0,
+                                                       counts: counts)]
+                    } ?? []
+                    s.locations = []; s.places = nil
+                    model.setup = s
+                    f.fill(brand: argument("--finder-brand") ?? "Life Time", sites: real, web: web,
+                           areas: Int(argument("--finder-areas") ?? "") ?? 0, stage: .finished)
+                    // `--finder-near IL`: an owner in Illinois, whose state comes first.
+                    if let near = argument("--finder-near") { f.debugHome(states: [near.uppercased()], point: nil) }
+                } else {
+                    f.fill(brand: "Riverside Strength", sites: sites,
+                           web: [LocationFinder.WebRead(site: "riversidestrength.com", state: .done, listed: 9, read: 9)],
+                           areas: 6, stage: .finished)
+                }
+                if scene == "finder" {
+                    SetupScene.page = 1
+                    SetupScene.typing = ""
+                    view = AnyView(SetupView())
+                } else {
+                    size = CGSize(width: 760, height: 760)
+                    let binding = Binding(get: { model.setup ?? GymSetup() }, set: { model.setup = $0 })
+                    view = AnyView(FinderSheet(setup: binding, finder: f).background(Theme.card))
+                }
+                wait = 1.0
+            case "click", "click-many", "click-single":
+                // "Where are your gyms?" once the owner has clicked one of their gyms in the search: it is in their
+                // list and lit, and the other locations found for its business stand beside it, not added. Real
+                // results: --finder-json (from `--find-locations … --json`) --finder-brand "Chuze Fitness"
+                // --finder-web chuzefitness.com:60. --click-at "Main St" picks the one clicked, --click-focus "Elm"
+                // lights another, --click-reveal 5 shows only the first five found, --click-stage finding.
+                model.signedIn = true
+                var s = filledSetup(owner: model.actor)
+                s.locations = []; s.places = nil
+                var all = FinderSamples.sites.filter { $0.status == .open }
+                var brand = "Riverside Strength"
+                if let path = argument("--finder-json"), let data = FileManager.default.contents(atPath: path),
+                   let real = try? JSONDecoder().decode([FoundSite].self, from: data) {
+                    all = real
+                    brand = argument("--finder-brand") ?? brand
+                }
+                if scene == "click-single" { all = Array(all.prefix(1)) }
+                s.business = brand
+                let open = all.filter { $0.status == .open }
+                let anchor = argument("--click-at").flatMap { k in open.first { $0.street.localizedCaseInsensitiveContains(k) || $0.city.localizedCaseInsensitiveContains(k) } } ?? open.first ?? all[0]
+                let name = s.addPlace(title: anchor.name, address: anchor.address) ?? anchor.name
+                s.step = .gym
+                s.reached = .review
+                model.setup = s
+                model.placeFound(title: anchor.name, address: anchor.address, site: anchor)
+                let f = model.locationFinder
+                let web = argument("--finder-web").map { w -> [LocationFinder.WebRead] in
+                    let p = w.split(separator: ":")
+                    return [LocationFinder.WebRead(site: String(p[0]), state: .done, listed: Int(p.last ?? "") ?? 0, read: Int(p.last ?? "") ?? 0)]
+                } ?? (anchor.website.map { [LocationFinder.WebRead(site: $0, state: .done, listed: open.count, read: open.count)] } ?? [])
+                f.fill(brand: brand, sites: all, web: web, areas: open.count, stage: argument("--click-stage") == "finding" ? .finding : .finished)
+                let focus = argument("--click-focus").flatMap { k in f.found.first { $0.status == .open && ($0.street.localizedCaseInsensitiveContains(k) || $0.city.localizedCaseInsensitiveContains(k) || $0.name.localizedCaseInsensitiveContains(k)) }?.id }
+                f.debugAnchor(anchor, focus: focus ?? LocationFinder.listKey(name), reveal: Int(argument("--click-reveal") ?? ""))
+                SetupScene.page = 1
+                SetupScene.typing = ""
+                view = AnyView(SetupView())
+                wait = 1.0
             case "start", "members-empty", "members", "yoursetup":
                 if !liveReady {
                     model.discardSetup()
@@ -316,6 +406,11 @@ enum ScreenShots {
                 model.remindWhenDue = true
                 size = CGSize(width: 560, height: 1000)
                 view = AnyView(SettingsView())
+            case _ where scene.hasPrefix("desk-"):
+                await deskScene(scene, model)
+                if scene == "desk-settings" { size = CGSize(width: 540, height: 420); view = AnyView(DeskSettings()) }
+                else if scene == "desk-lock" { view = AnyView(LockPage()) }
+                else if let d = model.desk { view = AnyView(DeskView(desk: d)) } else { view = AnyView(StartFlow()) }
             default:
                 FileHandle.standardError.write(Data("Unknown scene \(scene). Scenes: \(all.joined(separator: ", "))\n".utf8))
                 continue
@@ -410,6 +505,94 @@ enum ScreenShots {
         }
     }
 
+    /// Takes the gym as far as a scene needs. Each scene stands alone, so they can be drawn in any order.
+    private static func deskScene(_ scene: String, _ model: AppModel) async {
+        model.appearance = .light
+        model.practiceDesk = nil
+        model.gymDesk = nil
+        model.intake.reset()
+        model.intake.system = nil
+        let i = model.intake
+        func practice() async -> GymDesk {
+            model.openPractice()
+            for _ in 0..<100 where model.practiceDesk == nil { await pause(0.05) }
+            return model.practiceDesk!
+        }
+        func own() async -> GymDesk {
+            if let url = memberFile(former: true) { model.takeLists([url]) }
+            for _ in 0..<100 where i.step != .name { await pause(0.05) }
+            i.settings.gym = "Harbor Fitness"
+            i.settings.dues = 64
+            i.settings.samePrice = false
+            i.state = "OR"
+            model.finishIntake()
+            return model.gymDesk!
+        }
+        switch scene {
+        case "desk-system": i.system = .mindbody
+        case "desk-reading": i.step = .reading("Reading 2,412 members at 6 locations")
+        case "desk-columns":
+            i.table = try? MemberTable(fileName: "People export.csv", data: Data("Who,Home,Seen,Contact\nAva Park,Riverside,2026-12-01,ava@example.com\n".utf8))
+            i.step = .columns
+        case "desk-name", "desk-price", "desk-state":
+            if let url = memberFile(former: true) { model.takeLists([url]) }
+            for _ in 0..<100 where i.step != .name { await pause(0.05) }
+            i.settings.gym = "Harbor Fitness"
+            if scene != "desk-name" { i.settings.dues = 64; i.step = .price }
+            if scene == "desk-state" { i.state = "OR"; i.step = .state }
+        case "desk-leaving": _ = await practice()
+        case "desk-write": (await practice()).write()
+        case "desk-typed":
+            let d = await practice(); d.write()
+            if let p = d.person { d.edit(p, d.text(p) + "\n\nPS. The rowing machines are fixed.") }
+        case "desk-offer":
+            let d = await practice(); d.write()
+            if let p = d.plan.people.first(where: { $0.quit && $0.byEmail }) { d.select(p.id) }
+        case "desk-call":
+            let d = await practice(); d.write()
+            if let p = d.plan.people.first(where: { !$0.byEmail }) { d.select(p.id) }
+        case "desk-place": let d = await practice(); d.write(d.pool.places.first?.name ?? "")
+        case "desk-check": let d = await practice(); d.write(); d.send()
+        case "desk-sending", "desk-sent", "desk-undo", "desk-all", "desk-done":
+            let d = await practice(); d.write()
+            var s = d.settings; s.checked = true; d.change(s)
+            let first = d.person?.id
+            d.send()
+            if scene == "desk-sending" { break }
+            d.release(); await pause(0.3)
+            if scene == "desk-sent", let first { d.select(first) }
+            if scene == "desk-undo" { d.skip() }
+            if scene == "desk-all" { d.askAll() }
+            if scene == "desk-done" {
+                d.sendAll(); d.release(); await pause(0.5)
+                while let p = d.person, d.mark(p) == nil { d.called() }
+            }
+        case "desk-back-empty": (await practice()).page = .back
+        case "desk-back":
+            let d = await practice(); d.page = .back; d.skipAhead()
+            for _ in 0..<200 where d.working || d.results.listDay == nil { await pause(0.05) }
+        case "desk-own": _ = await own()
+        case "desk-own-write": (await own()).write()
+        case "desk-own-check": let d = await own(); d.write(); d.send()
+        case "desk-own-stuck":
+            let d = await own(); d.write()
+            d.stuck = Mailer.stuck(Mailer.Failure(number: -1743, message: ""), first: "Ava")
+        case "desk-own-perhaps":
+            let d = await own()
+            d.write()
+            d.stuck = Mailer.stuck(Mailer.Failure(number: -1712, message: ""), first: "Ava", perhaps: ["x"])
+        case "desk-own-state":
+            let d = await own()
+            var s = d.settings
+            if let c = d.pool.clubs.first { s.states[c] = nil }
+            d.change(s)
+        case "desk-own-details": (await own()).ask = .details
+        case "desk-own-back": (await own()).page = .back
+        case "desk-lock": _ = await own()
+        default: break
+        }
+    }
+
     private static func sample(_ model: AppModel) {
         if model.setup != nil { model.closeSetup() }
         if model.store == nil { model.load() }
@@ -465,7 +648,7 @@ enum ScreenShots {
     }
 
     /// What the window server has composited for the window: the truest picture, glass and glows included.
-    private static func fromWindowServer(_ window: NSWindow) -> Data? {
+    static func fromWindowServer(_ window: NSWindow) -> Data? {
         typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
         let capture = unsafeBitCast(symbol, to: Capture.self)
@@ -475,7 +658,7 @@ enum ScreenShots {
         return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
 
-    private static func fromView(_ view: NSView) -> Data? {
+    static func fromView(_ view: NSView) -> Data? {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
         view.cacheDisplay(in: view.bounds, to: rep)
         return rep.representation(using: .png, properties: [:])
@@ -494,7 +677,7 @@ enum ScreenShots {
 
     // MARK: Made-up answers and members for the pictures
 
-    private static func filledSetup(owner: String) -> GymSetup {
+    static func filledSetup(owner: String) -> GymSetup {
         var s = GymSetup.blank(owner: owner)
         s.business = "Riverside Strength"
         s.locations = places
@@ -595,5 +778,42 @@ enum ScreenShots {
             back == 2 ? "Riverside members February.csv" : back == 1 ? "Riverside members January.csv" : "Riverside members.csv")
         do { try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8); return url } catch { return nil }
     }
+}
+
+
+/// Made-up locations for the finder's pictures.
+enum FinderSamples {
+    static func site(_ name: String, _ street: String, _ city: String, _ st: String, _ zip: String, _ lat: Double, _ lng: Double,
+                     web: Bool = true, maps: Bool = true, status: SiteStatus = .open, site: String = "riversidestrength.com",
+                     note: String? = nil) -> FoundSite {
+        let slug = (city + " " + street).lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
+        return FoundSite(name: name, street: street, city: city, region: st, postalCode: zip, country: "US", latitude: lat, longitude: lng,
+                         page: web ? "https://\(site)/locations/\(slug)" : nil, website: maps ? site : nil, status: status,
+                         sources: (web ? [SiteSource.website] : [SiteSource]()) + (maps ? [SiteSource.appleMaps] : [SiteSource]()), note: note)
+    }
+    static let sites: [FoundSite] = [
+        site("Riverside Strength Mill Pond", "2218 NW Mill Pond Rd", "Portland", "OR", "97210", 45.531, -122.700),
+        site("Riverside Strength Water Ave", "410 SE Water Ave", "Portland", "OR", "97214", 45.519, -122.665),
+        site("Riverside Strength Hawthorne", "3301 SE Hawthorne Blvd", "Portland", "OR", "97214", 45.512, -122.630),
+        site("Riverside Strength Beaverton", "12600 SW Crescent St", "Beaverton", "OR", "97005", 45.487, -122.801, maps: false),
+        site("Riverside Strength Harbor", "955 Harbor Way", "Vancouver", "WA", "98660", 45.620, -122.680),
+        site("Riverside Strength Fremont", "3410 Fremont Ave N", "Seattle", "WA", "98103", 47.650, -122.350),
+        site("Riverside Strength SoDo", "1700 1st Ave S", "Seattle", "WA", "98134", 47.588, -122.334),
+        site("Riverside Strength Boise", "820 W Main St", "Boise", "ID", "83702", 43.616, -116.204),
+        site("Riverside Strength Tacoma", "1901 Pacific Ave", "Tacoma", "WA", "98402", 47.244, -122.437, maps: false, status: .upcoming,
+             note: "Its page says it hasn’t opened yet"),
+        site("Riverside Strength", "4010 Commercial St SE", "Salem", "OR", "97302", 44.905, -123.040, web: false, status: .uncertain,
+             note: "On Apple Maps but not on riversidestrength.com’s list"),
+        site("Riverside Strength & Conditioning", "3610 Central Ave", "Riverside", "CA", "92506", 33.950, -117.390, web: false,
+             status: .unrelated, site: "riversidesc.com", note: "Its listing points to riversidesc.com"),
+    ]
+    static let rivals: [FoundSite] = [
+        site("Riverside Strength", "2218 NW Mill Pond Rd", "Portland", "OR", "97210", 45.531, -122.700, web: false),
+        site("Riverside Strength", "955 Harbor Way", "Vancouver", "WA", "98660", 45.620, -122.680, web: false),
+        site("Riverside Strength", "3410 Fremont Ave N", "Seattle", "WA", "98103", 47.650, -122.350, web: false),
+        site("Riverside Strength & Conditioning", "3610 Central Ave", "Riverside", "CA", "92506", 33.950, -117.390, web: false, site: "riversidesc.com"),
+        site("Riverside Strength Club", "88 River St", "Hoboken", "NJ", "07030", 40.740, -74.030, web: false, site: "riversidestrengthclub.com"),
+        site("Riverside Strength Club", "12 Grand St", "Jersey City", "NJ", "07302", 40.716, -74.040, web: false, site: "riversidestrengthclub.com"),
+    ]
 }
 #endif

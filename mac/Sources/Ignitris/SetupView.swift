@@ -138,7 +138,7 @@ struct SetupView: View {
 
     @ViewBuilder private func picture(_ s: GymSetup, page pg: Int) -> some View {
         switch s.step {
-        case .gym: GymPicture(setup: s, draft: draftLocation, preview: model.setupTable == nil ? nil : model.setupPreview)
+        case .gym: GymPicture(setup: s, draft: draftLocation, preview: model.setupTable == nil ? nil : model.setupPreview, onLocations: pg == 1)
         case .members: MembersPicture(setup: s, table: model.setupTable, preview: model.setupPreview, reading: model.readingFile)
         default: OffersPicture(setup: s, part: pg)
         }
@@ -203,14 +203,13 @@ struct SetupView: View {
     }
 }
 
-#if DEBUG
-/// Set by a `--snapshot` scene to open setup at a question with something typed, as `--page` and `--typing` do.
+/// Set by a `--snapshot` scene, or the click test, to open setup at a question with something typed, as `--page`
+/// and `--typing` do. Never set otherwise.
 @MainActor enum SetupScene {
     static var page: Int?
     static var typing: String?
     static var pick: Int?
 }
-#endif
 
 /// For pictures drawn by `--snapshot` in a debug build: `--page 0…3` opens the step at that question, and
 /// `--spot dues` (or fee, stay, members, locations, limit, share, file, system) draws the picture as it is while
@@ -229,23 +228,17 @@ struct SetupView: View {
     }
 
     static var page: Int {
-        #if DEBUG
         if let p = SetupScene.page { return p }
-        #endif
         return (argument("--page") ?? argument("--part")).flatMap { Int($0) }.map { max(0, min($0, GymSetup.programIDs.count)) } ?? 0
     }
 
     static var typing: String? {
-        #if DEBUG
         if let t = SetupScene.typing { return t }
-        #endif
         return argument("--typing")
     }
 
     static var pick: Int? {
-        #if DEBUG
         if let p = SetupScene.pick { return p }
-        #endif
         return argument("--pick").flatMap { Int($0) }
     }
 
@@ -364,7 +357,7 @@ enum SetupPages {
         switch step {
         case .gym:
             return ["The name your members know, and who you are.",
-                    "Search for each one, or type the name your staff use. Press Return after each.",
+                    "Choose them from what Ignitris finds by your name, or add them one at a time.",
                     "Rough numbers are fine. They set what a new member is worth to you."][safe: page] ?? ""
         case .members:
             return page == 0 ? "Ignitris reads your members from it. You can change this later."
@@ -711,10 +704,18 @@ struct LocationsEditor: View {
     /// What is being typed for the next location, for the drawing beside the form.
     var draft: Binding<String>? = nil
     @Environment(AppModel.self) private var model
+    @State private var bulk = false
+    @State private var finding = false
+    @State private var locationFilter = ""
     @State private var newName = SetupDebug.typing ?? ""
     @State private var search = PlaceSearch()
-    /// The place Return adds. nil adds the name as typed.
+    /// The row the arrows are on: a place's id, or `asTyped` for the name as typed. nil until an arrow is pressed:
+    /// Return then adds a place only when it is sure which one is meant (`ReturnKey`), and otherwise says why.
     @State private var picked: String? = nil
+    /// Return was pressed before Apple Maps answered: it waits a moment for the answer.
+    @State private var waiting = false
+    /// Return found no place it could be sure of, and the list says why. Nothing was added.
+    @State private var asking: ReturnKey.Why? = nil
     /// Escape puts the list away until the next letter.
     @State private var hidden = false
     /// The pointer is on the list, so a click there lands even if the box gives up the cursor first.
@@ -725,10 +726,66 @@ struct LocationsEditor: View {
     @Environment(\.textScale) private var scale
 
     private var typed: String { newName.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// The places in the list: the first few found that are not among the gym's locations yet. Once one is added
-    /// the next takes its row, so a group's gyms can be added one after the other from the same few letters.
-    private var shown: [PlaceHit] {
-        Array(search.hits.lazy.filter { setup.placeName(title: $0.title, address: $0.address) == nil }.prefix(PlaceSearch.most))
+    /// The gym's locations, with their places in the list, narrowed by the filter once there are more than ten.
+    private var shownLocations: [(offset: Int, element: String)] {
+        let all = Array(setup.locations.enumerated())
+        let f = locationFilter.trimmingCharacters(in: .whitespaces)
+        guard setup.locations.count > 10, !f.isEmpty else { return all.map { ($0.offset, $0.element) } }
+        return all.filter { i in
+            let p = setup.places?[i.element]
+            return [i.element, p?.address ?? "", p?.city ?? "", p?.state ?? ""].contains { $0.localizedCaseInsensitiveContains(f) }
+        }.map { ($0.offset, $0.element) }
+    }
+    /// The places found that are not among the gym's locations yet.
+    private var unadded: [PlaceHit] {
+        search.hits.filter { setup.placeName(title: $0.title, address: $0.address) == nil }
+    }
+    /// The places in the list: the first few of those. Once one is added the next takes its row, so a group's gyms
+    /// can be added one after the other from the same few letters.
+    private var shown: [PlaceHit] { Array(unadded.prefix(PlaceSearch.most)) }
+    /// The id of the row for the name as typed.
+    static let asTyped = ""
+    /// The places found whose names fit what was typed, of every kind, shown or not.
+    private var fits: [PlaceHit] {
+        unadded.filter { GymSetup.placeFits(title: $0.title, address: $0.address, typed: typed) }
+    }
+    /// What Return does now, with no arrow pressed.
+    private func verdict(waited: Bool) -> ReturnKey.Then {
+        ReturnKey.decide(typed: typed.count, fits: fits.map(\.gym), answered: search.answered, refused: search.refused,
+                         more: search.more, waited: waited, confirmed: fits.count == 1 && search.confirms(fits[0].id))
+    }
+    /// The one place Return adds with no arrow pressed: the only one that fits, once Apple Maps has answered.
+    private var sure: PlaceHit? { verdict(waited: false) == .add ? fits.first : nil }
+    /// Each place's website, to show beside it when those that fit are not all one business's.
+    private var websites: [String: String] {
+        let known = fits.compactMap { h in search.sites[h.id].map { (h.id, $0) } }
+        let names = Set(known.map { $0.1.isEmpty ? "" : FoundSites.siteName($0.1) })
+        guard names.count > 1 else { return [:] }
+        return Dictionary(known.map { ($0.0, $0.1.isEmpty ? "no website" : $0.1) }, uniquingKeysWith: { a, _ in a })
+    }
+    /// The row Return adds, marked with the Return key: the one the arrows are on, or the one place that fits. nil
+    /// when Return would ask instead.
+    private var target: String? {
+        if let p = picked, p == Self.asTyped || shown.contains(where: { $0.id == p }) { return p }
+        return sure?.id
+    }
+    /// The name of what Return would add now: the place it is on, the words as typed when the arrows are on that
+    /// row, or "" for nothing.
+    private var returnAdds: String {
+        guard let id = target else { return "" }
+        return id == Self.asTyped ? typed : shown.first { $0.id == id }?.title ?? ""
+    }
+    /// Why Return added nothing, in a line over the list.
+    private func say(_ why: ReturnKey.Why) -> String {
+        switch why {
+        case .several: return "More than one place fits “\(typed)”. Click yours below."
+        case .notAGym: return "Apple Maps doesn’t list “\(fits.first?.title ?? typed)” as a gym. Click it if it’s yours."
+        case .noAnswer: return "Apple Maps isn’t answering just now. Click your gym if it’s listed, or press Return to try again."
+        case .noneFits: return shown.isEmpty
+            ? "Nothing on Apple Maps goes by “\(typed)”. To add it without an address, click “Add as typed”."
+            : "None of these goes by “\(typed)”. Click yours if it’s here, or “Add as typed” to add it without an address."
+        case .tooShort: return "Type a little more of the name."
+        }
     }
     /// The list is out from the first letter, before any place has been found: it opens with the name as typed.
     private var open: Bool { !typed.isEmpty && !hidden && (focused || onList || SetupDebug.typing != nil) }
@@ -737,11 +794,20 @@ struct LocationsEditor: View {
         // The box stays where it is as the list under it grows: type, Return, type, Return, without the box
         // moving down each time, and with the whole card under it for the list of places to drop into.
         VStack(alignment: .leading, spacing: 6) {
+            FinderLine(setup: $setup, finder: model.locationFinder, showing: $finding)
+                .sheet(isPresented: $finding) { FinderSheet(setup: $setup, finder: model.locationFinder) }
+            HStack(spacing: 4) {
+                Text("Or add them one at a time, or").textStyle(.label).foregroundStyle(Theme.muted)
+                Button("bring in a list") { focused = false; bulk = true }
+                    .buttonStyle(.link).font(.system(size: 12.5 * scale))
+            }
+            .padding(.bottom, 4)
+            .sheet(isPresented: $bulk) { ClubPicker(setup: $setup) }
             HStack(spacing: 9) {
                 Glyph("magnifyingglass", size: 13 * scale).foregroundStyle(focused ? Theme.muted : Theme.faint)
                 TextField("", text: $newName, prompt: Text(setup.locations.isEmpty ? "Search for your gym, or type its name" : "Search for another, or type its name").foregroundStyle(Theme.faint))
                     .focused($focused)
-                    .onSubmit { choose(shown.first { $0.id == picked }) }
+                    .onSubmit { submit() }
                     .onKeyPress(.downArrow) { move(1) }
                     .onKeyPress(.upArrow) { move(-1) }
                     .onKeyPress(.escape) {
@@ -752,12 +818,20 @@ struct LocationsEditor: View {
             }
             .fieldWell($focused)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { boxFrame = $0 }
+            .uiTarget("search")
             .floating(open) {
-                PlaceList(typed: typed, taken: setup.hasLocation(typed), hits: shown, picked: picked, choose: choose)
+                PlaceList(typed: typed, taken: setup.hasLocation(typed), hits: shown, picked: target, waiting: waiting, websites: websites,
+                          ask: asking.map(say), askWhy: asking?.rawValue ?? "", choose: choose)
                     .onHover { onList = $0 }
             }
             .padding(.bottom, setup.locations.isEmpty ? 0 : 6)
-            ForEach(Array(setup.locations.enumerated()), id: \.element) { i, name in
+            if setup.locations.count > 10 {
+                TextField("Filter your \(setup.locations.count) locations", text: $locationFilter)
+                    .textFieldStyle(.roundedBorder)
+            }
+            LazyVStack(spacing: 6) {
+            ForEach(shownLocations, id: \.element) { i, name in
+                let lit = model.locationFinder.focus == LocationFinder.listKey(name)
                 HStack(spacing: 10) {
                     Text(String(format: "%02d", i + 1)).eyebrow(Theme.muted)
                     SlabMark()
@@ -768,12 +842,19 @@ struct LocationsEditor: View {
                             .frame(width: 24 * scale, height: 24 * scale).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .uiTarget("remove:\(name)")
                     .help("Remove \(name)")
                     .accessibilityLabel("Remove \(name)")
                 }
                 .padding(.leading, 12).padding(.trailing, 5).padding(.vertical, 5)
-                .background(Color.fg.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
+                .background(Color.fg.opacity(lit ? 0.1 : 0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(lit ? Color.fg.opacity(0.55) : Theme.line))
+                .contentShape(Rectangle())
+                .onTapGesture { pickSaved(name) }
+                .uiTarget("saved:\(name)")
+                .accessibilityAddTraits(lit ? [.isSelected] : [])
+                .accessibilityAction(named: "Show its business’s other locations") { pickSaved(name) }
+            }
             }
             if let law = Self.stateNote(setup) {
                 Text(law).textStyle(.label).foregroundStyle(Theme.muted)
@@ -784,16 +865,26 @@ struct LocationsEditor: View {
         .frame(maxWidth: 460)
         .onChange(of: newName) { _, n in
             picked = nil
+            waiting = false
+            asking = nil
             hidden = false
             search.look(for: n)
-            draft?.wrappedValue = n
         }
-        // The drawing beside the form shows the place the arrows are on, before it is added.
-        .onChange(of: picked) { _, id in draft?.wrappedValue = shown.first { $0.id == id }?.title ?? newName }
-        // A new answer can drop the place the arrows were on. Return then goes back to the name as typed.
+        // The drawing beside the form shows the place Return would add, before it is added, captioned "Press Return
+        // to add". When Return would add nothing, it shows none.
+        .onChange(of: returnAdds, initial: true) { _, name in draft?.wrappedValue = name }
+        // Return asked, and Apple Maps has said more since: the line says what holds now. The one place that fits is
+        // marked for Return, never added unasked.
+        .onChange(of: verdict(waited: true)) { _, now in
+            guard asking != nil else { return }
+            if case .ask(let why) = now { asking = why } else { asking = nil }
+        }
+        // A new answer can drop the place the arrows were on. Return then goes back to the first that fits.
         .onChange(of: shown) { _, hits in
-            if let p = picked, !hits.contains(where: { $0.id == p }) { picked = nil }
+            if let p = picked, p != Self.asTyped, !hits.contains(where: { $0.id == p }) { picked = nil }
         }
+        // Two or more fit: their websites say which are one business's places.
+        .onChange(of: fits.map(\.id), initial: true) { _, _ in search.askSites(fits) }
         .onChange(of: open) { _, now in if !now { onList = false } }
         // A click anywhere but in the box puts the list away, so it never stays over Back and Continue. A click on
         // one of its rows has added that row by then.
@@ -804,8 +895,16 @@ struct LocationsEditor: View {
             search.warm(near: centre)
             // The gym's own name, from the question before: its gyms are then there from the first letter typed.
             search.lookAhead(for: setup.business)
+            // And every location found by that name, from its website and Apple Maps, without being asked.
+            let name = setup.business.trimmingCharacters(in: .whitespacesAndNewlines)
+            let finder = model.locationFinder
+            // Only for a gym with no list yet: one already set up is asked again only when the owner presses Find.
+            // A search the owner started by picking a location is kept while the gym's name still fits it.
+            let anchored = finder.anchor.map { FoundSites.fit($0.name, brand: name) != .none || FoundSites.fit(name, brand: finder.brand) != .none } ?? false
+            if !AppModel.isSnapshot, PlaceSearch.standIn == nil, SetupDebug.typing == nil, finder.brand != name, !anchored {
+                if name.count >= 2, setup.locations.count < 2 { finder.start(name, near: Array((setup.places ?? [:]).values)) } else { finder.reset() }
+            }
             if SetupDebug.typing != nil {
-                draft?.wrappedValue = newName
                 search.look(for: newName)
                 if let k = SetupDebug.pick, shown.indices.contains(k - 1) { picked = shown[k - 1].id }
             }
@@ -816,12 +915,13 @@ struct LocationsEditor: View {
     /// What the states the locations are in change, in a sentence or two. Nil when nothing does.
     static func stateNote(_ s: GymSetup) -> String? {
         var lines: [String] = []
-        let off = s.locations.filter { s.noWinbackOffers[$0.lowercased()] != nil }
+        let blocked = s.noWinbackOffers, notices = s.offerNotices
+        let off = s.locations.filter { blocked[$0.lowercased()] != nil }
         if !off.isEmpty {
-            let states = Array(Set(off.compactMap { s.noWinbackOffers[$0.lowercased()] })).sorted()
+            let states = Array(Set(off.compactMap { blocked[$0.lowercased()] })).sorted()
             lines.append("In \(StateRules.list(states)), a gym’s discounts must be open to everyone, so Ignitris won’t choose come-back offers person by person at \(off.joined(separator: ", ")).")
         }
-        let notice = s.locations.filter { s.offerNotices[$0.lowercased()] != nil }
+        let notice = s.locations.filter { notices[$0.lowercased()] != nil }
         if !notice.isEmpty {
             lines.append("New York’s law requires a set sentence beside an offer chosen from a person’s data. Ignitris adds it for \(notice.joined(separator: ", ")).")
         }
@@ -832,7 +932,7 @@ struct LocationsEditor: View {
     /// name when the two don't fit on one line.
     @ViewBuilder private func title(_ name: String) -> some View {
         let label = Text(name).textStyle(.body).foregroundStyle(Theme.text)
-        if let address = setup.places?[name]?.address, !address.isEmpty {
+        if let address = setup.places?[name]?.address, !address.isEmpty, address != name {
             let detail = Text(address).textStyle(.label).foregroundStyle(Theme.muted)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) { label.fixedSize(); detail.fixedSize() }
@@ -854,14 +954,56 @@ struct LocationsEditor: View {
         return (spots.map(\.0).reduce(0, +) / Double(spots.count), spots.map(\.1).reduce(0, +) / Double(spots.count))
     }
 
-    /// Down and Up go through the rows: the name as typed, then each place.
+    /// Down and Up go through the rows: each place, then the name as typed. The first Down goes to the top row.
     private func move(_ by: Int) -> KeyPress.Result {
-        let places = shown
-        guard open, !places.isEmpty else { return .ignored }
-        let rows: [String?] = [nil] + places.map(\.id)
-        let at = rows.firstIndex(of: picked) ?? 0
-        picked = rows[(at + by + rows.count) % rows.count]
+        guard open else { return .ignored }
+        let rows = shown.map(\.id) + [Self.asTyped]
+        if let at = target.flatMap({ rows.firstIndex(of: $0) }) {
+            picked = rows[(at + by + rows.count) % rows.count]
+        } else {
+            picked = by > 0 ? rows[0] : rows[rows.count - 1]
+        }
         return .handled
+    }
+
+    /// Return: the row the arrows are on, at once. With no arrow pressed it adds a place only when it is sure which
+    /// one is meant (`ReturnKey`): pressed before Apple Maps has answered, it waits for the answer, two and a half
+    /// seconds at most. Otherwise it adds nothing, never the words as typed, and the list says why.
+    private func submit() {
+        hidden = false
+        guard !waiting else { return }
+        asking = nil
+        if let p = picked, p == Self.asTyped || shown.contains(where: { $0.id == p }) {
+            choose(p == Self.asTyped ? nil : shown.first { $0.id == p })
+            return
+        }
+        // Apple Maps refused it before, or answered with nothing to go by: asked once more.
+        if search.refused || (search.answered && verdict(waited: false) == .ask(.noAnswer)) { search.retry() }
+        if settle(waited: false) { return }
+        waiting = true
+        let words = newName
+        Task {
+            let until = Date().addingTimeInterval(2.5)
+            while verdict(waited: false) == .wait, Date() < until { try? await Task.sleep(for: .milliseconds(50)) }
+            guard waiting, newName == words else { return }
+            waiting = false
+            settle(waited: true)
+        }
+    }
+
+    /// Does what Return does now: adds the one place that fits, or says why it adds nothing. False while it is
+    /// still to wait for Apple Maps.
+    @discardableResult private func settle(waited: Bool) -> Bool {
+        switch verdict(waited: waited) {
+        case .wait:
+            return false
+        case .add:
+            if let one = fits.first { choose(one) }
+        case .ask(let why):
+            asking = why
+            AccessibilityNotification.Announcement(say(why)).post()
+        }
+        return true
     }
 
     /// Adds a place from the list, or with nil the name as typed.
@@ -872,13 +1014,23 @@ struct LocationsEditor: View {
             if setup.addLocation(typed) || typed.isEmpty { newName = "" }
             return
         }
-        setup.addPlace(title: hit.title, address: hit.address)
+        let name = setup.addPlace(title: hit.title, address: hit.address) ?? setup.placeName(title: hit.title, address: hit.address) ?? hit.title
+        let words = typed
         newName = ""
-        // Where it stands comes a moment later and is kept with it. The next search then looks around there first.
-        Task {
-            guard let spot = await search.locate(hit) else { return }
-            model.placeLocated(title: hit.title, address: hit.address, latitude: spot.latitude, longitude: spot.longitude)
-        }
+        // It is lit at once. What Apple Maps knows of it comes a moment later and is kept with it; its website says
+        // which business it is, and that business's other locations appear in the drawing as they are found.
+        let search = search, model = model
+        var site = FoundSites.fromLine(name: hit.title, address: hit.address)
+        site.website = search.sites[hit.id].flatMap { $0.isEmpty ? nil : $0 }
+        let click = LocationFinder.Click(from: .search, key: LocationFinder.listKey(name), site: site, typed: words,
+                                         lookup: { await search.resolve(hit) },
+                                         learned: { got in model.placeFound(title: hit.title, address: hit.address, site: got) })
+        model.locationFinder.select(click, near: Array((model.setup?.places ?? [:]).values))
+    }
+
+    /// A location in the list was clicked: it is lit in the drawing, with its business's other locations.
+    private func pickSaved(_ name: String) {
+        model.selectSaved(name)
     }
 }
 
@@ -1122,6 +1274,7 @@ struct MembersStep: View {
                 HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Reading the file").eyebrow(Theme.text) }
             } else if let t = model.setupTable {
                 MemberFileCard(table: t, mapping: v.fieldMapping, preview: model.setupPreview, locations: v.locations,
+                               knownNames: model.setup.map { Array($0.clubNames.keys) },
                                setColumn: { model.setSetupColumn($0, $1) },
                                addLocations: { model.addLocations($0) },
                                chooseAnother: { choosing = true },
@@ -1213,6 +1366,8 @@ struct MemberFileCard: View {
     let mapping: [MemberField: Int]
     let preview: MemberRead?
     let locations: [String]
+    /// Every name the location column may use for one of them (see `GymSetup.clubNames`), lower case.
+    var knownNames: [String]? = nil
     let setColumn: (MemberField, Int?) -> Void
     var addLocations: (([String]) -> Void)? = nil
     let chooseAnother: () -> Void
@@ -1413,7 +1568,7 @@ struct MemberFileCard: View {
                 } else {
                     Finding(kind: .info, text: "No last-visit column, so Ignitris can’t yet see who has gone quiet. A list that includes last visits is worth the extra minute.")
                 }
-                let unknown = p.unknownClubs(locations)
+                let unknown = p.unknownClubs(knownNames ?? locations)
                 if !unknown.isEmpty {
                     let warning = Finding(kind: .warning, text: "\(Format.plural(unknown.count, "home location in the file isn’t", "home locations in the file aren’t")) in your list: \(unknown.prefix(4).map { "\($0.club) (\(Format.int(Double($0.count))))" }.joined(separator: ", "))\(unknown.count > 4 ? " and more" : "").")
                     if let addLocations {
@@ -2215,10 +2370,37 @@ private func drawFloor(_ ctx: inout GraphicsContext, origin: CGPoint, pitch p: C
     }
 }
 
+/// One location in the drawing: one in the owner's list, or one found for the business they picked and not added.
+struct FieldItem: Identifiable, Equatable {
+    /// `LocationFinder.listKey(name)` for one in the list; the finder's id for one found.
+    let id: String
+    let name: String
+    /// What its plate says when every location has one: its town or branch, for one found.
+    let short: String
+    let address: String
+    /// Its state or province, "IL", or "" when not known.
+    let region: String
+    let saved: Bool
+    /// For one in the list: the finder's id of the location it is, so picking it by that id lights it.
+    var foundID: String? = nil
+    /// Its town and ZIP code, so many can be drawn area by area.
+    var town = ""
+    var postal = ""
+}
+
 /// The gym's locations as slabs around Ignitris, one for each location in the list. Each has a name plate that
 /// stands clear of it on a hairline leader: above the slabs at the back, below the ones in front. The next free
 /// place is a dashed pad, and shows the name being typed. Once a member list has been read, a slab is as tall as
 /// the members it has in the list.
+///
+/// Once the owner has picked one location, the other locations found for its business stand after the list's own
+/// as low outlines on dashed pads, each joined to Ignitris: found, not theirs until they add them. The picked one is
+/// lit and named, with its address; with many, the one under the pointer is named too. Clicking any slab or plate
+/// picks it. Gyms in the list that belong to another business stand apart, in a row above the drawing.
+///
+/// Past 30 the business is drawn in groups, each a slab as tall as the locations it has, with its count: by part of
+/// the country when it is in more than 24 states, by state, then by area within a state, then by ZIP code. Clicking a
+/// group opens it, drawn the same way, with the way back above; the groups of the one picked open by themselves.
 private struct LocationField: View {
     let names: [String]
     var draft = ""
@@ -2227,13 +2409,30 @@ private struct LocationField: View {
     var showsNext = true
     /// The locations question has the cursor: the plates and the lines to them brighten.
     var bright = false
+    /// Found for the business the owner picked and not in their list, in the order they were found.
+    var previews: [FieldItem] = []
+    /// The list's own, by name in lower case: their addresses, states and the finder's ids.
+    var listed: [String: FieldItem] = [:]
+    /// In the list, but of another business than the one drawn: shown apart, never mixed in.
+    var others: [String] = []
+    /// The one lit: a `FieldItem` id, or a found id.
+    var focus: String? = nil
+    var onPick: ((String) -> Void)? = nil
     @Environment(\.textScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// How far the location added last has risen from the floor: 0 to 1.
+    /// How far the location added last, and the ones found last, have risen from the floor: 0 to 1.
     @State private var rise: CGFloat = 1
+    /// The found ones that arrived last, still rising.
+    @State private var fresh: Set<String> = []
+    /// The groups open, when there are too many to draw at once: each one's id, inside the one before.
+    @State private var path: [String] = []
+    /// The groups open are those of the one picked, and follow it as more are found. Off once the owner opens others.
+    @State private var follows = true
+    /// The slab under the pointer, named while it is there.
+    @State private var hovered: String?
 
     private struct Spot: Identifiable {
-        enum Kind { case hub, location, next }
+        enum Kind { case hub, location, preview, group, next }
         let id: Int
         let kind: Kind
         var name = ""
@@ -2245,6 +2444,16 @@ private struct LocationField: View {
         var above = true
         /// Where the middle of the plate goes, left to right.
         var plateX: CGFloat = 0
+        /// What clicking it picks.
+        var key = ""
+        var lit = false
+        var plated = false
+        /// A state with some of the list's own in it: drawn solid.
+        var solid = false
+        /// A state's code and count, under its slab when it has no plate: "TX 16".
+        var tag: (code: String, count: Int)? = nil
+        /// Its town or branch, under its slab when it has no plate.
+        var label: String? = nil
     }
 
     private struct Plan {
@@ -2257,51 +2466,178 @@ private struct LocationField: View {
         var lead: CGFloat
     }
 
-    /// Places around Ignitris, nearest first: the four beside it, the four corners, then wider rings from the back.
-    private static let cells: [(i: Int, j: Int)] = {
-        var out: [(i: Int, j: Int)] = [(-1, 0), (0, -1), (1, 0), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)]
-        for r in 2...4 {
-            var ring: [(i: Int, j: Int)] = []
-            for i in -r...r { for j in -r...r where max(abs(i), abs(j)) == r { ring.append((i, j)) } }
-            ring.sort { ($0.i + $0.j, $0.i) < ($1.i + $1.j, $1.i) }
-            out += ring
-        }
-        return out
-    }()
+    /// A group of locations drawn as one slab with its count: a part of the country, a state, an area, some ZIP codes.
+    private struct Group_: Identifiable {
+        let id: String
+        let kind: Clusters.Kind
+        let title: String
+        /// Under its slab, beside the count.
+        let short: String
+        var items: [FieldItem]
+        var saved: Int { items.filter(\.saved).count }
+    }
+
+    /// One step of the way in: all of them, then each group opened inside the one before.
+    private struct Level {
+        let title: String
+        let items: [FieldItem]
+        /// Its groups, when it has too many to draw as they are.
+        let groups: [Group_]
+    }
+
+    /// Places around Ignitris, nearest first: the four beside it, then outwards in the shape of the space there is,
+    /// so many places fill a wide drawing sideways and a tall one upwards. Each ring goes from the back to the front.
+    private static func cells(aspect: CGFloat) -> [(i: Int, j: Int)] {
+        let wide = min(max(aspect, 0.8), 2.2)
+        var out: [(i: Int, j: Int, key: CGFloat, y: Int, x: Int)] = []
+        for i in -7...7 { for j in -7...7 where i != 0 || j != 0 {
+            let x = CGFloat(i - j) * Iso.cx, y = CGFloat(i + j) * Iso.cy
+            // Half a step's grace, so a ring is whole before the next begins.
+            out.append((i, j, (max(abs(x) / wide, abs(y)) * 2).rounded(.up), i + j, i - j))
+        } }
+        return out.sorted { ($0.key, $0.y, $0.x) < ($1.key, $1.y, $1.x) }.map { ($0.i, $0.j) }
+    }
+    /// The most places around Ignitris.
+    private static let mostCells = 80
+    /// The eight beside Ignitris, for a few: the four beside it, then the four corners.
+    private static let near: [(i: Int, j: Int)] = [(-1, 0), (0, -1), (1, 0), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)]
+
+    /// The most of the list's own drawn as slabs, with nothing found beside them. Past it, in groups.
+    static let mostSlabs = 24
+    /// With found ones beside the list's own, the most drawn as slabs. Past it, in groups.
+    static let mostWithFound = Clusters.mostShown
+    /// The most with a name plate each. Past it, only the one picked and the one under the pointer are named.
+    static let mostNamed = 13
 
     private var typing: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private func plan(_ size: CGSize) -> Plan {
-        let shown = Array(names.prefix(Self.cells.count - 1))
-        let used = shown.count + (showsNext ? 1 : 0)
-        let named = used <= 4
+    private func item(_ name: String) -> FieldItem? { listed[name.lowercased()] }
+    private func key(_ name: String) -> String { item(name)?.id ?? LocationFinder.listKey(name) }
+    private func isLit(_ i: FieldItem) -> Bool { focus != nil && (focus == i.id || focus == i.foundID) }
+    private func isLit(saved name: String) -> Bool {
+        guard let focus else { return false }
+        if let i = item(name) { return isLit(i) }
+        return focus == LocationFinder.listKey(name)
+    }
+
+    /// The list's own, as drawn.
+    private var mine: [FieldItem] {
+        names.map { n in item(n) ?? FieldItem(id: LocationFinder.listKey(n), name: n, short: n, address: "", region: "", saved: true) }
+    }
+
+    /// Too many to draw at once: drawn in groups.
+    private var clustered: Bool { names.count + previews.count > (previews.isEmpty ? Self.mostSlabs : Self.mostWithFound) }
+
+    /// The most drawn as they are among these.
+    private func limit(_ items: [FieldItem]) -> Int { items.contains { !$0.saved } ? Self.mostWithFound : Self.mostSlabs }
+
+    /// These in groups, when there are too many to draw: the one lit first, then those with the list's own, then the
+    /// biggest. None when they fit.
+    private func split(_ items: [FieldItem]) -> [Group_] {
+        let places = items.map { Clusters.Place(region: $0.region, town: $0.town, postal: $0.postal) }
+        return Clusters.split(places, limit: limit(items))
+            .map { c in Group_(id: c.id, kind: c.kind, title: c.title, short: c.short, items: c.members.map { items[$0] }) }
+            .sorted { a, b in
+                let la = a.items.contains(where: isLit), lb = b.items.contains(where: isLit)
+                if la != lb { return la }
+                if (a.saved > 0) != (b.saved > 0) { return a.saved > 0 }
+                if a.items.count != b.items.count { return a.items.count > b.items.count }
+                return a.title < b.title
+            }
+    }
+
+    /// All of them, then each group open, as far as the groups open are still there.
+    private var levels: [Level] {
+        let all = mine + previews
+        var out = [Level(title: "All \(Format.int(Double(all.count)))", items: all, groups: clustered ? split(all) : [])]
+        for id in path {
+            guard let g = out.last?.groups.first(where: { $0.id == id }) else { break }
+            out.append(Level(title: g.title, items: g.items, groups: split(g.items)))
+        }
+        return out
+    }
+
+    /// Opens the groups of the one picked, or closes groups that are no longer there.
+    private func openLit() {
+        guard clustered else { path = []; follows = true; return }
+        // The one picked is drawn where the owner has opened: they stay there.
+        if !path.isEmpty, let here = levels.last, here.groups.isEmpty, here.items.contains(where: isLit) { return }
+        // Otherwise the business is shown whole, its groups shut, the one holding the picked location marked.
+        path = []
+        follows = true
+    }
+
+    /// More found, or the list changed: the groups of the one picked open again, unless the owner has opened others.
+    private func refollow() {
+        if follows || !clustered { openLit(); return }
+        let valid = levels.count - 1
+        if valid < path.count { path = Array(path.prefix(valid)) }
+    }
+
+    private func plan(_ size: CGSize, shown all: [String], ghosts allGhosts: [FieldItem], groups allGroups: [Group_], nextPad: Bool) -> Plan {
+        let most = Self.mostCells
+        let shown = Array(all.prefix(most - 1))
+        let ghosts = Array(allGhosts.prefix(max(0, most - 1 - shown.count)))
+        let groups = Array(allGroups.prefix(max(0, most - 1 - shown.count - ghosts.count)))
+        let next = nextPad && showsNext && (ghosts.isEmpty || !typing.isEmpty) && shown.count + ghosts.count < most
+        // Up to a handful sit round Ignitris as they always have; more take the shape of the drawing.
+        let cells = shown.count + ghosts.count + groups.count + (next ? 1 : 0) <= Self.near.count ? Self.near
+            : Self.cells(aspect: size.width / max(size.height, 1) * 0.92)
+        let used = shown.count + ghosts.count + groups.count + (next ? 1 : 0)
+        // Found ones and states have short plates (a town, a branch, a state), so a dozen fit with their names.
+        let named = used <= (ghosts.isEmpty && groups.isEmpty ? 4 : Self.mostNamed + 1)
         let top = shown.compactMap { counts[$0.lowercased()] }.max() ?? 0
-        let captioned = named && top > 0
+        let captioned = named && (top > 0 || !groups.isEmpty)
+        let litSaved = shown.firstIndex { isLit(saved: $0) }
+        let litGhost = ghosts.firstIndex { isLit($0) }
+        let litGroup = groups.firstIndex { $0.items.contains(where: isLit) }
+        let under: (String) -> Bool = { hovered != nil && $0 == hovered }
+        let anyLit = litSaved != nil || litGhost != nil || litGroup != nil || hovered != nil
+        let biggest = CGFloat(groups.map(\.items.count).max() ?? 1)
         // Everything is first laid out with one unit between places, to see how much room the drawing needs.
-        struct Unit { let kind: Spot.Kind; let k: Int; let front: Bool; let x: CGFloat; let y: CGFloat; let h: CGFloat; let depth: CGFloat }
-        var units: [Unit] = [Unit(kind: .hub, k: -1, front: false, x: 0, y: 0, h: 0.3, depth: 0.001)]
+        struct Unit { let kind: Spot.Kind; let k: Int; let front: Bool; let x: CGFloat; let y: CGFloat; let h: CGFloat; let depth: CGFloat; let plated: Bool }
+        var units: [Unit] = [Unit(kind: .hub, k: -1, front: false, x: 0, y: 0, h: 0.3, depth: 0.001, plated: false)]
+        var cell = 0
         for (k, name) in shown.enumerated() {
-            let c = Self.cells[k]
+            let c = cells[cell]; cell += 1
             // Straight in proportion: a location with half the members stands half as tall above its foot.
             let share = top > 0 ? CGFloat(counts[name.lowercased()] ?? 0) / CGFloat(top) : 0
             let h: CGFloat = top > 0 ? 0.07 + 0.38 * share : 0.3
-            units.append(Unit(kind: .location, k: k, front: named && c.i + c.j > 0, x: CGFloat(c.i - c.j) * Iso.cx, y: CGFloat(c.i + c.j) * Iso.cy, h: h, depth: CGFloat(c.i + c.j)))
+            // With many, plates carry numbers; once found ones stand beside them, only the lit one has a plate.
+            let plated = named || (ghosts.isEmpty && groups.isEmpty) || k == litSaved || under(key(name))
+            let front = named && c.i + c.j > 0
+            units.append(Unit(kind: .location, k: k, front: front, x: CGFloat(c.i - c.j) * Iso.cx, y: CGFloat(c.i + c.j) * Iso.cy, h: h, depth: CGFloat(c.i + c.j), plated: plated))
         }
-        if showsNext, shown.count < Self.cells.count {
-            let c = Self.cells[shown.count]
+        for (k, g) in ghosts.enumerated() {
+            let c = cells[cell]; cell += 1
+            let plated = named || k == litGhost || under(g.id)
+            units.append(Unit(kind: .preview, k: k, front: named && c.i + c.j > 0, x: CGFloat(c.i - c.j) * Iso.cx, y: CGFloat(c.i + c.j) * Iso.cy,
+                              h: 0.13, depth: CGFloat(c.i + c.j), plated: plated))
+        }
+        for (k, g) in groups.enumerated() {
+            let c = cells[cell]; cell += 1
+            // A state stands as tall as the locations it has, beside the biggest.
+            let plated = named || k == litGroup || under("group:" + g.id)
+            units.append(Unit(kind: .group, k: k, front: named && c.i + c.j > 0, x: CGFloat(c.i - c.j) * Iso.cx, y: CGFloat(c.i + c.j) * Iso.cy,
+                              h: 0.08 + 0.34 * CGFloat(g.items.count) / biggest, depth: CGFloat(c.i + c.j), plated: plated))
+        }
+        if next {
+            let c = cells[cell]
             units.append(Unit(kind: .next, k: 1000, front: c.i + c.j > 0, x: CGFloat(c.i - c.j) * Iso.cx, y: CGFloat(c.i + c.j) * Iso.cy,
-                              h: typing.isEmpty ? 0 : 0.3, depth: CGFloat(c.i + c.j)))
+                              h: typing.isEmpty ? 0 : 0.3, depth: CGFloat(c.i + c.j), plated: !typing.isEmpty))
         }
-        let plated: (Unit) -> Bool = { $0.kind == .location || ($0.kind == .next && !self.typing.isEmpty) }
-        let plate = named ? ((captioned || !typing.isEmpty ? 41 : 25) * scale).rounded() : (23 * scale).rounded()
+        let plate = (named ? ((captioned || !typing.isEmpty || anyLit ? 41 : 25) * scale) : ((anyLit ? 41 : 23) * scale)).rounded()
         let lead: CGFloat = named ? 12 : 5
-        let roomTop = units.contains { plated($0) && !$0.front } ? plate + lead + 4 : 8
-        let roomBottom = units.contains { plated($0) && $0.front } ? plate + lead + 4 : 8
-        let half: (Unit) -> CGFloat = { $0.kind == .hub ? 0.62 : $0.kind == .next ? 0.64 : 0.5 }
+        let roomTop = units.contains { $0.plated && !$0.front } ? plate + lead + 4 : 8
+        // Slabs with no plate have a short label under them.
+        let labels = units.contains { !$0.plated && ($0.kind == .preview || $0.kind == .group || ($0.kind == .location && !(ghosts.isEmpty && groups.isEmpty))) }
+        let roomBottom = units.contains { $0.plated && $0.front } ? plate + lead + 4 : labels ? 16 * scale : 8
+        // Half a place's width, with its pad.
+        let half: (Unit) -> CGFloat = { $0.kind == .hub ? 0.62 : 0.64 }
         let minX = units.map { $0.x - half($0) }.min() ?? -1, maxX = units.map { $0.x + half($0) }.max() ?? 1
         let minY = units.map { $0.y - ($0.kind == .hub ? 0.32 : 0.27) - $0.h }.min() ?? -1
         let maxY = units.map { $0.y + ($0.kind == .hub ? 0.36 : 0.38) }.max() ?? 1
-        let p = max(22, min((size.width - 12) / (maxX - minX), (size.height - roomTop - roomBottom) / (maxY - minY), 240))
+        let p = max(22, min((size.width - 12) / (maxX - minX), (size.height - roomTop - roomBottom) / (maxY - minY), ghosts.isEmpty && groups.isEmpty ? 240 : 190))
         let side = p * 0.52
         let origin = CGPoint(x: size.width / 2 - (minX + maxX) / 2 * p,
                              y: roomTop + (size.height - roomTop - roomBottom - (maxY - minY) * p) / 2 - minY * p)
@@ -2311,30 +2647,59 @@ private struct LocationField: View {
             switch u.kind {
             case .hub: out.append(Spot(id: -1, kind: .hub, center: center, height: p * u.h, depth: u.depth))
             case .location:
-                let name = shown[u.k]
-                out.append(Spot(id: u.k, kind: .location, name: named ? name : String(format: "%02d", u.k + 1),
-                                caption: captioned ? "\(Format.int(Double(counts[name.lowercased()] ?? 0))) in your list" : nil,
-                                center: center, height: p * u.h, depth: u.depth, above: !u.front, plateX: center.x))
+                let name = shown[u.k], lit = u.k == litSaved, near = lit || under(key(name))
+                let address = item(name)?.address ?? ""
+                let caption: String? = captioned && top > 0 ? "\(Format.int(Double(counts[name.lowercased()] ?? 0))) in your list"
+                    : near ? (address.isEmpty ? "In your list" : "In your list · " + address) : nil
+                out.append(Spot(id: u.k, kind: .location, name: named || near ? name : String(format: "%02d", u.k + 1), caption: caption,
+                                center: center, height: p * u.h, depth: u.depth, above: !u.front, plateX: center.x,
+                                key: key(name), lit: lit, plated: u.plated, label: u.plated ? nil : item(name)?.short ?? name))
+            case .preview:
+                let g = ghosts[u.k], lit = u.k == litGhost, near = lit || under(g.id)
+                out.append(Spot(id: 2000 + u.k, kind: .preview, name: near ? g.name : g.short,
+                                caption: near ? (g.address.isEmpty ? "Found · not in your list" : "Not in your list · " + g.address) : nil,
+                                center: center, height: p * u.h, depth: u.depth, above: !u.front, plateX: center.x,
+                                key: g.id, lit: lit, plated: u.plated, label: u.plated ? nil : g.short))
+            case .group:
+                let g = groups[u.k]
+                let here = u.k == litGroup ? g.items.first(where: isLit).map { " · \($0.short) is here" } ?? "" : ""
+                let caption = Self.counted(g.items) + here
+                out.append(Spot(id: 3000 + u.k, kind: .group, name: g.title, caption: caption,
+                                center: center, height: p * u.h, depth: u.depth, above: !u.front, plateX: center.x,
+                                key: "group:" + g.id, lit: u.k == litGroup, plated: u.plated, solid: g.saved > 0,
+                                tag: (g.short, g.items.count)))
             case .next:
                 out.append(Spot(id: 1000, kind: .next, name: typing, caption: typing.isEmpty ? nil : "Press Return to add",
-                                center: center, height: p * u.h, depth: u.depth, above: !u.front, plateX: center.x))
+                                center: center, height: p * u.h, depth: u.depth, above: !u.front, plateX: center.x, plated: u.plated))
             }
         }
         // Plates on the same side are kept clear of each other and on the sheet.
         for above in [true, false] {
-            let row = out.indices.filter { out[$0].kind != .hub && out[$0].above == above && !(out[$0].kind == .next && out[$0].name.isEmpty) }
+            let row = out.indices.filter { out[$0].plated && out[$0].above == above }
                 .sorted { out[$0].center.x < out[$1].center.x }
-            guard named, !row.isEmpty else { continue }
+            guard !row.isEmpty else { continue }
             let widths = row.map { plateWidth(out[$0].name, out[$0].caption, scale: scale) }
             var xs = row.map { out[$0].center.x }
-            for k in xs.indices { xs[k] = min(max(xs[k], widths[k] / 2 + 2), size.width - widths[k] / 2 - 2) }
-            for k in xs.indices.dropFirst() {
-                let need = (widths[k] + widths[k - 1]) / 2 + 6
-                if xs[k] - xs[k - 1] < need {
-                    let push = (need - (xs[k] - xs[k - 1])) / 2
-                    xs[k - 1] = max(widths[k - 1] / 2 + 2, xs[k - 1] - push)
-                    xs[k] = min(size.width - widths[k] / 2 - 2, xs[k - 1] + need)
-                }
+            let lo = widths.map { $0 / 2 + 2 }, hi = widths.map { size.width - $0 / 2 - 2 }
+            for k in xs.indices { xs[k] = min(max(xs[k], lo[k]), hi[k]) }
+            // Where each plate stands, top to bottom: two plates only need room between them when they are level.
+            let ys = row.map { i in above ? out[i].center.y - out[i].height - side * Iso.cy : out[i].center.y + side * Iso.cy }
+            // A few rounds of moving any two that overlap apart, half each, so moving one never puts it on a third.
+            for _ in 0..<12 {
+                var moved = false
+                for a in xs.indices { for b in xs.indices where b > a && abs(ys[a] - ys[b]) < plate + 2 {
+                    let need = (widths[a] + widths[b]) / 2 + 6, gap = abs(xs[b] - xs[a])
+                    guard gap < need else { continue }
+                    let push = (need - gap) / 2, right = xs[b] >= xs[a] ? b : a, left = right == b ? a : b
+                    xs[left] = max(lo[left], xs[left] - push)
+                    xs[right] = min(hi[right], xs[right] + push)
+                    // Held at an edge: the other goes the whole way.
+                    if xs[right] - xs[left] < need - 0.5 {
+                        if xs[left] <= lo[left] + 0.5 { xs[right] = min(hi[right], xs[left] + need) } else { xs[left] = max(lo[left], xs[right] - need) }
+                    }
+                    moved = true
+                } }
+                if !moved { break }
             }
             for (k, i) in row.enumerated() { out[i].plateX = xs[k] }
         }
@@ -2342,14 +2707,180 @@ private struct LocationField: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !others.isEmpty { othersRow }
+            main
+        }
+        .onChange(of: previews.map(\.id)) { old, new in
+            refollow()
+            let added = Set(new).subtracting(old)
+            guard !added.isEmpty, !reduceMotion, !AppModel.isSnapshot else { return }
+            fresh = added
+            rise = 0
+            Task { @MainActor in withAnimation(.spring(response: 0.55, dampingFraction: 0.68)) { rise = 1 } }
+        }
+        .onChange(of: names.count) { old, new in
+            refollow()
+            guard new > old, !reduceMotion, !AppModel.isSnapshot else { return }
+            fresh = []
+            rise = 0
+            Task { @MainActor in
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.68)) { rise = 1 }
+            }
+        }
+        .onChange(of: focus, initial: true) { _, _ in openLit() }
+        .onChange(of: clustered) { _, _ in openLit() }
+    }
+
+    @ViewBuilder private var main: some View {
+        if !clustered {
+            drawing(shown: names, ghosts: previews)
+        } else {
+            let all = levels
+            let here = all[all.count - 1]
+            VStack(alignment: .leading, spacing: 4) {
+                pathBar(all)
+                if !here.groups.isEmpty {
+                    drawing(shown: [], ghosts: [], groups: here.groups, nextPad: false)
+                } else {
+                    drawing(shown: here.items.filter(\.saved).map(\.name), ghosts: here.items.filter { !$0.saved }, nextPad: false)
+                }
+            }
+        }
+    }
+
+    // MARK: Gyms of another business
+
+    /// The list's gyms of other businesses, in a row of their own: clicking one shows its business instead.
+    private var othersRow: some View {
+        let first = Array(others.prefix(3))
+        return HStack(spacing: 6) {
+            Text("Also in your list").textStyle(.small).foregroundStyle(Theme.muted).fixedSize()
+            ForEach(first, id: \.self) { n in
+                let shape = Capsule(style: .continuous)
+                Text(n).textStyle(.small).lineLimit(1).truncationMode(.tail).foregroundStyle(Theme.text)
+                    .frame(maxWidth: 190, alignment: .leading)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.fg.opacity(0.14), in: shape)
+                    .contentShape(shape)
+                    .onTapGesture { onPick?(LocationFinder.listKey(n)) }
+                    .uiTarget("other:\(n)")
+                    .help(n + " · in your list, another business: click to see its locations")
+                    .accessibilityElement()
+                    .accessibilityLabel(n + ", in your list, another business")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { onPick?(LocationFinder.listKey(n)) }
+            }
+            if others.count > first.count {
+                Text("+\(others.count - first.count) more").textStyle(.small).monospacedDigit().foregroundStyle(Theme.muted).fixedSize()
+                    .help(others.dropFirst(first.count).joined(separator: ", "))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 2)
+    }
+
+    // MARK: Many locations
+
+    /// What a level's groups are, counted: "4 parts of the country", "17 states", "5 areas".
+    private static func noun(_ groups: [Group_]) -> String {
+        let n = groups.count
+        switch groups.first?.kind ?? .piece {
+        case .part: return Format.plural(n, "part of the country", "parts of the country")
+        case .state: return Format.plural(n, "state", "states")
+        case .area: return Format.plural(n, "area", "areas")
+        case .zip: return Format.plural(n, "group by ZIP code", "groups by ZIP code")
+        case .piece: return Format.plural(n, "group", "groups")
+        }
+    }
+
+    /// "100 locations · 1 in your list".
+    private static func counted(_ items: [FieldItem]) -> String {
+        let saved = items.filter(\.saved).count
+        return Format.plural(items.count, "location", "locations") + (saved > 0 ? " · \(Format.int(Double(saved))) in your list" : "")
+    }
+
+    /// Above the drawing: at the top, how many there are; inside a group, the way back, every step of the way in, and
+    /// how many this group has. On the right, what the slabs are and that they open; it gives way first when tight.
+    private func pathBar(_ all: [Level]) -> some View {
+        let here = all[all.count - 1]
+        return HStack(spacing: 6) {
+            if all.count == 1 {
+                legend(filled: true, "\(Format.int(Double(names.count))) in your list")
+                if !previews.isEmpty { legend(filled: false, "\(Format.int(Double(previews.count))) found, not added") }
+            } else {
+                Button { go(to: all.count - 2) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left").font(.system(size: 9 * scale, weight: .semibold))
+                        Text("Back").textStyle(.small)
+                    }
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.fg.opacity(0.08), in: Capsule(style: .continuous))
+                    .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .uiTarget("back")
+                .help("Back to " + all[all.count - 2].title)
+                .accessibilityLabel("Back to " + all[all.count - 2].title)
+                ForEach(0..<(all.count - 1), id: \.self) { k in
+                    Button { go(to: k) } label: {
+                        Text(all[k].title).textStyle(.small).lineLimit(1).foregroundStyle(Theme.muted).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .uiTarget("crumb:\(k)")
+                    .help("Show " + all[k].title)
+                    Image(systemName: "chevron.right").font(.system(size: 8 * scale, weight: .semibold)).foregroundStyle(Theme.muted.opacity(0.7))
+                }
+                Text(here.title).textStyle(.label).lineLimit(1).foregroundStyle(Theme.text).fixedSize()
+                Text(Self.counted(here.items)).textStyle(.small).monospacedDigit().foregroundStyle(Theme.muted)
+                    .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+            }
+            Spacer(minLength: 8)
+            if !here.groups.isEmpty {
+                Text(Self.noun(here.groups) + " · click one to open it").textStyle(.small).foregroundStyle(Theme.muted)
+                    .lineLimit(1).truncationMode(.tail).layoutPriority(-2)
+            }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    /// Back to the level `k` steps in: 0 is all of them.
+    private func go(to k: Int) {
+        path = Array(path.prefix(k))
+        follows = false
+        hovered = nil
+    }
+
+    private func legend(filled: Bool, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            Capsule(style: .continuous).fill(Color.fg.opacity(filled ? 0.3 : 0))
+                .overlay(Capsule(style: .continuous).strokeBorder(Color.fg.opacity(filled ? 0 : 0.42), style: StrokeStyle(lineWidth: 1, dash: filled ? [] : [2, 2])))
+                .frame(width: 16, height: 9)
+            Text(text).textStyle(.small).monospacedDigit().foregroundStyle(Theme.muted)
+        }
+    }
+
+    // MARK: Slabs
+
+    /// A slab or plate was clicked: a state opens; a location is picked.
+    private func tap(_ key: String) {
+        if key.hasPrefix("group:") { path.append(String(key.dropFirst(6))); follows = false; hovered = nil; return }
+        if !key.isEmpty { onPick?(key) }
+    }
+
+    private func drawing(shown: [String], ghosts: [FieldItem], groups: [Group_] = [], nextPad: Bool = true) -> some View {
         GeometryReader { geo in
-            let plan = plan(geo.size)
+            let plan = plan(geo.size, shown: shown, ghosts: ghosts, groups: groups, nextPad: nextPad)
             let spots = plan.spots, side = plan.side, p = plan.pitch
             let hub = spots.first { $0.kind == .hub }
             let newest = names.count - 1
             Rising(value: rise) { rise in
-                // The height a slab stands at now: the one added last is still on its way up.
-                let lift: (Spot) -> CGFloat = { $0.kind == .location && $0.id == newest ? $0.height * rise : $0.height }
+                // The height a slab stands at now: the one added last, and the ones found last, are still on their way up.
+                let rising: (Spot) -> Bool = { ($0.kind == .location && $0.id == newest && fresh.isEmpty) || ($0.kind == .preview && fresh.contains($0.key)) }
+                let lift: (Spot) -> CGFloat = { rising($0) ? $0.height * rise : $0.height }
                 // Where a plate's leader leaves the plate, and where it lands on the slab.
                 let ends: (Spot) -> (plate: CGPoint, slab: CGPoint, centre: CGPoint) = { s in
                     if s.above {
@@ -2359,7 +2890,39 @@ private struct LocationField: View {
                     let topEdge = s.center.y + side * Iso.cy + plan.lead
                     return (CGPoint(x: s.plateX, y: topEdge), CGPoint(x: s.center.x, y: s.center.y + side * Iso.cy * 0.84), CGPoint(x: s.plateX, y: topEdge + plan.plate / 2))
                 }
-                let plated = spots.filter { $0.kind == .location || ($0.kind == .next && !$0.name.isEmpty) }
+                // The slab under a point, the nearest to the eye first.
+                let under: (CGPoint) -> Spot? = { at in
+                    spots.reversed().first { s in
+                        guard s.kind == .location || s.kind == .preview || s.kind == .group else { return false }
+                        let top = CGPoint(x: s.center.x, y: s.center.y - lift(s) / 2)
+                        return abs(at.x - top.x) < side * 0.9 && abs(at.y - top.y) < side * 0.55 + lift(s) / 2
+                    }
+                }
+                let plated = spots.filter { $0.plated && !($0.kind == .next && $0.name.isEmpty) }
+                // Where a plate or label is: a click there with no slab under it is for its slab.
+                let labelAt: (Spot) -> CGPoint = { CGPoint(x: $0.center.x, y: $0.center.y + side * Iso.cy + 9 * scale) }
+                let plateRects = plated.map { s in
+                    CGRect(x: ends(s).centre.x - plateWidth(s.name, s.caption, scale: scale) / 2, y: ends(s).centre.y - plan.plate / 2,
+                           width: plateWidth(s.name, s.caption, scale: scale), height: plan.plate)
+                }
+                // Labels a plate stands over are left out while it is there.
+                let labelled = spots.filter { s in
+                    guard !s.plated, let text = s.label ?? s.tag.map({ "\($0.code) \($0.count)" }) else { return false }
+                    let c = labelAt(s), w = min(plateWidth(text, nil, scale: scale), max(40, Iso.cx * p * 2 - 14)) + 8
+                    let r = CGRect(x: c.x - w / 2, y: c.y - 9 * scale, width: w, height: 18 * scale)
+                    return !plateRects.contains { $0.intersects(r) }
+                }
+                let onPlate: (CGPoint) -> Spot? = { at in
+                    if let s = plated.last(where: { s in
+                        let c = ends(s).centre, w = plateWidth(s.name, s.caption, scale: scale)
+                        return abs(at.x - c.x) <= w / 2 && abs(at.y - c.y) <= plan.plate / 2
+                    }) { return s }
+                    return spots.last { s in
+                        guard !s.plated, let text = s.label ?? s.tag.map({ "\($0.code) \($0.count)" }) else { return false }
+                        let c = labelAt(s), w = min(plateWidth(text, nil, scale: scale), max(40, Iso.cx * p * 2 - 14)) + 8
+                        return abs(at.x - c.x) <= w / 2 && abs(at.y - c.y) <= 9 * scale
+                    }
+                }
                 ZStack(alignment: .topLeading) {
                     Canvas { ctx, _ in
                         guard let hub else { return }
@@ -2367,14 +2930,26 @@ private struct LocationField: View {
                         let reach = Int((spots.map { max(abs($0.center.x - hub.center.x) / (p * Iso.cx), abs($0.center.y - hub.center.y) / (p * Iso.cy)) }.max() ?? 1).rounded(.up))
                         drawFloor(&ctx, origin: hub.center, pitch: p, tiles: max(2, min(reach + 1, 5)), fade: max(geo.size.width, geo.size.height) * 0.62,
                                   glow: hub.center, glowRadius: p * 1.5)
-                        var links = Path()
-                        for s in spots where s.kind == .location { links.move(to: hub.center); links.addLine(to: s.center) }
+                        var links = Path(), found = Path()
+                        for s in spots {
+                            switch s.kind {
+                            case .location: links.move(to: hub.center); links.addLine(to: s.center)
+                            case .group where s.solid: links.move(to: hub.center); links.addLine(to: s.center)
+                            case .preview, .group: found.move(to: hub.center); found.addLine(to: s.center)
+                            default: break
+                            }
+                        }
+                        ctx.stroke(found, with: .color(Color.fg.opacity(bright ? 0.22 : 0.1)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
                         ctx.stroke(links, with: .color(Color.fg.opacity(bright ? 0.4 : 0.18)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
                         for s in spots {
                             let pad = Iso.footprint(side: side * 1.42, corner: side * 0.34, at: s.center)
                             switch s.kind {
                             case .hub: ctx.stroke(pad, with: .color(Color.fg.opacity(0.2)), lineWidth: 1)
-                            case .location: ctx.stroke(pad, with: .color(Color.fg.opacity(bright ? 0.26 : 0.09)), lineWidth: 1)
+                            case .location: ctx.stroke(pad, with: .color(Color.fg.opacity(s.lit ? 0.7 : bright ? 0.26 : 0.09)), lineWidth: 1)
+                            case .preview:
+                                ctx.stroke(pad, with: .color(Color.fg.opacity(s.lit ? 0.75 : 0.22)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                            case .group:
+                                ctx.stroke(pad, with: .color(Color.fg.opacity(s.lit ? 0.75 : 0.22)), style: StrokeStyle(lineWidth: 1, dash: s.solid ? [] : [3, 4]))
                             case .next:
                                 ctx.stroke(pad, with: .color(Color.fg.opacity(bright ? 0.6 : 0.3)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                                 if s.name.isEmpty {
@@ -2391,7 +2966,15 @@ private struct LocationField: View {
                             case .hub:
                                 Iso.draw(IsoSlab(center: s.center, side: side * 1.2, height: s.height, look: .lit, glyph: .eyes, vents: false), in: &ctx)
                             case .location:
-                                Iso.draw(IsoSlab(center: s.center, side: side, height: max(1, lift(s)), look: .solid, edge: bright ? Color.fg : nil, vents: side >= 56), in: &ctx)
+                                Iso.draw(IsoSlab(center: s.center, side: side, height: max(1, lift(s)), look: s.lit ? .lit : .solid,
+                                                 edge: bright || s.lit ? Color.fg : nil, vents: side >= 56), in: &ctx)
+                            case .preview:
+                                var c = ctx
+                                c.opacity = rising(s) ? 0.25 + 0.75 * min(1, max(0, rise)) : 1
+                                Iso.draw(IsoSlab(center: s.center, side: side, height: max(1, lift(s)), look: .wire, edge: s.lit ? Color.fg : nil, vents: false), in: &c)
+                            case .group:
+                                Iso.draw(IsoSlab(center: s.center, side: side, height: max(1, s.height), look: s.lit ? .lit : s.solid ? .solid : .wire,
+                                                 edge: s.lit ? Color.fg : nil, vents: false), in: &ctx)
                             case .next:
                                 if !s.name.isEmpty {
                                     Iso.draw(IsoSlab(center: s.center, side: side, height: s.height, look: .wire, vents: false), in: &ctx)
@@ -2401,29 +2984,68 @@ private struct LocationField: View {
                             if plated.contains(where: { $0.id == s.id }) {
                                 let e = ends(s)
                                 var c = ctx
-                                c.opacity = s.kind == .location && s.id == newest ? min(1, max(0, rise)) : 1
+                                c.opacity = rising(s) ? min(1, max(0, rise)) : 1
                                 Iso.leader(from: e.plate, to: e.slab, in: &c)
                             }
                         }
                     }
-                    ForEach(plated) { s in
-                        SlabPlate(title: s.name, detail: s.caption, strong: bright || s.kind == .next)
+                    // Every slab can be clicked where it stands, named or not.
+                    ForEach(spots.filter { $0.kind == .location || $0.kind == .preview || $0.kind == .group }, id: \.key) { s in
+                        Color.clear
+                            .frame(width: side * 1.6, height: side * 0.9 + lift(s))
+                            .uiTarget((s.kind == .group ? "" : "pick:") + s.key)
+                            .position(x: s.center.x, y: s.center.y - lift(s) / 2)
+                            .allowsHitTesting(false)
+                    }
+                    // Slabs without a plate carry a short label under them: a state's code and count, a location's town.
+                    ForEach(labelled, id: \.key) { s in
+                        Group {
+                            if let tag = s.tag {
+                                HStack(spacing: 3) {
+                                    Text(tag.code).lineLimit(1).truncationMode(.tail).foregroundStyle(Theme.muted)
+                                    Text(Format.int(Double(tag.count))).foregroundStyle(Theme.text).monospacedDigit().fixedSize()
+                                }
+                                .frame(maxWidth: max(40, Iso.cx * p * 2 - 14))
+                                .fixedSize(horizontal: false, vertical: true)
+                            } else if let label = s.label {
+                                Text(label).lineLimit(1).truncationMode(.tail)
+                                    .foregroundStyle(s.kind == .location ? Theme.text : Theme.muted)
+                                    .frame(maxWidth: max(40, Iso.cx * p * 2 - 14))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .textStyle(.small)
+                        .padding(.horizontal, 4)
+                        .background(Theme.card.opacity(0.85), in: Capsule(style: .continuous))
+                        .opacity(rising(s) ? min(1, max(0, rise)) : 1)
+                        .position(labelAt(s))
+                        .allowsHitTesting(false)
+                    }
+                    ForEach(plated, id: \.key) { s in
+                        SlabPlate(title: s.name, detail: s.caption, strong: bright || s.lit || s.kind == .next)
                             .frame(height: plan.plate, alignment: s.above ? .bottom : .top)
-                            .opacity(s.kind == .location && s.id == newest ? min(1, max(0, rise)) : 1)
+                            .opacity(rising(s) ? min(1, max(0, rise)) : (s.kind == .preview || s.kind == .group) && !s.lit ? 0.85 : 1)
                             .position(ends(s).centre)
+                            // A plate may stand over other slabs: a click is for the slab under it, else the plate's.
+                            .allowsHitTesting(false)
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded { at in if let hit = under(at.location) ?? onPlate(at.location) { tap(hit.key) } })
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let at): let k = under(at)?.key; if k != hovered { hovered = k }
+                    case .ended: if hovered != nil { hovered = nil }
                     }
                 }
             }
         }
-        .onChange(of: names.count) { old, new in
-            guard new > old, !reduceMotion, !AppModel.isSnapshot else { return }
-            rise = 0
-            Task { @MainActor in
-                withAnimation(.spring(response: 0.55, dampingFraction: 0.68)) { rise = 1 }
-            }
-        }
+        .uiTarget("graph")
         .accessibilityElement()
-        .accessibilityLabel(names.isEmpty ? "No locations yet" : "\(Format.plural(names.count, "location", "locations")): \(names.joined(separator: ", "))")
+        .accessibilityLabel(!groups.isEmpty ? "\(Self.noun(groups)): " + groups.map { "\($0.title), \($0.items.count)" }.joined(separator: "; ")
+            : shown.isEmpty && ghosts.isEmpty ? "No locations yet"
+            : "\(Format.plural(shown.count, "location", "locations")) in your list: \(shown.joined(separator: ", "))"
+            + (ghosts.isEmpty ? "" : ". \(ghosts.count) more found, not added: \(ghosts.prefix(12).map(\.short).joined(separator: ", "))"))
     }
 }
 
@@ -2545,6 +3167,9 @@ private struct GymPicture: View {
     let setup: GymSetup
     var draft = ""
     var preview: MemberRead? = nil
+    /// The locations question is open: the reading under the drawing is about the locations found.
+    var onLocations = false
+    @Environment(AppModel.self) private var model
     @Environment(SetupLight.self) private var light: SetupLight?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.textScale) private var scale
@@ -2552,22 +3177,33 @@ private struct GymPicture: View {
     var body: some View {
         let spot = light?.spot
         let still = reduceMotion || AppModel.isSnapshot
+        let b = Branches(setup: setup, finder: model.locationFinder)
         GeometryReader { geo in
             Sheet {
                 SheetTop(setup: setup, fallback: "Your gym", lit: spot == .business) {
                     HStack(spacing: 8) {
                         SheetChip(value: "\(setup.locations.count)", label: setup.locations.count == 1 ? "location" : "locations", lit: spot == .locations)
+                        if b.anchored, !b.previews.isEmpty {
+                            SheetChip(value: Format.int(Double(b.previews.count)), label: "found, not added", lit: true)
+                        }
                         if let m = setup.members, m > 0 {
                             SheetChip(value: Format.int(Double(m)), label: m == 1 ? "member" : "members", lit: spot == .members)
                         }
                     }
                 }
             } drawing: {
-                LocationField(names: setup.locations, draft: draft, counts: counts, bright: spot == .locations)
+                let (own, others) = split(b)
+                LocationField(names: own, draft: draft, counts: counts, bright: spot == .locations,
+                              previews: b.anchored ? b.previews : [], listed: b.listed, others: others, focus: model.locationFinder.focus,
+                              onPick: { pick($0, b) })
                     .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 8)
             } reading: {
-                WorthBlock(setup: setup, style: geo.size.height < 520 * scale ? .bigMetric : .hero,
-                           lit: spot == .fee ? .fee : spot == .dues || spot == .stay ? .months : nil)
+                if onLocations, b.anchored {
+                    BranchReading(branches: b, finder: model.locationFinder, add: add)
+                } else {
+                    WorthBlock(setup: setup, style: geo.size.height < 520 * scale ? .bigMetric : .hero,
+                               lit: spot == .fee ? .fee : spot == .dues || spot == .stay ? .months : nil)
+                }
             }
         }
         .animation(still ? nil : .easeOut(duration: 0.25), value: setup.newMemberValue)
@@ -2577,6 +3213,164 @@ private struct GymPicture: View {
     private var counts: [String: Int] {
         guard let preview, setup.importFile != nil else { return [:] }
         return Dictionary(preview.byClub.map { ($0.club.lowercased(), $0.count) }, uniquingKeysWith: +)
+    }
+
+    /// The list's own of the business being shown, and the rest of the list, apart. With no business shown, all of
+    /// the list is drawn. The one lit stays in the drawing while its business is being found.
+    private func split(_ b: Branches) -> (own: [String], others: [String]) {
+        guard b.anchored else { return (setup.locations, []) }
+        let focus = model.locationFinder.focus
+        let own = setup.locations.filter { n in
+            b.listed[n.lowercased()]?.foundID != nil || (focus != nil && (focus == LocationFinder.listKey(n) || focus == b.listed[n.lowercased()]?.id))
+        }
+        return (own, setup.locations.filter { !own.contains($0) })
+    }
+
+    /// A slab, plate or square was clicked: it is lit. One in the list that isn't of the business being shown
+    /// shows its own business's locations instead.
+    private func pick(_ key: String, _ b: Branches) {
+        let finder = model.locationFinder
+        guard key.hasPrefix("list:"), let name = setup.locations.first(where: { LocationFinder.listKey($0) == key }),
+              b.listed[name.lowercased()]?.foundID == nil else { finder.focus = key; return }
+        model.selectSaved(name)
+    }
+
+    /// Adds found locations the owner chose to their list.
+    private func add(_ sites: [FoundSite]) {
+        guard !sites.isEmpty, var s = model.setup else { return }
+        s.addFound(sites, brand: model.locationFinder.brand)
+        model.setup = s
+    }
+}
+
+/// The locations found for the business the owner picked, for the drawing: those in the owner's list, and the rest
+/// in the order they were found.
+struct Branches {
+    /// Whether the owner has picked a location, so its business's other locations are shown.
+    let anchored: Bool
+    let previews: [FieldItem]
+    /// Found open locations not in the list, to add.
+    let previewSites: [FoundSite]
+    let listed: [String: FieldItem]
+    /// The website the business was found by, or its name.
+    let source: String
+
+    @MainActor init(setup: GymSetup, finder: LocationFinder) {
+        anchored = finder.anchor != nil
+        let open = finder.found.filter { $0.status == .open }
+        let inList = anchored ? setup.listedNames(open) : [:]
+        var foundFor: [String: String] = [:]
+        for (id, name) in inList where foundFor[name.lowercased()] == nil { foundFor[name.lowercased()] = id }
+        var listed: [String: FieldItem] = [:]
+        for name in setup.locations {
+            let p = setup.places?[name]
+            let address = p?.address ?? ""
+            listed[name.lowercased()] = FieldItem(id: LocationFinder.listKey(name), name: name,
+                                                  short: Self.short(name, city: p?.city ?? "", street: p?.street ?? (address.components(separatedBy: ",").first ?? ""),
+                                                                    region: p?.state ?? "", brand: finder.brand), address: address,
+                                                  region: (p?.state ?? StateRules.state(in: address) ?? "").uppercased(), saved: true,
+                                                  foundID: foundFor[name.lowercased()],
+                                                  town: p?.city ?? Self.town(in: address), postal: p?.postalCode ?? Self.postal(in: address))
+        }
+        self.listed = listed
+        let byID = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let brand = finder.brand
+        let sites = anchored ? finder.firstSeen.compactMap { byID[$0] }.filter { inList[$0.id] == nil } : []
+        previewSites = sites
+        var previews = sites.map { s in
+            FieldItem(id: s.id, name: s.name, short: Self.short(s.name, city: s.city, street: s.street, region: s.region, brand: brand),
+                      address: s.address, region: s.region.uppercased(), saved: false, town: s.city, postal: s.postalCode)
+        }
+        // Two found in one town go by their streets, so no two plates say the same.
+        let towns = Dictionary(grouping: previews + Array(listed.values), by: { $0.short.lowercased() }).mapValues(\.count)
+        previews = previews.map { i in
+            guard (towns[i.short.lowercased()] ?? 0) > 1, let street = sites.first(where: { $0.id == i.id })?.street, !street.isEmpty else { return i }
+            return FieldItem(id: i.id, name: i.name, short: FoundSites.streetLine(street), address: i.address, region: i.region, saved: false,
+                             town: i.town, postal: i.postal)
+        }
+        self.previews = previews
+        source = finder.chosen.first { !$0.isEmpty } ?? brand
+    }
+
+    static func short(_ name: String, city: String, street: String, region: String, brand: String) -> String {
+        FoundSites.shortName(name, city: city, street: street, region: region, brand: brand)
+    }
+
+    /// "Fenton" of "739 Gravois Bluffs Blvd, Fenton, MO 63026".
+    static func town(in address: String) -> String {
+        let parts = address.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        return parts.count >= 3 ? parts[parts.count - 2] : ""
+    }
+
+    /// "63026" of "739 Gravois Bluffs Blvd, Fenton, MO 63026".
+    static func postal(in address: String) -> String {
+        guard let last = address.components(separatedBy: ",").last else { return "" }
+        return last.split(separator: " ").last.map(String.init).flatMap { $0.first?.isNumber == true ? $0 : nil } ?? ""
+    }
+}
+
+/// Under the drawing, once the owner has picked a location: how many more were found for its business, a button
+/// to add them all, and the one that is lit, with a button to add just it.
+private struct BranchReading: View {
+    let branches: Branches
+    let finder: LocationFinder
+    let add: ([FoundSite]) -> Void
+    @Environment(\.textScale) private var scale
+
+    var body: some View {
+        let n = branches.previews.count
+        let lit = branches.previewSites.first { $0.id == finder.focus }
+        VStack(alignment: .leading, spacing: 8) {
+            ReadingCaption(text: "Found for \(finder.brand)", lit: true)
+            HStack(alignment: .center, spacing: 10) {
+                if n == 0 && !finder.isWorking {
+                    Text(finder.stage == .stopped ? "Stopped before the end." : finder.partial ? "No others found yet." : "Only this location.")
+                        .textStyle(.title).foregroundStyle(Theme.text)
+                } else {
+                    Text(finder.stage == .resolving ? "Looking it up…" : n == 0 ? "Looking for more…"
+                         : "\(Format.int(Double(n))) more \(n == 1 ? "location" : "locations")\(finder.isWorking ? " so far" : "")")
+                        .textStyle(.title).monospacedDigit().foregroundStyle(Theme.text)
+                        .contentTransition(.numericText())
+                }
+                if finder.isWorking { ProgressView().controlSize(.small) }
+                Spacer(minLength: 8)
+                if n > 0 {
+                    Button(n == 1 ? "Add it" : "Add all \(Format.int(Double(n)))") { add(branches.previewSites) }
+                        .buttonStyle(.borderedProminent)
+                        .help("Adds them to your list. Only add the ones that are yours.")
+                } else if !finder.isWorking, finder.partial {
+                    Button("Search again") { finder.searchAgain() }
+                }
+            }
+            Text(line(n)).textStyle(.label).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            if let lit {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(lit.name).textStyle(.bodyStrong).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(lit.address).textStyle(.label).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Button("Add this one") { add([lit]) }
+                }
+                .padding(.top, 2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(.easeOut(duration: 0.2), value: n)
+    }
+
+    /// What was looked at, and whether it all answered: a lone gym is only called that when it did.
+    private func line(_ n: Int) -> String {
+        if finder.stage == .resolving { return "Asking Apple Maps for its website. Its other locations come in here as they are found." }
+        let why = finder.missing
+        if finder.isWorking || n > 0 {
+            let base = "Outlined: found on \(branches.source) and Apple Maps, not in your list. Solid: in your list. Click any to see it."
+            return finder.isWorking || why == nil ? base : "May be missing some: \(why!). " + base
+        }
+        if let why { return "Not sure it’s the only one: \(why)." }
+        let site = finder.ownWebsites.sorted().first
+        return site.map { "\($0) lists no others, and Apple Maps shows none nearby by the name." }
+            ?? "It has no website, and Apple Maps shows no others nearby by the name."
     }
 }
 
@@ -2793,12 +3587,13 @@ private struct StatusSplit: View {
 /// Members by home location, as bars. Before a list is read, the gym's locations wait as empty tracks.
 private struct LocationBars: View {
     let locations: [String]
+    var knownNames: [String]? = nil
     var read: MemberRead? = nil
     var rows = 4
     @Environment(\.textScale) private var scale
 
     var body: some View {
-        let known = Set(locations.map { $0.lowercased() })
+        let known = Set((knownNames ?? locations).map { $0.lowercased() })
         let all: [(club: String, count: Int?)] = read.map { $0.byClub.map { ($0.club, Optional($0.count)) } } ?? locations.map { ($0, nil) }
         let top = max(1, all.compactMap(\.count).max() ?? 1)
         VStack(alignment: .leading, spacing: 7) {
@@ -2907,7 +3702,7 @@ private struct MembersPicture: View {
                 }
                 if rows > 0, p.columns[MemberField.club.rawValue] != nil {
                     Text("Home location").eyebrow().padding(.top, 12).padding(.bottom, 4)
-                    LocationBars(locations: setup.locations, read: p, rows: rows)
+                    LocationBars(locations: setup.locations, knownNames: Array(setup.clubNames.keys), read: p, rows: rows)
                 }
             } else {
                 ReadingCaption(text: "Members in total")

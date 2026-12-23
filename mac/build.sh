@@ -4,6 +4,7 @@
 #   ./build.sh               release build, checks run first, signed for this Mac
 #   ./build.sh --debug       debug build
 #   ./build.sh --universal   runs on Intel Macs as well as Apple silicon (always, with a Developer ID)
+#   ./build.sh --out <dir>   puts the app and its zip in <dir> instead of build/, leaving build/Ignitris.app as it is
 #
 # For other Macs (see README, Shipping updates), set any of these:
 #   IGNITRIS_SIGN_ID          a "Developer ID Application: …" identity. Without it the app is signed ad hoc and
@@ -19,19 +20,31 @@ MAC_DIR="$(pwd)"
 REPO_DIR="$(cd .. && pwd)"
 CONFIG=release
 UNIVERSAL=0
-for arg in "$@"; do
-    case "$arg" in
+OUT=build
+while [[ $# -gt 0 ]]; do
+    case "$1" in
         --debug) CONFIG=debug ;;
         --universal) UNIVERSAL=1 ;;
-        *) echo "✗ Unknown option $arg"; exit 1 ;;
+        --out) [[ -n "${2:-}" ]] || { echo "✗ --out needs a folder"; exit 1; }; OUT="${2%/}"; shift ;;
+        *) echo "✗ Unknown option $1"; exit 1 ;;
     esac
+    shift
 done
 # A build for other Macs runs on both kinds: a gym's front desk may well have an Intel iMac.
 [[ -n "${IGNITRIS_SIGN_ID:-}" ]] && UNIVERSAL=1
 
+# Apple's command line tools 27.3 leave out the SwiftUI macros their own SDK needs (Xcode has them), so without
+# Xcode the app is built with the 26.5 SDK, as every build so far has been.
+if [[ -z "${SDKROOT:-}" && "$(xcode-select -p)" == */CommandLineTools ]]; then
+    TOOLS="$(xcode-select -p)"
+    if [[ ! -e "$TOOLS/usr/lib/swift/host/plugins/libSwiftUIMacros.dylib" && -d "$TOOLS/SDKs/MacOSX26.5.sdk" ]]; then
+        export SDKROOT="$TOOLS/SDKs/MacOSX26.5.sdk"
+    fi
+fi
+
 VERSION="$(cat VERSION)"
 BUILD_NUMBER="$(git -C "$REPO_DIR" rev-list --count HEAD 2>/dev/null || echo 1)"
-APP="build/Ignitris.app"
+APP="$OUT/Ignitris.app"
 # The app is put together, signed and zipped in a temporary folder, then copied into build/. A synced folder
 # (iCloud Drive's Documents, say) can tag a bundle with Finder information, which code signing refuses.
 STAGE_DIR="$(mktemp -d)"
@@ -110,7 +123,7 @@ codesign --force "${SIGN[@]}" "$STAGE/Contents/Frameworks/Sparkle.framework"
 codesign --force "${SIGN[@]}" --entitlements Resources/Ignitris.entitlements "$STAGE"
 codesign --verify --deep --strict --verbose=1 "$STAGE"
 
-ZIP="build/Ignitris-$VERSION.zip"
+ZIP="$OUT/Ignitris-$VERSION.zip"
 if [[ -n "${IGNITRIS_NOTARY_PROFILE:-}" ]]; then
     [[ -n "${IGNITRIS_SIGN_ID:-}" ]] || { echo "✗ Notarizing needs IGNITRIS_SIGN_ID, a Developer ID"; exit 1; }
     echo "▸ Notarizing with Apple (a few minutes)"
@@ -128,8 +141,8 @@ for f in Resources/Fonts/Geist.ttf Resources/Fonts/GeistMono.ttf Resources/Fonts
     [[ "$LISTING" == *"Ignitris.app/Contents/$f"* ]] || { echo "✗ $f is not in $ZIP"; exit 1; }
 done
 
-echo "▸ Copying into build/"
-mkdir -p build
+echo "▸ Copying into $OUT/"
+mkdir -p "$OUT"
 rm -rf "$APP" "$ZIP"
 ditto "$STAGE" "$APP"
 cp "$STAGE_DIR/Ignitris.zip" "$ZIP"

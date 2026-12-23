@@ -16,6 +16,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    /// Emails still on their way are not dropped without a word.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let desk = model?.gymDesk, desk.sendingCount > 0 else { return .terminateNow }
+        // The app goes on working behind the question, so whatever is on its way waits for the answer.
+        desk.pause()
+        let n = desk.sendingCount, ask = NSAlert()
+        ask.messageText = n == 1 ? "One email hasn’t gone yet." : "\(n) emails haven’t gone yet."
+        ask.informativeText = "Send them before Ignitris closes, or leave them for next time."
+        ask.addButton(withTitle: n == 1 ? "Send It, Then Quit" : "Send Them, Then Quit")
+        ask.addButton(withTitle: "Quit Without Sending")
+        guard ask.runModal() == .alertFirstButtonReturn else {
+            guard desk.midway else { return .terminateNow }
+            // One is with Mail already: closing now would lose the note that it went, and it would go again.
+            Task { @MainActor in sender.reply(toApplicationShouldTerminate: await desk.settle()) }
+            return .terminateLater
+        }
+        Task { @MainActor in
+            await desk.sendRest()
+            // If one didn't go, stay open and say so.
+            sender.reply(toApplicationShouldTerminate: desk.stuck == nil)
+        }
+        return .terminateLater
+    }
+
     /// A member list opened with Ignitris from Finder, or dropped on its Dock icon.
     func application(_ application: NSApplication, open urls: [URL]) {
         opened += urls
@@ -42,8 +66,8 @@ struct IgnitrisApp: App {
                 .frame(minWidth: 1080, minHeight: 700)
                 .tint(Theme.signal)
                 .buttonStyle(.secondaryAction)
-                .preferredColorScheme(model.appearance.scheme)
-                .background(Theme.page)
+                .preferredColorScheme(model.onPaper ? .light : model.appearance.scheme)
+                .background(Paper.ground)
                 .task {
                     // Zinc, dark or light: the person's choice, or the Mac's.
                     NSApp.appearance = model.appearance.nsAppearance
@@ -58,11 +82,11 @@ struct IgnitrisApp: App {
         .commands { IgnitrisCommands(model: model) }
 
         Settings {
-            SettingsView()
+            DeskSettings()
                 .environment(model)
                 .environment(\.textScale, model.textSize.scale)
-                .tint(Theme.signal)
-                .preferredColorScheme(model.appearance.scheme)
+                .tint(Paper.blue)
+                .preferredColorScheme(.light)
         }
     }
 }
@@ -77,33 +101,22 @@ struct IgnitrisCommands: Commands {
             }
         }
         CommandGroup(replacing: .newItem) {
-            Button(model.draftExists ? "Continue Setting Up Your Gym…" : "Set Up a Gym…") { model.startSetup() }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-                .disabled(model.setup != nil || model.store == nil || model.locked)
-            if model.workspace != nil && !model.isSample {
-                Button("Open the Sample Gym") { model.openSample() }.disabled(model.setup != nil || model.locked)
-            } else if let live = model.newestLive {
-                Button("Back to \(live.name)") { model.switchTo(live) }.disabled(model.setup != nil || model.locked)
+            Button(model.gymDesk == nil ? "Choose Your Member List…" : "Bring In a Newer List…") { model.chooseLists() }
+                .keyboardShortcut("o").disabled(shut || model.intake.step != .start)
+            if model.practiceDesk != nil {
+                Button("Leave the Practice Gym") { model.leavePractice() }
+            } else {
+                Button("Open the Practice Gym") { model.openPractice() }.disabled(shut || model.intake.step != .start)
             }
             Divider()
             Button("Lock Ignitris") { model.lock() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
-                .disabled(model.setup != nil || model.locked || model.workspace == nil)
+                .disabled(shut || model.gymDesk == nil || model.practiceDesk != nil)
         }
-        CommandGroup(replacing: .printItem) {
-            Button("Print Report…") { Exporter.printReport(model) }
-                .keyboardShortcut("p")
-                .disabled(!model.canReport || model.setup != nil || model.locked)
-        }
+        CommandGroup(replacing: .printItem) { }
         CommandGroup(after: .importExport) {
-            Button("Export Report as PDF…") { Exporter.saveReportPDF(model) }
-                .keyboardShortcut("e")
-                .disabled(!model.canReport || model.setup != nil || model.locked)
-            Button("Export Approvals as CSV…") { Exporter.saveActionsCSV(model, filter: nil) }
-                .disabled(model.workspace == nil || !model.showsResults || model.setup != nil || model.locked)
-            Button("Export Audit Trail…") { Exporter.saveLedger(model) }
-                .disabled(model.workspace == nil || model.locked)
-            Divider()
+            Button("Save a List of What You Sent…") { model.exportSent() }
+                .keyboardShortcut("e").disabled(desk == nil || desk?.book.touches.isEmpty ?? true)
             Button("Show Backups in Finder") {
                 try? FileManager.default.createDirectory(at: AppModel.backupsDirectory, withIntermediateDirectories: true)
                 NSWorkspace.shared.open(AppModel.backupsDirectory)
@@ -115,31 +128,27 @@ struct IgnitrisCommands: Commands {
             Button("Smaller Text") { model.smallerText() }.keyboardShortcut("-", modifiers: .command)
             Button("Standard Text Size") { model.textSize = .standard }.keyboardShortcut("0", modifiers: .command)
             Divider()
-            Picker("Appearance", selection: Binding(get: { model.appearance }, set: { model.appearance = $0 })) {
-                ForEach(Appearance.allCases) { Text($0.label).tag($0) }
-            }
-            Divider()
         }
         CommandMenu("Go") {
-            Button("Search…") { withAnimation(model.searching ? SpotlightOverlay.close : SpotlightOverlay.open) { model.searching.toggle() } }
-                .keyboardShortcut("k", modifiers: .command)
-                .disabled(!model.showsResults || model.workspace == nil || model.setup != nil || model.locked)
-            Divider()
-            if model.showsResults || model.workspace == nil {
-                ForEach(Screen.allCases) { s in
-                    Button(s.title) { model.go(s) }.keyboardShortcut(s.key, modifiers: .command)
-                        .disabled(!model.showsResults || model.workspace == nil || model.setup != nil || model.locked)
-                }
-            } else {
-                // A gym's own pages, in the order of its sidebar.
-                ForEach(Array(LiveScreen.allCases.enumerated()), id: \.element) { i, s in
-                    Button(s.title) { model.liveScreen = s }
-                        .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
-                        .disabled(model.setup != nil || model.locked)
-                }
+            ForEach(Array(GymDesk.Page.allCases.enumerated()), id: \.element) { i, p in
+                Button(p.title) { if p == .write { desk?.write(desk?.place ?? "") } else { desk?.page = p } }
+                    .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
+                    .disabled(desk == nil || desk?.ask != nil)
             }
+            Divider()
+            Button("Next Person") { desk?.step(1) }.keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                .disabled(desk?.page != .write || desk?.ask != nil)
+            Button("Previous Person") { desk?.step(-1) }.keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                .disabled(desk?.page != .write || desk?.ask != nil)
+            Divider()
+            Button("Your Gym’s Details…") { desk?.ask = .details }.keyboardShortcut("d")
+                .disabled(desk == nil || desk?.practice == true || desk?.ask != nil)
         }
     }
+
+    /// The gym on screen, once someone is in.
+    private var desk: GymDesk? { model.setup != nil || model.intake.step != .start || (model.locked && model.practiceDesk == nil) ? nil : model.desk }
+    private var shut: Bool { model.store == nil || model.locked || model.setup != nil }
 }
 
 // Register the bundled fonts before any GUI, PDF export or debug snapshot creates text.
@@ -174,6 +183,55 @@ if let text = ScreenShots.argument("--places-check") {
     app.run()
 }
 #endif
+
+#if DEBUG
+// `Ignitris --find-locations "Life Time"` runs the location finder of setup against the real websites and Apple Maps
+// and prints what it found and how far each source got; `--website x.com` names the website, `--choose x.com`
+// answers the question of which business it is, `--json <file>` writes every location found, and `--stop-after N`
+// stops after N seconds and then resumes, as the Stop and Resume buttons do (development builds only; see
+// LocationFinder.swift). It opens no window and no data.
+if let text = ScreenShots.argument("--find-locations") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        // `--near IL` or `--near 41.9,-87.6`: where the owner is. `--maps-pace 90`: Apple Maps searches a minute
+        // (above Apple's limit, to meet real throttling). `--maps-throttle-every 3`: act as if Apple said too many
+        // on every third search.
+        if let n = ScreenShots.argument("--maps-pace").flatMap(Int.init) { await MapsPacer.shared.setPace(n) }
+        LocationFinder.debugThrottleEvery = ScreenShots.argument("--maps-throttle-every").flatMap(Int.init) ?? 0
+        await LocationFinder.check(text, website: ScreenShots.argument("--website"), choose: ScreenShots.argument("--choose"),
+                                   json: ScreenShots.argument("--json"), stopAfter: ScreenShots.argument("--stop-after").flatMap(Double.init),
+                                   near: ScreenShots.argument("--near"))
+        exit(0)
+    }
+    app.run()
+}
+#endif
+
+#if DEBUG
+// `Ignitris --click-test "Name" --expect addresses.json --json out.json`: type a gym's name, click one of its real
+// locations, and see what the drawing shows (see ClickTest.swift). It opens no window and no data.
+if let text = ScreenShots.argument("--click-test") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        await ClickTest.run(text, expect: ScreenShots.argument("--expect"), json: ScreenShots.argument("--json"),
+                            timeout: ScreenShots.argument("--timeout").flatMap(Double.init) ?? 900)
+        exit(0)
+    }
+    app.run()
+}
+#endif
+
+// `Ignitris --preview-data clicktest --ui-click-test "Name|street"`: the real screens on practice data, clicked as a
+// person clicks them (see UIClickTest.swift). In the release build too, so the app as packaged can be checked; never
+// without `--preview-data`, so never on real data. Its window is off every screen and the app never takes the front.
+if UIClickTest.on {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    Task { @MainActor in UIClickTest.start() }
+    app.run()
+}
 
 #if DEBUG
 // `Ignitris --snapshot <folder>` draws every screen into PNGs and quits (development builds only; see Snapshot.swift).

@@ -23,6 +23,15 @@
 		<string>com.ignitris.mac-spks</string>
 		<string>com.ignitris.mac-spki</string>
 	</array>
+	<!-- Sending the gym's emails from its own address: writing and sending a message in Mail, and nothing else there.
+	     macOS asks the person first. No mail can be read with this. -->
+	<key>com.apple.security.scripting-targets</key>
+	<dict>
+		<key>com.apple.mail</key>
+		<array>
+			<string>com.apple.mail.compose</string>
+		</array>
+	</dict>
 	<!-- Printing the report. -->
 	<key>com.apple.security.print</key>
 	<true/>
