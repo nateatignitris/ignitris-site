@@ -113,9 +113,9 @@ public enum DailyWords {
     public static func subject(_ p: DailyPerson, _ s: DailySettings, today: String) -> String {
         switch kind(p, today: today) {
         case .checkIn: "Checking in from \(place(p, s))"
-        case .new: "How is it going so far?"
+        case .new: "How’s it going so far?"
         case .january: "Before January gets busy"
-        case .quit: "Your spot at \(place(p, s))"
+        case .quit: "Come back to \(place(p, s))?"
         }
     }
 
@@ -123,30 +123,30 @@ public enum DailyWords {
     static func offer(_ s: DailySettings, today: String) -> String? {
         guard s.half else { return nil }
         let price = s.samePrice && s.dues > 0 ? "half price: \(money(s.dues / 2)) instead of \(money(s.dues))" : "half price"
-        let fee = (s.joiningFee ?? 0) > 0 ? ", with no joining fee" : ""
+        let fee = (s.joiningFee ?? 0) > 0 ? ", with no enrollment fee" : ""
         return "your first month is \(price)\(fee). The offer is good through \(long(offerEnds(today)))."
     }
 
     public static func body(_ p: DailyPerson, _ s: DailySettings, today: String) -> String {
         let me = signer(p, s), at = place(p, s)
-        let hi = "Hi \(p.first),\n\n" + (me.isEmpty ? "It’s the team at \(at). " : "It’s \(me) at \(at). ")
+        let hi = "Hi \(p.first),\n\n" + (me.isEmpty ? "This is the team at \(at). " : "This is \(me) from \(at). ")
         let words: String
         switch kind(p, today: today) {
         case .checkIn:
-            words = "We haven’t seen you in \(p.days < 60 ? "a few weeks" : "a while") and wanted to check in. Is everything okay?\n\nIf getting started again is the hard part, I’d be glad to meet you for your first session back and keep it easy.\n\nJust reply with a day and I’ll save you a time."
+            words = "It’s been \(p.days < 60 ? "a few weeks" : "a while"), so I wanted to check in. How are you doing?\n\nIf getting started again is the hard part, I’m happy to meet you for your first workout back and keep it easy.\n\nWhat day works for you?"
         case .new:
-            words = "The first couple of months are the hardest part of joining a gym, so I wanted to ask how it’s going.\n\n"
-                + (s.coach ? "Would a free half hour with a coach help? You’d leave with a simple plan you can follow on your own.\n\nReply with a day that suits you and I’ll book it."
-                           : "Is there anything we can do to make it easier to come in?\n\nJust reply. I read every one.")
+            words = "The first couple of months are the hardest part, so I wanted to see how it’s going.\n\n"
+                + (s.coach ? "Would a free 30-minute session with a coach help? You’d leave with a simple plan to follow on your own.\n\nWhat day works for you? I’ll set it up."
+                           : "Is there anything I can do to make it easier to come in?\n\nJust reply. I read every one.")
         case .january:
-            words = "It’s been a little while! January gets busy here, so this is a good week to ease back in.\n\nWant me to put you down for a class? Tell me a day and I’ll save you a spot."
+            words = "It’s been a little while. January gets busy here, so this is a good week to ease back in.\n\nWant me to save you a spot in a class? Just tell me what day works."
         case .quit:
-            let gone = "It’s been about \(away(p.days)) since you left, and you’d be very welcome back.\n\n"
+            let gone = "It’s been about \(away(p.days)) since you left, and you’re always welcome back.\n\n"
             if let o = offer(s, today: today) {
                 let notice = s.state(of: p.club).flatMap { StateRules.notices[$0] }.map { "\n\n\($0)." } ?? ""
-                words = gone + "If you’d like to give it another go, \(o)\(notice)\n\nReply and I’ll set it up."
+                words = gone + "If you’ve been thinking about it, \(o)\(notice)\n\nJust reply and I’ll set it up."
             } else {
-                words = gone + "If you’d like to give it another go, just reply and I’ll set it up."
+                words = gone + "If you’ve been thinking about it, just reply and I’ll set it up."
             }
         }
         return hi + words + (me.isEmpty ? "" : "\n\n\(me)")
@@ -155,13 +155,13 @@ public enum DailyWords {
     /// What to say on the phone, for someone with no email.
     public static func script(_ p: DailyPerson, _ s: DailySettings, today: String) -> String {
         let me = signer(p, s), at = place(p, s)
-        let hi = "“Hi \(p.first), it’s \(me.isEmpty ? "the team" : me) at \(at). "
-        let end = "\n\nIf now isn’t a good time:\n“No problem at all. We’ll be here when you’re ready.”"
+        let hi = "“Hi \(p.first), this is \(me.isEmpty ? "the team" : me) from \(at). "
+        let end = "\n\nIf it’s not a good time:\n“No problem. We’re here when you’re ready.”"
         if p.quit {
             let o = offer(s, today: today).map { "If you’d like to try again, \($0)" } ?? "Is there anything that would bring you back?"
-            return hi + "It’s been about \(away(p.days)) since you left, and I wanted to say you’d be welcome back.”\n\nIf they’re interested:\n“\(o)”" + end
+            return hi + "It’s been about \(away(p.days)) since you left, and I wanted to say you’re always welcome back.”\n\nIf they’re interested:\n“\(o)”" + end
         }
-        return hi + "We haven’t seen you for a few weeks, so I wanted to check in. Is everything okay?”\n\nIf they’d like to come back:\n“Would it help if I met you for your first session? What day is good for you?”" + end
+        return hi + "It’s been a few weeks, so I wanted to check in. How are you doing?”\n\nIf they’d like to come back:\n“Want me to meet you for your first workout back? What day works for you?”" + end
     }
 
     /// The foot of every email: who it is from, where they are, and how to stop them. The law asks for all three.
@@ -171,19 +171,19 @@ public enum DailyWords {
 
     // MARK: On screen
 
-    /// "Not in for 5 weeks · Hawthorne"
+    /// "No visit in 5 weeks · Hawthorne"
     public static func why(_ p: DailyPerson) -> String {
-        ([p.quit ? "Quit \(away(p.days)) ago" : "Not in for \(away(p.days))", p.club].filter { !$0.isEmpty }).joined(separator: " · ")
+        ([p.quit ? "Canceled \(away(p.days)) ago" : "No visit in \(away(p.days))", p.club].filter { !$0.isEmpty }).joined(separator: " · ")
     }
 
-    /// "Member for 3 years · Last in Nov 18 · Hawthorne · Pays $59 a month"
+    /// "Member for 3 years · Last visit Nov 18 · Hawthorne · Pays $59 a month"
     public static func facts(_ p: DailyPerson, _ s: DailySettings, today: String) -> String {
         var out: [String] = []
         if p.quit {
-            out.append("Quit \(away(p.days)) ago" + (p.tenure.map { " after \(tenure($0))" } ?? ""))
+            out.append("Canceled \(away(p.days)) ago" + (p.tenure.map { " after \(tenure($0))" } ?? ""))
         } else {
             if let t = p.tenure { out.append("Member for \(tenure(t))") }
-            out.append("Last in \(short(p.since, now: today))")
+            out.append("Last visit \(short(p.since, now: today))")
         }
         if !p.club.isEmpty { out.append(p.club) }
         if s.samePrice, s.dues > 0 { out.append("\(p.quit ? "Paid" : "Pays") \(money(s.dues)) a month") }

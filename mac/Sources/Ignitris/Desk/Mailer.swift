@@ -16,7 +16,7 @@ final class Mailer {
             try standIn(to ?? l.person.email, Self.from(l.person, s), l.subject, l.body + "\n\n" + DailyWords.foot(s))
             return
         }
-        guard !AppModel.isPreview else { throw Failure(number: 0, message: "Ignitris is running on practice data, so nothing was sent.") }
+        guard !AppModel.isPreview else { throw Failure(number: 0, message: "This is the demo, so nothing was sent.") }
         let source = Self.script(to: to ?? l.person.email, name: l.person.name, from: Self.from(l.person, s), subject: l.subject, body: l.body + "\n\n" + DailyWords.foot(s))
         guard let script = NSAppleScript(source: source) else { throw Failure(number: 0, message: "The message couldn’t be put together.") }
         var error: NSDictionary?
@@ -70,11 +70,11 @@ final class Mailer {
         case -1743, -10004:
             return GymDesk.Stuck(title: "Ignitris isn’t allowed to use Mail yet", text: "In System Settings, under Privacy & Security, Automation, turn on Mail for Ignitris. Then press Send again.", settings: true)
         case -1712, -609:
-            return GymDesk.Stuck(title: "Mail didn’t say whether it went", text: perhaps == nil ? "Open Mail and look in Sent for \(first)." : "We’ve marked \(first) as sent, so nobody gets it twice. Look in Sent in Mail to be sure.", perhaps: perhaps)
+            return GymDesk.Stuck(title: "Mail didn’t confirm it was sent", text: perhaps == nil ? "Look for \(first) in Mail’s Sent folder." : "Ignitris marked \(first) as sent, so nobody gets it twice. Check Mail’s Sent folder to be sure.", perhaps: perhaps)
         case -600, -10810, -10814:
             return GymDesk.Stuck(title: "Mail didn’t open", text: "Open Mail yourself and check your gym’s address is set up there. Then press Send again.")
         default:
-            return GymDesk.Stuck(title: "The email to \(first) didn’t go", text: "Open Mail and check your gym’s address is set up there. \(f.message)")
+            return GymDesk.Stuck(title: "The email to \(first) didn’t send", text: "Open Mail and check your gym’s address is set up there. \(f.message)")
         }
     }
 

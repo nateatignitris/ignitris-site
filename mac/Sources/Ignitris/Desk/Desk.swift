@@ -13,9 +13,9 @@ final class GymDesk {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .leaving: "Who’s leaving"
-            case .write: "Write today"
-            case .back: "Who came back"
+            case .leaving: "Stopped coming"
+            case .write: "Reach out"
+            case .back: "Came back"
             }
         }
     }
@@ -323,7 +323,7 @@ final class GymDesk {
     private func openOwn(_ p: DailyPerson) {
         let l = letter(p)
         guard Mailer.openOwn(l, settings: settings) else {
-            stuck = Stuck(title: "No email program opened", text: "Set one up as your Mac’s default for email, or choose Mail in your gym’s details.")
+            stuck = Stuck(title: "No email app opened", text: "Set a default email app on this Mac, or choose Mail in Gym settings.")
             return
         }
         opened.insert(p.id)
@@ -363,8 +363,8 @@ final class GymDesk {
         var stored = true
         do { try save(batch) } catch {
             stored = false
-            stuck = Stuck(title: gone ? "Sent, but not written down" : "That wasn’t saved",
-                          text: gone ? "The email to \(done.first?.person.first ?? "them") went, but Ignitris couldn’t keep a note of it, so it stopped there. \(error.localizedDescription)"
+            stuck = Stuck(title: gone ? "Sent, but not recorded" : "Couldn’t save that",
+                          text: gone ? "The email to \(done.first?.person.first ?? "them") went out, but Ignitris couldn’t record it, so it stopped there. \(error.localizedDescription)"
                               : "Nothing was changed. \(error.localizedDescription)")
             guard gone else { return nil }
         }
@@ -397,7 +397,7 @@ final class GymDesk {
 
     /// Stores a change, then shows it. False, with the reason in `stuck`, when it couldn't be stored.
     private func put(_ b: DailyBatch) -> Bool {
-        do { try save(b) } catch { stuck = Stuck(title: "That wasn’t saved", text: "Nothing was changed. \(error.localizedDescription)"); return false }
+        do { try save(b) } catch { stuck = Stuck(title: "Couldn’t save that", text: "Nothing was changed. \(error.localizedDescription)"); return false }
         book.apply(b)
         return true
     }
@@ -526,7 +526,7 @@ final class GymDesk {
         if all, s.route == .mail || practice {
             sendLetters(to: letters.filter { everyone.contains($0.id) })
         } else if let one {
-            guard plan.people.contains(where: { $0.id == one.id }) else { say("\(one.first) is one of the people left alone. Nothing was sent."); return true }
+            guard plan.people.contains(where: { $0.id == one.id }) else { say("\(one.first) is in the 1 in 5 left out at random. Nothing was sent."); return true }
             selected = one.id
             sendShown()
         }

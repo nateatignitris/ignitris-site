@@ -58,10 +58,10 @@ struct DeskView: View {
             .fixedSize()
             HStack(spacing: 18) {
                 if desk.practice {
-                    Text("Practice gym").paper(15, .regular, Paper.muted)
-                    Button("Leave") { model.leavePractice() }.buttonStyle(PaperLink()).uiTarget("desk:leave")
+                    Text("Demo gym").paper(15, .regular, Paper.muted)
+                    Button("Exit") { model.leavePractice() }.buttonStyle(PaperLink()).uiTarget("desk:leave")
                 } else {
-                    Button("Your gym’s details") { desk.ask = .details }.buttonStyle(PaperLink()).uiTarget("desk:details")
+                    Button("Gym settings") { desk.ask = .details }.buttonStyle(PaperLink()).uiTarget("desk:details")
                 }
             }
             .lineLimit(1)
@@ -70,7 +70,7 @@ struct DeskView: View {
         .padding(.horizontal, 28).frame(height: 76)
     }
 
-    private func title(_ p: GymDesk.Page) -> String { p == .write && desk.openToday > 0 ? "Write today (\(desk.openToday))" : p.title }
+    private func title(_ p: GymDesk.Page) -> String { p == .write && desk.openToday > 0 ? "Reach out (\(desk.openToday))" : p.title }
     private func go(_ p: GymDesk.Page) { if p == .write { if desk.page != .write { desk.write(desk.place) } } else { desk.page = p } }
 
     private struct Tab: View {
@@ -127,18 +127,18 @@ struct LeavingPage: View {
     private var left: some View {
         let n = pool.quietCount
         return VStack(alignment: .leading, spacing: 22) {
-            Text(n == 0 ? "Nobody has stopped coming in." : "\(Format.plural(n, "member has", "members have")) stopped coming in.")
+            Text(n == 0 ? "Nobody has stopped coming." : "\(Format.plural(n, "member has", "members have")) stopped coming.")
                 .paper(46, leading: 1).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if n > 0 {
-                (Text(n == 1 ? "They still pay you " : "They still pay you ") + Text((s.samePrice ? "" : "about ") + Format.usd(Double(n) * s.dues) + " a month").font(.ig(19 * scale, .semibold)).foregroundStyle(Paper.ink)
-                    + Text(". Members who stop coming are usually the next to cancel."))
+                (Text("They still pay you ") + Text((s.samePrice ? "" : "about ") + Format.usd(Double(n) * s.dues) + " a month").font(.ig(19 * scale, .semibold)).foregroundStyle(Paper.ink)
+                    + Text(". Members who stop coming are often the next to cancel."))
                     .paper(19, .regular, Paper.second, leading: 6).fixedSize(horizontal: false, vertical: true)
             }
             Text(counted).paper(16, .regular, Paper.muted, leading: 5).fixedSize(horizontal: false, vertical: true)
             if desk.openToday > 0 {
-                Button("Write to today’s \(desk.openToday)") { desk.write() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).uiTarget("desk:write")
+                Button("Reach out to today’s \(desk.openToday)") { desk.write() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).uiTarget("desk:write")
             } else {
-                Text(desk.dayPlan.people.isEmpty ? "Nobody to write to today." : "You’ve written to everyone for today.").paper(17, .medium)
+                Text(desk.dayPlan.people.isEmpty ? "Nobody to reach out to today." : "You’re done for today.").paper(17, .medium)
             }
             if !desk.practice, let new = pool.unplaced.first { whichState(new) }
             if let q = quitLine {
@@ -154,8 +154,8 @@ struct LeavingPage: View {
     private func whichState(_ club: String) -> some View {
         let more = pool.unplaced.count - 1
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Which state is \(club) in?").paper(17, .medium)
-            Text("Some states have rules about gym discounts. Until you say, we won’t write to people who quit there." + (more > 0 ? " \(more) more to ask after this." : ""))
+            Text("What state is \(club) in?").paper(17, .medium)
+            Text("Some states have rules about gym discounts. Until you choose, former members there won’t hear from you." + (more > 0 ? " \(more) more after this one." : ""))
                 .paper(15, .regular, Paper.second, leading: 3).fixedSize(horizontal: false, vertical: true)
             PaperPicker(name: "State for \(club)", options: AskPage.states, choice: Binding(get: { "" }, set: { desk.setState($0, of: club) }), placeholder: "Choose its state", fill: false)
         }
@@ -164,24 +164,24 @@ struct LeavingPage: View {
     }
 
     private var counted: String {
-        var out = "That’s \(Format.int(Double(pool.quietCount))) of your \(Format.plural(pool.members, "member", "members")). We count anyone not in for a month, or two weeks if they’re new."
-        if pool.overAYear > 0 { out += " Another \(Format.int(Double(pool.overAYear))) haven’t been in for over a year. We leave them be: an email mostly reminds them to cancel." }
-        if pool.noVisit * 20 > pool.members { out += " \(Format.int(Double(pool.noVisit))) have no last visit in your list, so we can’t tell." }
+        var out = "Out of \(Format.plural(pool.members, "member", "members")). That’s anyone who hasn’t been in for a month, or two weeks if they’re new."
+        if pool.overAYear > 0 { out += " Another \(Format.int(Double(pool.overAYear))) haven’t been in for over a year. They’re left out, because an email mostly reminds them to cancel." }
+        if pool.noVisit * 20 > pool.members { out += " \(Format.int(Double(pool.noVisit))) have no last visit in your list, so they aren’t counted." }
         return out
     }
 
     private var quitLine: String? {
-        guard pool.quitCount > 0 else { return pool.members > 0 ? "Your list has only current members in it. Put past members in the next one, and you can ask them back too." : nil }
-        var out = "Another \(Format.int(Double(pool.quitCount))) quit in the last year. The likeliest to say yes get one email each, \(s.half ? "with their first month back at half price" : "asking them back")."
+        guard pool.quitCount > 0 else { return pool.members > 0 ? "Your list only has current members. Include former members next time, and you can invite them back too." : nil }
+        var out = "\(Format.int(Double(pool.quitCount))) more canceled in the past year. The ones most likely to come back get one email, \(s.half ? "offering their first month back at half price" : "inviting them back")."
         let held = pool.byLaw.values.reduce(0, +)
-        if held > 0 { out += " We leave out \(Format.int(Double(held))) in \(StateRules.list(pool.byLaw.keys.sorted())), where a gym’s discounts must be open to everyone." }
+        if held > 0 { out += " \(Format.int(Double(held))) in \(StateRules.list(pool.byLaw.keys.sorted())) \(held == 1 ? "is" : "are") left out, because gym discounts there must be open to everyone." }
         return out
     }
 
     private var places: some View {
         let most = Double(pool.places.map(\.count).max() ?? 1), many = pool.places.count > 7
         return VStack(spacing: 0) {
-            HStack { Text("Location"); Spacer(); Text("Paying a month").padding(.trailing, 26) }
+            HStack { Text("Location"); Spacer(); Text("Still paying per month").padding(.trailing, 26) }
                 .paper(15, .regular, Paper.muted).padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 12)
             let rows = VStack(spacing: 0) {
                 ForEach(pool.places) { l in
@@ -189,7 +189,7 @@ struct LeavingPage: View {
                         VStack(alignment: .leading, spacing: 9) {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text(desk.named(l.name)).paper(17, .medium).lineLimit(1)
-                                Text(l.count == 1 ? "1 person" : "\(Format.int(Double(l.count))) people").paper(15, .regular, Paper.muted).lineLimit(1)
+                                Text(l.count == 1 ? "1 member" : "\(Format.int(Double(l.count))) members").paper(15, .regular, Paper.muted).lineLimit(1)
                                 Spacer(minLength: 8)
                                 Text(Format.usd(Double(l.count) * s.dues)).paper(17, .medium)
                                 Chevron().alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
@@ -200,7 +200,7 @@ struct LeavingPage: View {
                     }
                     .buttonStyle(PaperRow()).uiTarget("desk:place \(l.name)")
                     .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-                    .accessibilityLabel("\(desk.named(l.name)), \(l.count) people. Write to them")
+                    .accessibilityLabel("\(desk.named(l.name)), \(Format.plural(l.count, "member", "members")). Reach out to them")
                 }
             }
             if many { ScrollView { rows }.frame(height: 7.5 * 61) } else { rows }
@@ -208,7 +208,7 @@ struct LeavingPage: View {
             HStack(spacing: 16) {
                 Text(from).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Button("Bring in a newer list") { desk.practice ? (desk.page = .back) : model.chooseLists() }.buttonStyle(PaperLink())
+                Button("Add a new list") { desk.practice ? (desk.page = .back) : model.chooseLists() }.buttonStyle(PaperLink())
             }
             .paper(15, .regular, Paper.muted).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 2)
         }
@@ -218,9 +218,9 @@ struct LeavingPage: View {
 
     private var from: String {
         let age = desk.listAge
-        if age <= 0 { return "From the list you brought in today. Next one Monday." }
-        if age > 9 { return "From a list \(age) days old. Time for a newer one." }
-        return "From your list of \(DailyWords.long(desk.read.day)). Next one Monday."
+        if age <= 0 { return "Member list added today. Add a new one Monday." }
+        if age > 9 { return "Your list is \(age) days old. Time for a new one." }
+        return "Member list from \(DailyWords.long(desk.read.day)). Add a new one Monday."
     }
 }
 
@@ -237,17 +237,17 @@ struct BackPage: View {
 
     private func empty(_ r: DailyResults) -> some View {
         VStack(spacing: 20) {
-            Text("Nobody to show yet.").paper(42).accessibilityAddTraits(.isHeader)
-            Text("Bring in a new member list each Monday. We check who has been in since you wrote to them, and show them here.")
+            Text("Too soon to tell.").paper(42).accessibilityAddTraits(.isHeader)
+            Text("Add a new member list each Monday. This page shows who has been in since you reached out.")
                 .paper(19, .regular, Paper.second, leading: 6).frame(maxWidth: 540).fixedSize(horizontal: false, vertical: true)
             if desk.practice {
                 Button(desk.working ? "Skipping ahead…" : "Skip ahead four weeks") { desk.skipAhead() }.buttonStyle(PaperButton()).uiTarget("desk:ahead").keyboardShortcut(.defaultAction).disabled(desk.working)
-                Text("Only the practice gym can skip ahead. It goes on as if you had written to your 20 every day.").paper(15, .regular, Paper.muted)
+                Text("Demo only. It pretends you reached out to 20 people every day.").paper(15, .regular, Paper.muted)
             } else if r.wroteEver == 0 {
-                Button("Write to today’s \(desk.openToday)") { desk.write() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).disabled(desk.openToday == 0)
+                Button("Reach out to today’s \(desk.openToday)") { desk.write() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).disabled(desk.openToday == 0)
             } else {
-                Button("Bring in a newer list") { model.chooseLists() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction)
-                Text("You’ve written to \(Format.plural(r.wroteEver, "person", "people")) so far. Your next list is due \(DailyWords.long(DailyWords.nextMonday(desk.today))).").paper(15, .regular, Paper.muted)
+                Button("Add a new list") { model.chooseLists() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction)
+                Text("You’ve reached out to \(Format.plural(r.wroteEver, "person", "people")) so far. Your next list is due \(DailyWords.long(DailyWords.nextMonday(desk.today))).").paper(15, .regular, Paper.muted)
             }
         }
         .multilineTextAlignment(.center).padding(.horizontal, 28).padding(.bottom, 60)
@@ -256,15 +256,15 @@ struct BackPage: View {
 
     private func left(_ r: DailyResults) -> some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text(r.back == 0 ? "Nobody has come back yet." : "\(Format.plural(r.back, "member", "members")) came back in.")
+            Text(r.back == 0 ? "Nobody has come back yet." : "\(Format.plural(r.back, "member", "members")) came back.")
                 .paper(46, leading: 1).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             answer(r).paper(19, .regular, Paper.second, leading: 6).fixedSize(horizontal: false, vertical: true)
             if r.wrote > 0 {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("How we worked it out").paper(17, .medium)
-                    line("You wrote to \(Format.int(Double(r.wrote)))" + (r.skipped > 0 ? ", counting \(r.skipped) you skipped" : ""), r.rate, Paper.blue)
+                    Text("With and without reaching out").paper(17, .medium)
+                    line("You reached out to \(Format.int(Double(r.wrote)))" + (r.skipped > 0 ? ", including \(r.skipped) you skipped" : ""), r.rate, Paper.blue)
                     if r.alone > 0 {
-                        line("The \(Format.int(Double(r.alone))) you left alone", r.aloneRate, Paper.barGrey)
+                        line("You didn’t reach out to \(Format.int(Double(r.alone)))", r.aloneRate, Paper.barGrey)
                         Text(foot(r)).paper(15, .regular, Paper.muted, leading: 4).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -276,20 +276,20 @@ struct BackPage: View {
     @Environment(\.textScale) private var scale
 
     private func answer(_ r: DailyResults) -> Text {
-        if r.wrote == 0 { return Text("You wrote to them less than a week before this list. Give them a little longer.") }
+        if r.wrote == 0 { return Text("You reached out less than a week before this list. Give them a little longer.") }
         switch r.answer {
         case .about(let n, _):
             let s = desk.settings, pay = (s.samePrice ? "" : "about ") + Format.usd(Double(n) * s.dues) + " a month"
-            return Text("Our best guess is that \(Format.int(Double(n))) of them came because you wrote. They pay ") + Text(pay).font(.ig(19 * scale, .semibold)).foregroundStyle(Paper.ink) + Text(" you might have lost.")
-        case .noComparison: return Text("You wrote to everyone, so we can’t tell how many would have come back anyway.")
-        case .tooFew: return Text("It’s too early to say how many came because you wrote. That takes about \(50) people written to and \(20) left alone.")
-        case .noMore: return Text("The people you left alone came back just as often, so we can’t say it was your emails.")
+            return Text("About \(Format.int(Double(n))) of them likely came back because you reached out. They pay ") + Text(pay).font(.ig(19 * scale, .semibold)).foregroundStyle(Paper.ink) + Text(".")
+        case .noComparison: return Text("You reached out to everyone, so there’s no way to tell how many would have come back anyway.")
+        case .tooFew: return Text("It’s too early to tell how many came back because of you. That takes about \(50) people you reached out to and \(20) you didn’t.")
+        case .noMore: return Text("The people you didn’t reach out to came back just as often, so your emails may not have made the difference.")
         }
     }
 
     private func foot(_ r: DailyResults) -> String {
-        if case .about(_, true) = r.answer { return "The people left alone were picked at random, so the difference is what writing did. It’s still a guess, and it gets surer every month." }
-        return "It’s a guess while the numbers are small. It gets surer every month."
+        if case .about(_, true) = r.answer { return "The people you didn’t reach out to were picked at random, so the difference comes from reaching out. It’s an estimate, and it gets more accurate each month." }
+        return "With numbers this small, it’s a rough estimate. It gets more accurate each month."
     }
 
     private func line(_ who: String, _ rate: Double, _ color: Color) -> some View {
@@ -297,7 +297,7 @@ struct BackPage: View {
             HStack(alignment: .firstTextBaseline, spacing: 16) {
                 Text(who).paper(16).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Text("\(Int((rate * 100).rounded())) in 100 came back").paper(16, .medium).lineLimit(1).fixedSize()
+                Text("\(Int((rate * 100).rounded()))% came back").paper(16, .medium).lineLimit(1).fixedSize()
             }
             Bar(share: rate, color: color, track: Paper.barTrack)
         }
@@ -306,7 +306,7 @@ struct BackPage: View {
 
     private func latest(_ r: DailyResults) -> some View {
         VStack(spacing: 0) {
-            HStack { Text("Latest to come back"); Spacer(); Text("List from \(DailyWords.long(r.listDay ?? ""))") }
+            HStack { Text("Most recent"); Spacer(); Text("As of \(DailyWords.long(r.listDay ?? ""))") }
                 .paper(15, .regular, Paper.muted).padding(.horizontal, 12).padding(.bottom, 10)
             ForEach(r.latest.prefix(7)) { p in
                 HStack(spacing: 14) {
@@ -316,12 +316,12 @@ struct BackPage: View {
                         Text(desk.named(p.club)).paper(15, .regular, Paper.muted).lineLimit(1)
                     }
                     Spacer(minLength: 8)
-                    Text((p.joinedAgain ? "Joined again " : "In on ") + DailyWords.short(p.day, now: desk.today)).paper(16, .regular, Paper.second).lineLimit(1)
+                    Text((p.joinedAgain ? "Rejoined " : "Came in ") + DailyWords.short(p.day, now: desk.today)).paper(16, .regular, Paper.second).lineLimit(1)
                 }
                 .padding(.vertical, 11).padding(.horizontal, 12)
                 .accessibilityElement(children: .combine)
             }
-            if r.latest.isEmpty { Text("Nobody you wrote to has been in since.").paper(16, .regular, Paper.muted).padding(.vertical, 48) }
+            if r.latest.isEmpty { Text("Nobody you reached out to has been in since.").paper(16, .regular, Paper.muted).padding(.vertical, 48) }
         }
         .padding(.top, 24).padding(.horizontal, 20).padding(.bottom, 16)
         .sheet()

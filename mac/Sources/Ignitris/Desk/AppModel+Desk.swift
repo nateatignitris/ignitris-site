@@ -109,8 +109,8 @@ extension AppModel {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = UTType.memberFiles
-        panel.prompt = "Read This List"
-        panel.message = "Choose the member list your gym system gave you. If it gave you more than one file, choose them all."
+        panel.prompt = "Use This List"
+        panel.message = "Choose the member list you exported from your gym software. If there’s more than one file, choose them all."
         guard panel.runModal() == .OK else { return }
         takeLists(panel.urls)
     }
@@ -203,11 +203,11 @@ extension AppModel {
         if let why = read.notNewer(than: desk.read) {
             switch why {
             case .older(let saved, let earlier):
-                problem = Problem(title: "That list is older than the one you have", message: "It was saved on \(DailyWords.long(saved)), before your list from \(DailyWords.long(earlier)). Export a fresh one and bring that in.")
+                problem = Problem(title: "That list is older than the one you have", message: "It was saved on \(DailyWords.long(saved)), before your list from \(DailyWords.long(earlier)). Export a new one and add that.")
             case .same:
-                problem = Problem(title: "That’s the same list as last time", message: "Everyone in it has the same last visit. Export a fresh one and bring that in.")
+                problem = Problem(title: "That’s the same list as last time", message: "Everyone in it has the same last visit. Export a new one and add that.")
             case .noStatus(let heading):
-                problem = Problem(title: "That list doesn’t say who has quit", message: "Your last one had a \(heading) column and this one has none. Export it again the same way as last time.")
+                problem = Problem(title: "That list doesn’t show who canceled", message: "Your last one had a \(heading) column and this one has none. Export it again the same way as last time.")
             }
             return
         }
@@ -221,7 +221,7 @@ extension AppModel {
             desk.adopt(read, pool: pool, batch: batch)
             desk.page = desk.results.wroteEver > 0 ? .back : .leaving
         } catch {
-            problem = Problem(title: "That list wasn’t kept", message: "Nothing was changed. \(error)")
+            problem = Problem(title: "Couldn’t save that list", message: "Nothing was changed. \(error)")
         }
     }
 
@@ -252,7 +252,7 @@ extension AppModel {
             try open(rec, in: store)
             intake.reset()
         } catch {
-            problem = Problem(title: "Your gym wasn’t kept", message: "Nothing was changed, and your answers are still here. \(error)")
+            problem = Problem(title: "Couldn’t save your gym", message: "Nothing was changed, and your answers are still here. \(error)")
         }
     }
 

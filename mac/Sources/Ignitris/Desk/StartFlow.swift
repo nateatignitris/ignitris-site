@@ -47,16 +47,16 @@ private struct StartPage: View {
             ScrollView {
                 VStack(spacing: 28) {
                     EyesMark(size: 52, glow: 0, spot: .welcome)
-                    Text("See which members are about to leave, and win them back.")
+                    Text("Find the members who stopped coming, and get them back.")
                         .paper(42, leading: 2).multilineTextAlignment(.center).frame(maxWidth: 720).fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     VStack(spacing: 14) {
                         Text("Drop your member list here").paper(24, .medium)
-                        Text("The file your gym system gives you, for all your locations. It stays on this Mac.")
+                        Text("Export it from your gym software, with every location included. It stays on this Mac.")
                             .paper(17, .regular, Paper.muted, leading: 4).multilineTextAlignment(.center).frame(maxWidth: 430).fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 12) {
                             Button("Choose a file") { model.chooseLists() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction)
-                            Button("Try a practice gym") { model.openPractice() }.buttonStyle(PaperButton(kind: .alt)).uiTarget("desk:practice")
+                            Button("Try a demo") { model.openPractice() }.buttonStyle(PaperButton(kind: .alt)).uiTarget("desk:practice")
                         }
                         .padding(.top, 12)
                     }
@@ -74,15 +74,15 @@ private struct StartPage: View {
     }
 }
 
-/// "Where do I get my list? I use …" and how to export it from there.
+/// "Need help getting it? Pick your gym software" and how to export it from there.
 struct WhereIsMyList: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         @Bindable var intake = model.intake
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                Text("Where do I get my list? I use").paper(17, .regular, Paper.muted)
-                PaperPicker(name: "Your gym system", options: MemberSystem.allCases.map { (Optional($0), $0.name) }, choice: $intake.system, placeholder: "choose your system", fill: false)
+                Text("Need help getting it? Pick your gym software").paper(17, .regular, Paper.muted)
+                PaperPicker(name: "Your gym software", options: MemberSystem.allCases.map { (Optional($0), $0.name) }, choice: $intake.system, placeholder: "Choose", fill: false)
             }
             Text(intake.system?.exportStep() ?? " ").paper(16, .regular, Paper.ink, leading: 4).multilineTextAlignment(.center)
                 .frame(maxWidth: 620, minHeight: 72, alignment: .top).fixedSize(horizontal: false, vertical: true)
@@ -146,7 +146,7 @@ struct AskPage: View {
                     HStack(spacing: 12) {
                         Button("Back") { back() }.buttonStyle(PaperButton(kind: .alt))
                         Spacer(minLength: 0)
-                        Button(number == 3 ? "Show me who’s leaving" : "Continue") { go() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).disabled(!canGo).uiTarget("desk:continue")
+                        Button(number == 3 ? "Show me who stopped coming" : "Continue") { go() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).disabled(!canGo).uiTarget("desk:continue")
                     }
                     .padding(.top, 34)
                 }
@@ -170,7 +170,7 @@ struct AskPage: View {
     private var name: some View {
         @Bindable var intake = model.intake
         return VStack(alignment: .leading, spacing: 22) {
-            title("What’s your gym called?", "Members see this name on every email.")
+            title("What’s your gym’s name?", "Members see it on every email.")
             PaperField(name: "Gym name", text: $intake.settings.gym, prompt: "Riverside Strength", size: 21).focused($typing).uiTarget("desk:gym")
         }
     }
@@ -178,12 +178,12 @@ struct AskPage: View {
     private var price: some View {
         @Bindable var intake = model.intake
         return VStack(alignment: .leading, spacing: 22) {
-            title("What does a membership cost a month?", "Your list doesn’t say. It lets us show what the people who stopped coming are still paying you.")
+            title("How much is a membership?", "Your list doesn’t include prices. This shows how much the members who stopped coming still pay you.")
             HStack(spacing: 14) {
                 PaperMoney(name: "Membership price a month", amount: Binding(get: { intake.settings.dues }, set: { intake.settings.dues = $0 }), size: 21).frame(width: 170).focused($typing).uiTarget("desk:price")
                 Text("a month").paper(17, .regular, Paper.muted)
             }
-            PaperTick(text: "Everyone pays this price. Leave it unticked if prices differ, and type about what most people pay.", on: $intake.settings.samePrice)
+            PaperTick(text: "Everyone pays this price. If prices vary, leave this off and enter what most people pay.", on: $intake.settings.samePrice)
         }
     }
 
@@ -191,10 +191,10 @@ struct AskPage: View {
         @Bindable var intake = model.intake
         let clubs = intake.pool?.clubs ?? []
         return VStack(alignment: .leading, spacing: 22) {
-            title("Which state are you in?", "A few states have rules about gym discounts. We keep to them for you.")
+            title("What state are you in?", "Some states have rules about gym discounts. Ignitris follows them for you.")
             PaperPicker(name: "State", options: Self.states, choice: $intake.state, placeholder: "Choose your state", fill: false)
             if clubs.count > 1 {
-                PaperTick(text: "Some of our locations are in another state", on: $apart)
+                PaperTick(text: "Some locations are in another state", on: $apart)
                 if apart {
                     VStack(spacing: 8) {
                         ForEach(clubs, id: \.self) { c in
@@ -258,8 +258,8 @@ private struct ColumnsPage: View {
     @Environment(AppModel.self) private var model
     private static let asked: [(MemberField, String, String)] = [
         (.fullName, "Name", "Or first and last name below"), (.firstName, "First name", ""), (.lastName, "Last name", ""),
-        (.lastVisit, "Last visit", "The last day they came in"), (.status, "Status", "Whether they are still a member"), (.ended, "Date they quit", ""),
-        (.email, "Email", ""), (.phone, "Phone", ""), (.club, "Location", ""), (.joined, "Date they joined", ""),
+        (.lastVisit, "Last visit", "The last day they came in"), (.status, "Status", "Active or canceled"), (.ended, "Cancel date", ""),
+        (.email, "Email", ""), (.phone, "Phone", ""), (.club, "Location", ""), (.joined, "Join date", ""),
     ]
 
     private var canGo: Bool { MemberTable.canName(model.intake.mapping) && model.intake.mapping[.lastVisit] != nil }
@@ -269,8 +269,8 @@ private struct ColumnsPage: View {
         GeometryReader { g in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Which column is which?").paper(30).accessibilityAddTraits(.isHeader)
-                    Text("We couldn’t tell from the headings in \(table?.fileName ?? "your file"). We need at least a name and a last visit.")
+                    Text("Match your columns").paper(30).accessibilityAddTraits(.isHeader)
+                    Text("The headings in \(table?.fileName ?? "your file") weren’t clear. Pick at least a name and a last visit.")
                         .paper(16, .regular, Paper.muted, leading: 4).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
                     VStack(spacing: 0) {
                         ForEach(Self.asked, id: \.0) { f, label, hint in
@@ -292,7 +292,7 @@ private struct ColumnsPage: View {
                     HStack(spacing: 12) {
                         Button("Back") { model.cancelIntake() }.buttonStyle(PaperButton(kind: .alt))
                         Spacer(minLength: 0)
-                        Button("Read this list") { model.readList() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).disabled(!canGo)
+                        Button("Use this list") { model.readList() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).disabled(!canGo)
                     }
                     .padding(.top, 24)
                 }

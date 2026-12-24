@@ -2619,7 +2619,7 @@ do {
     check(DailyWords.nextMonday("2026-12-23") == "2026-12-28" && DailyWords.nextMonday("2026-12-28") == "2027-01-04" && DailyWords.nextMonday("2026-12-27") == "2026-12-28", "the next Monday")
     check(DailyWords.short("2026-11-18", now: today) == "Nov 18" && DailyWords.short("2026-01-02", now: today) == "Jan 2, 2026", "a day, with its year when it is long ago")
     let ask = DailyWords.body(q, s, today: today)
-    check(ask.contains("$29.50 instead of $59, with no joining fee") && ask.contains("January 31") && ask.hasSuffix(DailyWords.signer(q, s)), "the offer in full: \(ask)")
+    check(ask.contains("$29.50 instead of $59, with no enrollment fee") && ask.contains("January 31") && ask.hasSuffix(DailyWords.signer(q, s)), "the offer in full: \(ask)")
     var plain = s; plain.samePrice = false; plain.joiningFee = nil
     check(DailyWords.body(q, plain, today: today).contains("your first month is half price. The offer") && !DailyWords.facts(q, plain, today: today).contains("$"), "no price named when members pay different prices")
     plain.half = false

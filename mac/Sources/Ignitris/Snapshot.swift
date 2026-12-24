@@ -559,13 +559,13 @@ enum ScreenShots {
             let first = d.person?.id
             d.send()
             if scene == "desk-sending" { break }
-            d.release(); await pause(0.3)
+            d.release(); await pause(0.45)
             if scene == "desk-sent", let first { d.select(first) }
             if scene == "desk-undo" { d.skip() }
             if scene == "desk-all" { d.askAll() }
             if scene == "desk-done" {
-                d.sendAll(); d.release(); await pause(0.5)
-                while let p = d.person, d.mark(p) == nil { d.called() }
+                d.askAll(); d.sendAll(); d.release(); await pause(0.5)
+                while let p = d.person, d.mark(p) == nil { await pause(0.45); d.called() }
             }
         case "desk-back-empty": (await practice()).page = .back
         case "desk-back":

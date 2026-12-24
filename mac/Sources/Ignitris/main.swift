@@ -101,12 +101,12 @@ struct IgnitrisCommands: Commands {
             }
         }
         CommandGroup(replacing: .newItem) {
-            Button(model.gymDesk == nil ? "Choose Your Member List…" : "Bring In a Newer List…") { model.chooseLists() }
+            Button(model.gymDesk == nil ? "Choose Your Member List…" : "Add a New Member List…") { model.chooseLists() }
                 .keyboardShortcut("o").disabled(shut || model.intake.step != .start)
             if model.practiceDesk != nil {
-                Button("Leave the Practice Gym") { model.leavePractice() }
+                Button("Exit the Demo") { model.leavePractice() }
             } else {
-                Button("Open the Practice Gym") { model.openPractice() }.disabled(shut || model.intake.step != .start)
+                Button("Try the Demo") { model.openPractice() }.disabled(shut || model.intake.step != .start)
             }
             Divider()
             Button("Lock Ignitris") { model.lock() }
@@ -115,7 +115,7 @@ struct IgnitrisCommands: Commands {
         }
         CommandGroup(replacing: .printItem) { }
         CommandGroup(after: .importExport) {
-            Button("Save a List of What You Sent…") { model.exportSent() }
+            Button("Export What You Sent…") { model.exportSent() }
                 .keyboardShortcut("e").disabled(desk == nil || desk?.book.touches.isEmpty ?? true)
             Button("Show Backups in Finder") {
                 try? FileManager.default.createDirectory(at: AppModel.backupsDirectory, withIntermediateDirectories: true)
@@ -141,7 +141,7 @@ struct IgnitrisCommands: Commands {
             Button("Previous Person") { desk?.step(-1) }.keyboardShortcut(.upArrow, modifiers: [.command, .option])
                 .disabled(desk?.page != .write || desk?.ask != nil)
             Divider()
-            Button("Your Gym’s Details…") { desk?.ask = .details }.keyboardShortcut("d")
+            Button("Gym Settings…") { desk?.ask = .details }.keyboardShortcut("d")
                 .disabled(desk == nil || desk?.practice == true || desk?.ask != nil)
         }
     }

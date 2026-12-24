@@ -56,12 +56,12 @@ the debugger, Instruments and asset catalogs, and it is required for App Store b
 2. **Sign in.** With a gym set up, Ignitris asks for Touch ID or the Mac's password, so someone else at the front
    desk can't open members' details. There are no Ignitris passwords to forget. It can be turned off in
    Settings, and ⇧⌘L locks Ignitris at any time. The eyes follow the pointer on this page.
-3. **The first page.** Drop in the member list the gym's system gives, or try a practice gym. For a list of its own
+3. **The first page.** Drop in the member list the gym's software exports, or try a demo. For a list of its own
    there are three short questions a list doesn't answer: the gym's name, its price and its state.
-4. **Who's leaving.** How many members have stopped coming in, what they still pay a month, and where.
-5. **Write today.** Twenty people a day, best chances first: the list on the left, the message on the right. Send,
+4. **Stopped coming.** How many members have stopped coming, what they still pay a month, and where.
+5. **Reach out.** Twenty people a day, the most likely to come back first: the list on the left, the message on the right. Send,
    Skip, or Send all. Someone with no email gets a phone script instead.
-6. **Who came back.** With each newer list: who has been in since, and a guess of how many came because of the
+6. **Came back.** With each newer list: who has been in since, and a guess of how many came because of the
    message, from the 1 in 5 left alone.
 
 The three screens are in `Sources/Ignitris/Desk/`, and what they work out is in `IgnitrisCore/Daily.swift` and
@@ -74,7 +74,7 @@ macOS asks the person the first time. Each email waits six seconds and can be ca
 sent once Mail has taken it. When Mail doesn't say, it is written down as sent too, and the person can say it didn't go:
 better one email too few than the same one twice. Just before each one leaves, `DailyBook.mayEmail` looks once more that
 nobody at that address asked to stop or heard from the gym in the last 90 days. A gym that doesn't use Mail can have each message opened in its own email program
-instead. The practice gym, `--preview-data` and `--snapshot` never send anything.
+instead. The demo gym, `--preview-data` and `--snapshot` never send anything.
 
 A member list can also be opened by dropping a CSV on the Ignitris icon in the Dock, or with Open With in
 Finder. If Ignitris is locked, the file waits until someone signs in.

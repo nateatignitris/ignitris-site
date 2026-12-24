@@ -63,10 +63,10 @@ private struct SendAll: View {
     var body: some View {
         let l = desk.letters, offers = l.filter(\.quit).count, checks = l.count - offers
         let what = [checks > 0 ? Format.plural(checks, "check-in", "check-ins") : nil,
-                    offers > 0 ? (desk.settings.half ? Format.plural(offers, "half-price offer", "half-price offers") : Format.plural(offers, "email to someone who quit", "emails to people who quit")) : nil].compactMap { $0 }.joined(separator: " and ")
+                    offers > 0 ? (desk.settings.half ? Format.plural(offers, "half-price offer", "half-price offers") : Format.plural(offers, "invite to come back", "invites to come back")) : nil].compactMap { $0 }.joined(separator: " and ")
         VStack(alignment: .leading, spacing: 14) {
             Text("Send all \(l.count) emails?").paper(26, .medium).accessibilityAddTraits(.isHeader)
-            Text("\(what). Each one has its own message." + (desk.settings.route == .mail && !desk.practice ? " They go out through Mail, one after another." : ""))
+            Text("\(what). Each one is written for that person." + (desk.settings.route == .mail && !desk.practice ? " They go out through Mail, one at a time." : ""))
                 .paper(17, .regular, Paper.second, leading: 5).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
                 Spacer()
@@ -94,28 +94,28 @@ private struct FirstCheck: View {
     var body: some View {
         let own = s.route == .own
         VStack(alignment: .leading, spacing: 14) {
-            Text("Before your first email goes out").paper(26, .medium).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader).padding(.horizontal, 32)
+            Text("Check this before your first email").paper(26, .medium).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader).padding(.horizontal, 32)
             SheetLines(room: room - (scale > 1.1 ? 270 : 190)) { VStack(spacing: 0) {
                 AnswerLine(label: "Signed by") { PaperField(name: "Signed by", text: $s.signer, prompt: "Dana") }
                 AnswerLine(label: "Sent from") {
                     VStack(alignment: .leading, spacing: 6) {
                         PaperField(name: "Sent from", text: $s.from, prompt: "hello@yourgym.com").uiTarget("desk:check from")
-                        Text(own ? "Each message opens in your own email, and you press Send there." : "An address you already use in Mail on this Mac. Replies go there too.").paper(14.5, .regular, Paper.muted, leading: 2).fixedSize(horizontal: false, vertical: true)
+                        Text(own ? "Each email opens in your own email app, and you press Send there." : "An email address you use in Mail on this Mac. Replies go there too.").paper(14.5, .regular, Paper.muted, leading: 2).fixedSize(horizontal: false, vertical: true)
                         if !desk.practice {
-                            Button(own ? "Send them through Mail instead" : "I don’t use Mail on this Mac") { s.route = own ? .mail : .own }.buttonStyle(PaperLink(size: 14.5)).padding(.vertical, -6)
+                            Button(own ? "Send with Mail instead" : "I don’t use Mail on this Mac") { s.route = own ? .mail : .own }.buttonStyle(PaperLink(size: 14.5)).padding(.vertical, -6)
                         }
                     }
                 }
-                AnswerLine(label: "Your address") {
+                AnswerLine(label: "Gym address") {
                     VStack(alignment: .leading, spacing: 6) {
                         PaperField(name: "Your gym’s mailing address", text: $s.address, prompt: "Street, city, state and ZIP").uiTarget("desk:check address")
-                        Text("The law asks for it at the bottom of every email.").paper(14.5, .regular, Paper.muted)
+                        Text("Required by law at the bottom of every email.").paper(14.5, .regular, Paper.muted)
                     }
                 }
                 AnswerLine(label: "Discounts") {
                     Text(discounts).paper(16, leading: 4).fixedSize(horizontal: false, vertical: true)
                 }
-                PaperTick(text: "Leave 1 in 5 people alone, picked at random. Then you’ll see how many come back because you wrote.", on: $s.compare)
+                PaperTick(text: "Leave out 1 in 5 people, picked at random. That’s how you’ll see if reaching out works.", on: $s.compare)
                     .padding(.top, 14)
                     .overlay(alignment: .top) { Rectangle().fill(Paper.line).frame(height: 1) }
             } }
@@ -143,14 +143,14 @@ private struct FirstCheck: View {
 
     @ViewBuilder private func answers(_ own: Bool) -> some View {
         Button("Not now") { desk.ask = nil }.buttonStyle(PaperButton(kind: .alt)).fixedSize()
-        Button(own && !desk.practice ? "Looks good" : all ? "Looks good, send \(desk.letters.count)" : "Looks good, send") { wrong = desk.passCheck(s, all: all) ? nil : desk.takeStuck() }
+        Button(own && !desk.practice ? "Looks good" : all ? "Looks good, send \(desk.letters.count)" : "Looks good, send it") { wrong = desk.passCheck(s, all: all) ? nil : desk.takeStuck() }
             .buttonStyle(PaperButton()).fixedSize().keyboardShortcut(.defaultAction).disabled(!s.missing.isEmpty).uiTarget("desk:check yes")
     }
 
     private var discounts: String {
-        guard s.half else { return "None. People who quit are asked back at your usual price." }
-        let price = s.samePrice && s.dues > 0 ? "first month back at \(DailyWords.money(s.dues / 2))" : "first month back at half price"
-        return "Only for people who quit: \(price)\((s.joiningFee ?? 0) > 0 ? ", no joining fee" : "")."
+        guard s.half else { return "None. Former members are invited back at your regular price." }
+        let price = s.samePrice && s.dues > 0 ? "first month back for \(DailyWords.money(s.dues / 2))" : "first month back at half price"
+        return "Former members only: \(price)\((s.joiningFee ?? 0) > 0 ? ", no enrollment fee" : "")."
     }
 
     private func test() {
@@ -159,7 +159,7 @@ private struct FirstCheck: View {
         Task {
             let wrong = await desk.sendTest(s)
             testing = false
-            tested = wrong.map { "\($0.title). \($0.text)" } ?? "Sent to \(s.from.trimmed). Look for it there, and check it says who it’s from."
+            tested = wrong.map { "\($0.title). \($0.text)" } ?? "Sent to \(s.from.trimmed). Check your inbox and make sure the sender looks right."
         }
     }
 }
@@ -187,28 +187,28 @@ struct DetailsCard: View {
     var body: some View {
         let w: CGFloat = 170
         VStack(alignment: .leading, spacing: 0) {
-            Text("Your gym’s details").paper(26, .medium).accessibilityAddTraits(.isHeader).padding(.horizontal, 32).padding(.bottom, 16)
+            Text("Gym settings").paper(26, .medium).accessibilityAddTraits(.isHeader).padding(.horizontal, 32).padding(.bottom, 16)
             SheetLines(room: room - (wrong == nil ? 200 : 290)) { VStack(alignment: .leading, spacing: 0) {
-            AnswerLine(label: "Someone said stop?", wide: w) {
+            AnswerLine(label: "Do not contact", wide: w) {
                 VStack(alignment: .leading, spacing: 6) {
-                    PaperField(name: "Someone who asked for no more emails", text: $asked, prompt: "Type their name or email").uiTarget("desk:stop name")
+                    PaperField(name: "Someone who asked not to be contacted", text: $asked, prompt: "Type a name or email").uiTarget("desk:stop name")
                     let found = desk.find(asked)
                     ForEach(found) { m in
                         HStack {
                             Text(m.name).paper(15, .medium).lineLimit(1)
                             Text(m.email).paper(14.5, .regular, Paper.muted).lineLimit(1)
                             Spacer(minLength: 6)
-                            Button("Never write again") {
+                            Button("Don’t contact again") {
                                 if desk.stop(m.name, keys: m.keys) { asked = ""; wrong = nil } else { wrong = desk.takeStuck() }
                             }
                             .buttonStyle(PaperLink()).fixedSize().uiTarget("desk:stop \(m.email.isEmpty ? m.name : m.email)")
                         }
                     }
                     if found.isEmpty, asked.trimmed.count >= 2 {
-                        Text(desk.alreadyStopped(asked) ? "They already won’t be written to again." : "Nobody by that name. Type their whole email address and you can stop that.")
+                        Text(desk.alreadyStopped(asked) ? "Already on your do-not-contact list." : "Nobody by that name. Type their full email address to add it.")
                             .paper(14.5, .regular, Paper.muted, leading: 2).fixedSize(horizontal: false, vertical: true)
                     }
-                    if asked.isEmpty { Text(desk.book.stops.isEmpty ? "They won’t come up again." : "\(Format.plural(desk.book.stops.count, "person", "people")) won’t be written to again.").paper(14.5, .regular, Paper.muted) }
+                    if asked.isEmpty { Text(desk.book.stops.isEmpty ? "Anyone you add won’t hear from you again." : "\(Format.plural(desk.book.stops.count, "person", "people")) won’t hear from you again.").paper(14.5, .regular, Paper.muted) }
                 }
             }
             AnswerLine(label: "Name", wide: w) { PaperField(name: "Gym name", text: $s.gym) }
@@ -221,30 +221,32 @@ struct DetailsCard: View {
                     PaperTick(text: "Everyone pays this price", on: $s.samePrice)
                 }
             }
-            AnswerLine(label: "Joining fee", wide: w) {
+            AnswerLine(label: "Enrollment fee", wide: w) {
                 HStack(spacing: 12) {
-                    if ready { PaperMoney(name: "Joining fee", amount: Binding(get: { s.joiningFee ?? 0 }, set: { s.joiningFee = $0 > 0 ? $0 : nil })).frame(width: 120) }
-                    Text("Leave it empty if you don’t charge one").paper(15, .regular, Paper.muted).lineLimit(1).minimumScaleFactor(0.8)
+                    if ready { PaperMoney(name: "Enrollment fee", amount: Binding(get: { s.joiningFee ?? 0 }, set: { s.joiningFee = $0 > 0 ? $0 : nil })).frame(width: 120) }
+                    Text("Leave blank if you don’t charge one").paper(15, .regular, Paper.muted).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             AnswerLine(label: "Emails signed by", wide: w) { PaperField(name: "Emails signed by", text: $s.signer, prompt: "Dana") }
             AnswerLine(label: "Sent from", wide: w) { PaperField(name: "Sent from", text: $s.from, prompt: "hello@yourgym.com") }
             AnswerLine(label: "Mailing address", wide: w) { PaperField(name: "Mailing address", text: $s.address, prompt: "Street, city, state and ZIP") }
-            AnswerLine(label: "How they’re sent", wide: w) {
-                PaperPicker(name: "How emails are sent", options: [(DailyRoute.mail, "Ignitris sends them through Mail"), (.own, "I send each one from my own email")], choice: $s.route)
+            AnswerLine(label: "Send with", wide: w) {
+                PaperPicker(name: "How emails are sent", options: [(DailyRoute.mail, "Mail on this Mac"), (.own, "My own email app, one at a time")], choice: $s.route)
             }
-            AnswerLine(label: "What we offer", wide: w) {
+            AnswerLine(label: "Offers", wide: w) {
                 VStack(alignment: .leading, spacing: 12) {
-                    PaperTick(text: "People who quit: first month back at half price", on: $s.half)
-                    PaperTick(text: "New members: a free half hour with a coach", on: $s.coach)
-                    PaperTick(text: "Leave 1 in 5 people alone, to see what writing does", on: $s.compare)
+                    PaperTick(text: "Former members: first month back at half price", on: $s.half)
+                    PaperTick(text: "New members: free 30-minute session with a coach", on: $s.coach)
                 }
                 .padding(.vertical, 5)
+            }
+            AnswerLine(label: "Does it work?", wide: w) {
+                PaperTick(text: "Leave out 1 in 5 people at random, to compare", on: $s.compare).padding(.vertical, 5)
             }
             if !desk.pool.clubs.isEmpty {
                 AnswerLine(label: "Locations", wide: w) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Button(states ? "Hide them" : "Who signs, and the state, for each of \(desk.pool.clubs.count)") { states.toggle() }.buttonStyle(PaperLink(size: 16))
+                        Button(states ? "Hide" : "Set who signs and the state for each") { states.toggle() }.buttonStyle(PaperLink(size: 16))
                         if states {
                             ForEach(desk.pool.clubs, id: \.self) { c in
                                 VStack(alignment: .leading, spacing: 6) {
@@ -285,13 +287,13 @@ struct DeskSettings: View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: 0) {
             AnswerLine(label: "Text size", wide: 150) { PaperPicker(name: "Text size", options: TextSize.allCases.map { ($0, $0.label) }, choice: $model.textSize) }
-            AnswerLine(label: "Opening Ignitris", wide: 150) { PaperTick(text: "Ask for Touch ID or your Mac’s password", on: $signInOnOpen).padding(.vertical, 6) }
+            AnswerLine(label: "Security", wide: 150) { PaperTick(text: "Ask for Touch ID or your password to open", on: $signInOnOpen).padding(.vertical, 6) }
             if model.gymDesk != nil, model.signedIn {
                 AnswerLine(label: "New lists", wide: 150) {
                     if let f = model.listFolder {
-                        HStack { Text(f.lastPathComponent).paper(16).lineLimit(1); Spacer(); Button("Stop watching") { model.stopWatchingListFolder() }.buttonStyle(PaperLink()) }
+                        HStack { Text(f.lastPathComponent).paper(16).lineLimit(1); Spacer(); Button("Stop checking") { model.stopWatchingListFolder() }.buttonStyle(PaperLink()) }
                     } else {
-                        Button("Watch a folder for them…") { model.chooseListFolder() }.buttonStyle(PaperLink(size: 16))
+                        Button("Check a folder automatically…") { model.chooseListFolder() }.buttonStyle(PaperLink(size: 16))
                     }
                 }
             }
@@ -305,7 +307,7 @@ struct DeskSettings: View {
                     .buttonStyle(PaperLink(size: 16))
                 }
             }
-            Text("Everything Ignitris knows about your members stays on this Mac.").paper(15, .regular, Paper.muted).padding(.top, 14)
+            Text("Your member data stays on this Mac.").paper(15, .regular, Paper.muted).padding(.top, 14)
         }
         .padding(28).frame(width: 540).background(Paper.sheet)
     }

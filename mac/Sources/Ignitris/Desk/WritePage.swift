@@ -25,14 +25,14 @@ private struct Names: View {
     @Environment(AppModel.self) private var model
     let desk: GymDesk
 
-    private var headline: String { desk.open.isEmpty ? "All done here" : Format.plural(desk.open.count, "person to write to", "people to write to") }
+    private var headline: String { desk.open.isEmpty ? "All done" : Format.plural(desk.open.count, "person to reach out to", "people to reach out to") }
     private var under: String {
         let more = min(20, desk.dayPlan.later)
         if !desk.place.isEmpty {
             let n = desk.pool.places.first { $0.name == desk.place }?.count ?? 0
-            return "\(Format.plural(n, "person has", "people have")) stopped coming here." + (desk.plan.later > 0 ? " The best chances come up first, 20 a day." : "")
+            return "\(Format.plural(n, "member", "members")) stopped coming here." + (desk.plan.later > 0 ? " Most likely to come back first, 20 a day." : "")
         }
-        return (desk.open.isEmpty ? "" : "Best chances first. ") + (more > 0 ? "\(more) more tomorrow." : "That’s everyone for now.")
+        return (desk.open.isEmpty ? "" : "Most likely to come back first. ") + (more > 0 ? "\(more) more tomorrow." : "That’s everyone for now.")
     }
 
     var body: some View {
@@ -50,7 +50,7 @@ private struct Names: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Your list is \(desk.listAge) days old. Some of these people may have been in since.")
                             .paper(14.5, .regular, Paper.caution, leading: 2).fixedSize(horizontal: false, vertical: true)
-                        Button("Bring in a newer list") { desk.practice ? (desk.page = .back) : model.chooseLists() }.buttonStyle(PaperLink(size: 14.5)).padding(.bottom, -6)
+                        Button("Add a new list") { desk.practice ? (desk.page = .back) : model.chooseLists() }.buttonStyle(PaperLink(size: 14.5)).padding(.bottom, -6)
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Paper.cautionFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -131,7 +131,7 @@ private struct Message: View {
                 if mark == nil {
                     HStack(spacing: 8) {
                         Pencil()
-                        Text("Click the words to change them").lineLimit(1)
+                        Text("Click to edit").lineLimit(1)
                     }
                     .paper(15, .regular, Paper.muted).fixedSize()
                 }
@@ -177,9 +177,9 @@ private struct Message: View {
                     let word = switch mark { case .sending: "Sending"; case .sent: "Sent today"; case .called: "Called today"; case .skipped: "Skipped today" }
                     Text(word).paper(17, .medium).frame(minHeight: 50)
                     if mark == .sent || mark == .called, !desk.book.hasStopped(person) {
-                        Button("\(person.first) asked us to stop") { desk.stop(person.name, keys: person.keys) }.buttonStyle(PaperLink()).padding(.leading, 8)
+                        Button("Don’t contact again") { desk.stop(person.name, keys: person.keys) }.buttonStyle(PaperLink()).padding(.leading, 8)
                     }
-                    if desk.book.hasStopped(person) { Text("Won’t be written to again").paper(15, .regular, Paper.muted).padding(.leading, 8) }
+                    if desk.book.hasStopped(person) { Text("Won’t be contacted again").paper(15, .regular, Paper.muted).padding(.leading, 8) }
                 } else if person.byEmail {
                     Button(own ? (desk.opened.contains(person.id) ? "I sent it" : "Open in my email") : "Send") { desk.send() }
                         .buttonStyle(PaperButton(wide: 150)).keyboardShortcut(.return, modifiers: .command).help("Send (⌘Return)").uiTarget("desk:send")
@@ -198,10 +198,10 @@ private struct Message: View {
     }
 
     private var small: String {
-        if !person.byEmail { return "Press “I called” when you or the front desk have called." }
+        if !person.byEmail { return "Press “I called” once you or the front desk has called." }
         if own, desk.opened.contains(person.id) { return "It’s open in your email. Press Send there, then “I sent it” here." }
         let me = DailyWords.signer(person, s), from = s.from.trimmed
-        return (from.isEmpty ? "" : "From \(me.isEmpty ? s.gym : me) at \(from). ") + "Your gym’s address and how to stop these emails go at the bottom."
+        return (from.isEmpty ? "" : "From \(me.isEmpty ? s.gym : me) at \(from). ") + "Your gym’s address and a way to opt out are added at the bottom."
     }
 }
 
@@ -244,20 +244,20 @@ private struct AllDone: View {
         let done = desk.dayPlan.people.compactMap { desk.mark($0) }
         func n(_ m: GymDesk.Mark) -> Int { done.filter { $0 == m }.count }
         let sent = n(.sent), going = n(.sending)
-        return [sent > 0 ? Format.plural(sent, "email sent", "emails sent") : nil, going > 0 ? "\(going) on the way" : nil, n(.called) > 0 ? "\(n(.called)) called" : nil, n(.skipped) > 0 ? "\(n(.skipped)) skipped" : nil]
+        return [sent > 0 ? Format.plural(sent, "email sent", "emails sent") : nil, going > 0 ? "\(going) on the way" : nil, n(.called) > 0 ? Format.plural(n(.called), "call made", "calls made") : nil, n(.skipped) > 0 ? "\(n(.skipped)) skipped" : nil]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
     var body: some View {
         let nobody = desk.dayPlan.people.isEmpty, all = desk.doneToday, later = min(20, desk.dayPlan.later)
         VStack(alignment: .leading, spacing: 20) {
-            Text(nobody ? "Nobody to write to today." : all ? "That’s everyone for today." : "That’s everyone at \(desk.named(desk.place)).")
+            Text(nobody ? "Nobody to reach out to today." : all ? "You’re done for today." : "You’re done with \(desk.named(desk.place)).")
                 .paper(38, leading: 1).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            Text(nobody ? "Bring in a newer list on Monday and we’ll look again."
-                 : all ? "\(sum). Replies come to your inbox. " + (later > 0 ? "The next \(later) will be ready tomorrow morning." : "That’s everyone on this list.")
-                 : "\(Format.plural(desk.openToday, "person", "people")) at your other locations still to write to.")
+            Text(nobody ? "Add a new member list on Monday to see who’s next."
+                 : all ? "\(sum). Replies come to your inbox. " + (later > 0 ? "The next \(later) will be ready tomorrow." : "That’s everyone on this list.")
+                 : "\(Format.plural(desk.openToday, "person", "people")) left at your other locations.")
                 .paper(18, .regular, Paper.second, leading: 6).frame(maxWidth: 460, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-            Button(all ? "See what happens next" : "Show the rest") { if all { desk.page = .back } else { desk.write() } }.buttonStyle(PaperButton()).uiTarget("desk:next")
+            Button(all ? "See who came back" : "Show the rest") { if all { desk.page = .back } else { desk.write() } }.buttonStyle(PaperButton()).uiTarget("desk:next")
             if let n = desk.note { NoteStrip(note: n) { desk.takeBack() } }
             if let stuck = desk.stuck { StuckStrip(desk: desk, stuck: stuck) }
         }
