@@ -110,7 +110,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
                     // No answer leaves it not known, and Return keeps to Apple Maps' order.
                     let answer: MKLocalSearch.Response
                     Self.asked += 1
-                    do { answer = try await MKLocalSearch(request: MKLocalSearch.Request(completion: c)).start() } catch {
+                    do { answer = try await Outside.search(MKLocalSearch.Request(completion: c)) } catch {
                         #if DEBUG
                         print("     (no website for \(h.title), \(h.address): \((error as NSError).domain) \((error as NSError).code))")
                         #endif
@@ -181,7 +181,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
         let typed = completer.queryFragment
         completer.cancel()
         completer.queryFragment = ""
-        completer.queryFragment = typed
+        Outside.list(typed, completer)
     }
 
     /// Apple Maps has answered for `q`: once its list has stood still a moment, Return may go by it.
@@ -225,7 +225,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
         ownName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         // Apple Maps' answer for "Liftime" in Salt Lake City, asked as the question opened: Richfield's lone listing.
         if Self.standIn != nil {
-            own = FinderWorld.current == nil ? Self.standInPlaces.prefix(1).map(\.hit) : []
+            own = FinderWorld.current?.answersTyping == true ? [] : Self.standInPlaces.prefix(1).map(\.hit)
             compose()
             return
         }
@@ -239,11 +239,11 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
         // One of its own, so its answer is never taken for an answer to what is being typed.
         let c = asker()
         ownCompleter = c
-        c.queryFragment = ownName
+        Outside.list(ownName, c)
         let w = asker(anyKind: true)
         ownWide = w
         ownOther = []
-        w.queryFragment = ownName
+        Outside.list(ownName, w)
     }
 
     /// Asks for the places that match `text`. Until the answer is back the list stays as it was, so it never
@@ -285,7 +285,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
         guard let completer else { return }
         // A number in it reads as a street address, for a gym Apple Maps doesn't list.
         completer.resultTypes = q.contains(where: \.isNumber) ? [.pointOfInterest, .address] : [.pointOfInterest]
-        completer.queryFragment = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        Outside.list(typed.trimmingCharacters(in: .whitespacesAndNewlines), completer)
     }
 
     /// Where a picked place stands, asked of Apple Maps once.
@@ -297,8 +297,9 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
     /// What Apple Maps knows of a picked place: its name, address in parts, where it stands, its website and its id.
     /// The website says which business it is.
     func resolve(_ hit: PlaceHit) async -> FoundSite? {
-        // The stand-in never goes online: the made-up businesses' listing when the test has them, else none.
-        if Self.standIn != nil { return await FinderWorld.current?.resolve(hit) }
+        // The stand-in never goes online: the made-up businesses' listing when the test has them, else none. While it
+        // refuses the places' websites, or the list, it refuses a place's listing too, as Apple Maps does.
+        if let mode = Self.standIn { return await FinderWorld.current?.resolve(hit, refusing: mode == .refuseSites || mode == .refuse) }
         #if DEBUG
         if Self.practice != nil { return Self.practiceSites[hit.id] }
         #endif
@@ -320,7 +321,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
         for _ in 0..<3 {
             asked += 1
             do {
-                let r = try await MKLocalSearch(request: MKLocalSearch.Request(completion: completion)).start()
+                let r = try await Outside.search(MKLocalSearch.Request(completion: completion))
                 return r.mapItems.first.map(LocationFinder.site)
             } catch let e as MKError where e.code == .loadingThrottled {
                 await MapsPacer.shared.throttled()
@@ -421,7 +422,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
                     let bare = Self.withoutThe(typed)
                     wideFor[Self.key(bare)] = q
                     wide?.resultTypes = completer?.resultTypes ?? [.pointOfInterest]
-                    wide?.queryFragment = bare
+                    if let wide { Outside.list(bare, wide) }
                 }
             }
         } else {
@@ -453,7 +454,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
                 r.resultTypes = .pointOfInterest
                 if near, let around = self.around { r.region = around }
                 Self.asked += 1
-                guard let items = try? await MKLocalSearch(request: r).start().mapItems else { return nil }
+                guard let items = try? await Outside.search(r).mapItems else { return nil }
                 return items.compactMap { m -> PlaceHit? in
                     let title = (m.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     let address = Self.tidy(m.placemark.title ?? "")
@@ -545,7 +546,7 @@ final class PlaceSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegat
     ] as [(String, String, String)]).map { (hit: PlaceHit(id: PlaceSearch.key($0.0 + " | " + $0.1), title: $0.0, address: $0.1), site: $0.2) }
 
     private func standInLook(_ q: String, _ mode: StandIn) {
-        if let world = FinderWorld.current {
+        if let world = FinderWorld.current, world.answersTyping {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(world.completeWait))
                 guard self.text == q else { return }

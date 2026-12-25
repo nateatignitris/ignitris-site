@@ -113,7 +113,7 @@ extension AppModel {
     }
 
     /// Nothing is half done on screen that a new list would interrupt.
-    private var canTakeList: Bool { practiceDesk == nil && intake.step == .start && !(gymDesk?.busy ?? false) }
+    private var canTakeList: Bool { practiceDesk == nil && !finderOpen && intake.step == .start && !(gymDesk?.busy ?? false) }
 
     // MARK: The reminder
 

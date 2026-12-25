@@ -17,6 +17,10 @@ public enum PracticeGym {
         s.dues = 59
         s.samePrice = true
         s.joiningFee = 49
+        // The demo gym makes every offer, so each can be seen. A real one starts with none.
+        s.half = true
+        s.noFee = true; s.offersAgreed = true
+        s.coach = true
         s.states = Dictionary(uniqueKeysWithValues: clubs.map { ($0, $0 == "Boise" ? "ID" : "OR") })
         s.signer = "Dana"
         s.signers = ["Hawthorne": "Dana", "Beaverton": "Marcus", "Mill Pond": "Priya", "Water Ave": "Theo", "Salem": "June", "Boise": "Alex"]
@@ -84,22 +88,31 @@ public enum PracticeGym {
 
     /// Four weeks on: everyone on the list has been written to, twenty a day, and a new list has come in. About a
     /// third of the people written to have been back, and about a fifth of the people left alone.
-    public static func ahead(_ read: MemberRead, book: DailyBook, from today: String, seed: String, days: Int = 28)
+    /// The owner approves all three playbooks on the first day. `perDay` is how many they get to, and on `workdays`
+    /// nobody does it at the weekend.
+    public static func ahead(_ read: MemberRead, book: DailyBook, from today: String, seed: String, days: Int = 28, perDay: Int = 20, workdays: Bool = false)
         -> (today: String, read: MemberRead, batches: [DailyBatch]) {
         let start = DayNumber.of(today) ?? 0
         var book = book, batches: [DailyBatch] = []
         let pool = DailyPool(read, states: book.settings.states)
+        let yes = DailyBatch(at: "\(today)T09:00:00", by: book.settings.signer, playbooks: approvals(book, pool: pool, today: today, seed: seed))
+        book.apply(yes)
+        batches.append(yes)
         for d in 0..<days {
+            // 1970-01-01 was a Thursday, so Saturdays are 2 past a multiple of seven and Sundays 3.
+            if workdays, [2, 3].contains((start + d) % 7) { continue }
             let day = DayNumber.text(start + d)
-            let plan = book.plan(pool, today: day, seed: seed)
+            let plan = book.plan(pool, today: day, seed: seed, limit: perDay)
             let todo = plan.people.filter { book.touch(of: $0, on: day) == nil }
             guard !todo.isEmpty else { continue }
             let s = book.settings
             let touches = book.dealing(with: todo.map { p in
-                (person: p, how: p.byEmail ? DailyHow.sent : .called, kind: DailyWords.kind(p, today: day),
-                 subject: p.byEmail ? DailyWords.subject(p, s, today: day) : nil, body: p.byEmail ? DailyWords.body(p, s, today: day) : nil)
+                // Part of the demo's own month: now and then the front desk knows better and skips someone.
+                let how = workdays && Shuffle.unit("skip|\(p.id)") < 0.06 ? DailyHow.skipped : p.byEmail ? .sent : .called
+                return (person: p, how: how, kind: DailyWords.kind(p, today: day),
+                        subject: how == .sent ? DailyWords.subject(p, s, today: day) : nil, body: how == .sent ? DailyWords.body(p, s, today: day) : nil)
             }, in: plan, today: day)
-            let b = DailyBatch(at: "\(day)T09:30:00", by: "Practice", touches: touches)
+            let b = DailyBatch(at: "\(day)T09:30:00", by: book.settings.signer, touches: touches)
             book.apply(b)
             batches.append(b)
         }
@@ -133,7 +146,96 @@ public enum PracticeGym {
         var new = Self.read(later, today: on)
         new.file = "Practice members, four weeks later.csv"
         let returns = book.lookFor(in: new)
-        batches.append(DailyBatch(at: "\(on)T09:00:00", by: "Practice", returns: returns, looked: on))
+        batches.append(DailyBatch(at: "\(on)T09:00:00", by: book.settings.signer, returns: returns, looked: on))
         return (on, new, batches)
+    }
+
+    /// All three playbooks approved for the people they reach today, as an owner would from their pages.
+    public static func approvals(_ book: DailyBook, pool: DailyPool, today: String, seed: String, by: String = PracticeGym.settings.signer) -> [Playbook] {
+        PlaybookKind.allCases.map { book.approving(book.preview($0, pool: pool, today: today, seed: seed), pool: pool, today: today, by: by) }
+    }
+
+    // MARK: The demo as it opens
+
+    /// The practice gym with a month behind it: a list four weeks ago, about eight people contacted each workday, and a
+    /// newer list today that shows who came back, who has stopped since, and a few things that don't add up.
+    public static func opened(today: String, seed: String) -> (read: MemberRead, pool: DailyPool, book: DailyBook) {
+        let start = DayNumber.text((DayNumber.of(today) ?? 0) - 28)
+        var first = list(today: start)
+        longGone(&first, on: start)
+        let states = settings.states, before = DailyPool(first, states: states)
+        var book = DailyBook([DailyBatch(at: "\(start)T08:30:00", by: settings.signer, settings: settings, listed: .of(before, file: first.file))])
+        let month = ahead(first, book: book, from: start, seed: seed, perDay: 8, workdays: true)
+        for b in month.batches { book.apply(b) }
+        var read = stirred(month.read, book: book, today: today)
+        read.file = "Practice members, this week.csv"
+        let pool = DailyPool(read, states: states)
+        book.apply(DailyBatch(at: "\(today)T08:30:00", by: settings.signer, looked: today, listed: .of(pool, file: read.file, since: before)))
+        for b in desk(book, pool: pool, today: today, seed: seed) { book.apply(b) }
+        return (read, pool, book)
+    }
+
+    /// Four members who were last in close to a year before the first of the two lists, so that they pass it by the second.
+    private static func longGone(_ read: inout MemberRead, on day: String) {
+        let now = DayNumber.of(day) ?? 0
+        func away(_ i: Int) -> Int { read.members[i].lastVisit.flatMap(DayNumber.of).map { now - $0 } ?? 0 }
+        let long = read.members.indices.filter { read.members[$0].status == .active && (90...300).contains(away($0)) && read.members[$0].joined.flatMap(DayNumber.of).map { now - $0 > 420 } ?? false }
+        for (n, i) in long.sorted(by: { (away($0), $0) > (away($1), $1) }).prefix(4).enumerated() { read.members[i].lastVisit = DayNumber.text(now - 340 - n * 5) }
+    }
+
+    /// What else happens in a month: people cancel, freeze and join, a few rows are missing something, one person is on
+    /// it twice, one has a new surname, and two aren't there at all.
+    private static func stirred(_ read: MemberRead, book: DailyBook, today: String) -> MemberRead {
+        var out = read, draw = Draw(seed: "riverside month"), n = 0
+        let now = DayNumber.of(today) ?? 0
+        let contacted = Set(book.touches.flatMap(\.keys))
+        var gone = Set<Int>(), twice: ImportedMember?
+        for i in out.members.indices where out.members[i].status == .active && contacted.isDisjoint(with: Identity.keys(out.members[i])) {
+            let u = draw.unit(), late = draw.int(1...26)
+            guard let last = out.members[i].lastVisit.flatMap(DayNumber.of), now - last < 25 else { continue }
+            n += 1
+            if u < 0.016 { out.members[i].status = .ended; out.members[i].ended = DayNumber.text(now - late); out.members[i].lastVisit = DayNumber.text(min(last, now - late)) }
+            else if u < 0.020 { out.members[i].status = .frozen }
+            else if u > 0.997 { out.members[i].lastVisit = nil }
+            else if n == 40 || n == 900 { gone.insert(i) }
+            else if n == 300 { out.members[i].name = (out.members[i].name.split(separator: " ").first.map(String.init) ?? "") + " Marsh" }
+            else if n == 520 { twice = out.members[i] }
+        }
+        out.members = out.members.indices.filter { !gone.contains($0) }.map { out.members[$0] }
+        for k in 0..<46 {
+            let club = clubs[[0, 1, 2, 3, 0, 1, 4, 5][k % 8]], first = firsts[(k * 13 + 5) % firsts.count], last = lasts[(k * 17 + 3) % lasts.count], joined = draw.int(1...26)
+            out.members.append(ImportedMember(id: 9000 + k, name: "\(first) \(last)", email: "\(first.lowercased()).\(last.lowercased()).new\(k)@example.com",
+                                              phone: String(format: "(503) 556-%04d", 200 + k), club: club, status: .active, plan: "Monthly",
+                                              joined: DayNumber.text(now - joined), lastVisit: DayNumber.text(now - draw.int(0...min(joined, 12))), number: String(109_000 + k)))
+        }
+        // The same person on a second row, typed in again without a number or an email address.
+        if var t = twice { t.id = 9100; t.number = nil; t.email = ""; t.plan = "Class pack"; out.members.append(t) }
+        out.rows = out.members.count
+        return out
+    }
+
+    /// What the front desk has written down, and who is being left until a day.
+    private static func desk(_ book: DailyBook, pool: DailyPool, today: String, seed: String) -> [DailyBatch] {
+        let now = DayNumber.of(today) ?? 0
+        func day(_ d: Int) -> String { DayNumber.text(now + d) }
+        let plan = book.plan(pool, today: today, seed: seed), later = plan.laterPeople
+        func who(_ club: String, _ n: Int) -> DailyPerson? { later.filter { $0.club == club && !$0.quit }.dropFirst(n).first }
+        var notes: [DailyNote] = [], ups: [DailyFollowUp] = []
+        func wait(_ p: DailyPerson?, _ made: Int, _ due: Int, _ what: String) {
+            guard let p else { return }
+            ups.append(DailyFollowUp(id: "f\(ups.count)", made: day(made), due: day(due), what: what, by: settings.signers[p.club] ?? settings.signer, keys: p.keys, name: p.name, club: p.club))
+        }
+        func note(_ keys: [String], _ name: String, _ club: String, _ made: Int, _ text: String) {
+            notes.append(DailyNote(id: "n\(notes.count)", day: day(made), by: settings.signers[club] ?? settings.signer, text: text, keys: keys, name: name, club: club))
+        }
+        wait(plan.people.first { !$0.quit && $0.club == "Beaverton" }, -14, 0, "Was on vacation. Asked us to check in once they’re back.")
+        wait(who("Hawthorne", 1), -9, -1, "Said work is busy until the holidays. Call about the 6 am class.")
+        wait(who("Salem", 0), -5, 9, "Away until January.")
+        wait(who("Mill Pond", 1), -3, 19, "Knee surgery. Doctor cleared them for mid-January.")
+        for (i, t) in book.touches.filter({ $0.how == .called }).prefix(4).enumerated() {
+            note(t.keys, t.name, t.club, (DayNumber.of(t.day) ?? now) - now, ["Left a voicemail.", "Wants to know about childcare hours.", "Moved to nights at work. Likes the 9 pm open gym.", "Happy with us, just had a new baby."][i])
+        }
+        let replied = book.touches.filter { $0.how == .sent && book.returns[$0.id] == nil }.dropFirst(11).prefix(2)
+        return [DailyBatch(at: "\(today)T08:40:00", by: settings.signer, stops: replied.map { DailyStop(day: day(-6), name: $0.name, keys: $0.keys) }, notes: notes, followUps: ups)]
     }
 }

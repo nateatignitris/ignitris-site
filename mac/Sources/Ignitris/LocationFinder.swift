@@ -249,7 +249,7 @@ final class LocationFinder {
         if let la = site.latitude, let lo = site.longitude {
             r.region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: la, longitude: lo), latitudinalMeters: 20_000, longitudinalMeters: 20_000)
         }
-        guard (try? await MapsPacer.shared.slot()) != nil, let items = try? await MKLocalSearch(request: r).start().mapItems else { return nil }
+        guard (try? await MapsPacer.shared.slot()) != nil, let items = try? await Outside.search(r).mapItems else { return nil }
         let sites = items.map(Self.site)
         if let same = sites.first(where: { FoundSites.sameSite($0, site) }) { return same }
         let brand = brandName(site.name, city: site.city)
@@ -604,7 +604,7 @@ final class LocationFinder {
             let r = MKLocalSearch.Request()
             r.naturalLanguageQuery = line
             r.resultTypes = .address
-            point = try? await MKLocalSearch(request: r).start().mapItems.first.map { ($0.placemark.coordinate.latitude, $0.placemark.coordinate.longitude) }
+            point = try? await Outside.search(r).mapItems.first.map { ($0.placemark.coordinate.latitude, $0.placemark.coordinate.longitude) }
         }
         guard let point, live(token) else { return }
         var placed = w
@@ -827,7 +827,7 @@ final class LocationFinder {
             }
             do {
                 if let world = FinderWorld.current { return try await world.search(area: area, filtered: filtered, query: r.naturalLanguageQuery ?? "") }
-                let answer = try await MKLocalSearch(request: r).start()
+                let answer = try await Outside.search(r)
                 let sites = answer.mapItems.map(Self.site)
                 // Places Apple Maps files as something other than a gym: a climbing wall, a martial arts school.
                 let other = zip(sites, answer.mapItems).filter { $0.1.pointOfInterestCategory != .fitnessCenter }.map(\.0.id)
@@ -876,7 +876,7 @@ final class LocationFinder {
             if Task.isCancelled { return .failed }
             do {
                 let (data, response) = if let world = FinderWorld.current { try await world.fetch(url) }
-                    else if short { try await Self.fetchShort(url) } else { try await Self.session.data(from: url) }
+                    else if short { try await Self.fetchShort(url) } else { try await Outside.page(url, Self.session) }
                 bytesRead += data.count
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0
                 let body = await Task.detached(priority: .userInitiated) {
@@ -897,7 +897,7 @@ final class LocationFinder {
 
     nonisolated private static func fetchShort(_ url: URL) async throws -> (Data, URLResponse) {
         try await Task.detached(priority: .userInitiated) {
-            let (bytes, response) = try await session.bytes(from: url)
+            let (bytes, response) = try await Outside.bytes(url, session)
             var data = Data(), chunk: [UInt8] = []
             data.reserveCapacity(131_072); chunk.reserveCapacity(16_384)
             var stopAt = Int.max, looked = false

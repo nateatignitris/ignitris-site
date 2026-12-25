@@ -113,13 +113,27 @@ final class AppModel {
     /// The open workspace's snapshot exactly as stored. What the screens read is built on it afresh.
     private var stored: Snapshot?
 
-    // The three screens: who's leaving, write today, who came back (see Desk).
+    // The three pages: inactive members, today's outreach, results (see Desk).
     /// The practice gym, while it is open.
     var practiceDesk: GymDesk?
     /// The person's own gym, once a member list has come in.
     var gymDesk: GymDesk?
     /// A member list on its way in.
     let intake = Intake()
+
+    // Find locations (see FindPage): a page of its own, over whichever page it was opened from.
+    var finderOpen = false
+    /// The locations saved on it. Apart from the member list, the outreach and the setup answers, none of which it touches.
+    var finding: GymSetup? { didSet { findingChanged() } }
+    /// As last read from or written to its own file.
+    @ObservationIgnored var findingKept: GymSetup?
+    @ObservationIgnored var findingTask: Task<Void, Never>?
+    /// What Clear took out, until the page is left.
+    var findingCleared: GymSetup?
+    /// How many of its locations came from the setup answers of an earlier Ignitris.
+    var findingCarried = 0
+    /// The list is the demo's: empty to begin with, never saved, and gone with the demo.
+    @ObservationIgnored var findingIsDemo = false
 
     // Setup. `setup` is non-nil while the setup assistant is open; its answers are saved to disk as they change.
     var setup: GymSetup? { didSet { if setup != nil { draftChanged() } } }
@@ -195,7 +209,7 @@ final class AppModel {
         draftExists = SetupDrafts.exists
         // Setup answers are saved a moment after each change; make sure the last one lands when the app quits.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.flushDraft() }
+            MainActor.assumeIsolated { self?.flushDraft(); self?.flushFinding() }
         }
     }
 
@@ -290,6 +304,7 @@ final class AppModel {
     /// Shuts the door: back to the sign-in page. Nothing is closed or lost.
     func lock() {
         guard case .ready = phase, setup == nil else { return }
+        if finderOpen { closeFinder() }
         personID = nil
         withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) { signedIn = false }
         orb(.goodbye, at: .signIn)

@@ -42,6 +42,9 @@ final class FinderWorld {
     /// Same-name gyms that are no business's of the test: the bare gym's namesake far away.
     private(set) var strangers: [FoundSite] = []
     private var rng: Rng
+    /// Whether it answers what is typed too. The Return test's doesn't: that test has a list of its own, which
+    /// answers, stalls or refuses as each case needs (`PlaceSearch.StandIn`).
+    let answersTyping: Bool
     private(set) var searches = 0, fetches = 0, refused = 0, listingsAsked = 0
     private var hits: [String: FoundSite] = [:]
     /// Where the person at the Mac is: the middle of the country unless the test says.
@@ -50,8 +53,45 @@ final class FinderWorld {
     init(seed: UInt64, mood: Mood) {
         self.seed = seed
         self.mood = mood
+        answersTyping = true
         rng = Rng(seed)
         make()
+    }
+
+    /// The Return test's world: the places its list shows (`PlaceSearch.standInPlaces`), with everything a click on
+    /// one of them goes on to ask. Four of them are Life Time's, whose website lists three more clubs that are nowhere
+    /// but here, so what comes in after a click can be told from anything real. Richfield's "Life Time Fitness" is
+    /// not one of them, though its old website now leads to theirs, and neither is VASA.
+    init(returnTest places: [(hit: PlaceHit, site: String)]) {
+        seed = 0
+        mood = .calm
+        answersTyping = false
+        rng = Rng(0)
+        let points = ["Richfield": (38.7830, -112.0840), "South Jordan": (40.5560, -111.9080), "Henderson": (36.0330, -115.0860),
+                      "Denver": (39.7120, -104.9410), "Peoria": (33.7010, -112.2010), "Sandy": (40.6090, -111.8530)]
+        func gym(_ name: String, _ street: String, _ city: String, _ region: String, _ at: (Double, Double), _ website: String) -> FoundSite {
+            var s = FoundSite(name: name, street: street, city: city, region: region, postalCode: "", country: "US",
+                              latitude: at.0, longitude: at.1, website: website, status: .open, sources: [.appleMaps])
+            s.id = "world:return:\(street), \(city)"
+            s.sourceIDs = [SiteSource.appleMaps.rawValue: s.id]
+            return s
+        }
+        var byWebsite: [String: [FoundSite]] = [:]
+        for p in places {
+            let a = p.hit.address.components(separatedBy: ", ")
+            guard a.count == 3, let at = points[a[1]] else { fatalError("The Return test has no point for \(p.hit.address)") }
+            let s = gym(p.hit.title, a[0], a[1], a[2], at, p.site)
+            hits[p.hit.id] = s
+            byWebsite[p.site, default: []].append(s)
+        }
+        let more = [gym("Life Time Korville", "410 Harbor Dr", "Korville", "UT", (41.1600, -112.0200), "lifetime.life"),
+                    gym("Life Time Brinport", "88 Mill Pond Rd", "Brinport", "NV", (39.5400, -119.8000), "lifetime.life"),
+                    gym("Life Time Veldale", "2300 Station Way", "Veldale", "TX", (32.9000, -97.0400), "lifetime.life")]
+        businesses = [
+            Business(kind: .chain, name: "Life Time", website: "lifetime.life", sites: (byWebsite["lifetime.life"] ?? []) + more),
+            Business(kind: .moved, name: "Life Time Fitness", website: "lifetimefitness.com", leadsTo: "lifetime.life", sites: byWebsite["lifetimefitness.com"] ?? []),
+            Business(kind: .single, name: "VASA Fitness", website: "vasafitness.com", sites: byWebsite["vasafitness.com"] ?? []),
+        ]
     }
 
     var listings: [FoundSite] { businesses.flatMap(\.sites) + strangers }
@@ -258,8 +298,10 @@ final class FinderWorld {
     func website(forHit id: String) -> String? { hits[id].map { $0.website ?? "" } }
 
     /// A clicked place's own listing.
-    func resolve(_ hit: PlaceHit) async -> FoundSite? {
+    func resolve(_ hit: PlaceHit, refusing: Bool = false) async -> FoundSite? {
         listingsAsked += 1
+        // The networks test sets its own refusals, by its mood.
+        if refusing, !answersTyping { refused += 1; return nil }
         await wait(0.15, 6.0, 0.5)
         if mood == .flaky, listingsAsked % 3 == 0 { return nil }
         return hits[hit.id]

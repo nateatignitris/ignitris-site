@@ -46,9 +46,10 @@ enum ScreenShots {
                                         "own-overview-drifted": 6]
 
     /// The three screens and the way in to them, on the practice gym and then on a gym of its own with a made-up list.
-    static let deskScenes = ["desk-start", "desk-system", "desk-columns", "desk-name", "desk-price", "desk-state", "desk-lock",
+    static let deskScenes = ["desk-start", "desk-list-check", "desk-home", "desk-home-place", "desk-members", "desk-member", "desk-member-hold", "desk-member-due", "desk-playbooks", "desk-playbook-former", "desk-places", "desk-results", "desk-results-place", "desk-own-playbooks", "desk-system", "desk-columns", "desk-name", "desk-price", "desk-state", "desk-lock",
                              "desk-leaving", "desk-write", "desk-typed", "desk-offer", "desk-call", "desk-place", "desk-check", "desk-sending", "desk-sent", "desk-undo", "desk-all",
-                             "desk-done", "desk-back-empty", "desk-back", "desk-own", "desk-own-write", "desk-own-check", "desk-own-stuck", "desk-own-perhaps", "desk-own-state", "desk-own-details", "desk-own-back", "desk-settings", "desk-reading"]
+                             "desk-done", "desk-back-empty", "desk-back", "desk-own", "desk-own-write", "desk-own-check", "desk-own-stuck", "desk-own-perhaps", "desk-own-state", "desk-own-details", "desk-own-back", "desk-settings", "desk-reading",
+                             "desk-why", "desk-why-place", "desk-skipped", "desk-old-offers", "desk-old-check", "desk-held", "desk-find", "desk-find-gym"]
 
     static func argument(_ name: String) -> String? {
         let a = CommandLine.arguments
@@ -410,7 +411,7 @@ enum ScreenShots {
                 await deskScene(scene, model)
                 if scene == "desk-settings" { size = CGSize(width: 540, height: 420); view = AnyView(DeskSettings()) }
                 else if scene == "desk-lock" { view = AnyView(LockPage()) }
-                else if let d = model.desk { view = AnyView(DeskView(desk: d)) } else { view = AnyView(StartFlow()) }
+                else if model.finderOpen { view = AnyView(FindPage()) } else if let d = model.desk { view = AnyView(DeskView(desk: d)) } else { view = AnyView(StartFlow()) }
             default:
                 FileHandle.standardError.write(Data("Unknown scene \(scene). Scenes: \(all.joined(separator: ", "))\n".utf8))
                 continue
@@ -508,6 +509,7 @@ enum ScreenShots {
     /// Takes the gym as far as a scene needs. Each scene stands alone, so they can be drawn in any order.
     private static func deskScene(_ scene: String, _ model: AppModel) async {
         model.appearance = .light
+        if model.finderOpen { model.closeFinder() }
         model.practiceDesk = nil
         model.gymDesk = nil
         model.intake.reset()
@@ -518,15 +520,18 @@ enum ScreenShots {
             for _ in 0..<100 where model.practiceDesk == nil { await pause(0.05) }
             return model.practiceDesk!
         }
-        func own() async -> GymDesk {
+        func own(approved: Bool = true) async -> GymDesk {
             if let url = memberFile(former: true) { model.takeLists([url]) }
-            for _ in 0..<100 where i.step != .name { await pause(0.05) }
+            for _ in 0..<100 where i.step != .check { await pause(0.05) }
+            model.useList()
             i.settings.gym = "Harbor Fitness"
             i.settings.dues = 64
             i.settings.samePrice = false
             i.state = "OR"
             model.finishIntake()
-            return model.gymDesk!
+            let d = model.gymDesk!
+            if approved { for k in PlaybookKind.allCases { d.approve(k) }; d.takeBack() }
+            return d
         }
         switch scene {
         case "desk-system": i.system = .mindbody
@@ -536,11 +541,30 @@ enum ScreenShots {
             i.step = .columns
         case "desk-name", "desk-price", "desk-state":
             if let url = memberFile(former: true) { model.takeLists([url]) }
-            for _ in 0..<100 where i.step != .name { await pause(0.05) }
+            for _ in 0..<100 where i.step != .check { await pause(0.05) }
+            model.useList()
             i.settings.gym = "Harbor Fitness"
             if scene != "desk-name" { i.settings.dues = 64; i.step = .price }
             if scene == "desk-state" { i.state = "OR"; i.step = .state }
-        case "desk-leaving": _ = await practice()
+        case "desk-list-check":
+            if let url = memberFile(former: true) { model.takeLists([url]) }
+            for _ in 0..<100 where i.step != .check { await pause(0.05) }
+            await pause(0.6)
+        case "desk-leaving", "desk-home": _ = await practice()
+        case "desk-home-place": (await practice()).show(at: "Hawthorne")
+        case "desk-members": (await practice()).open(.inactive)
+        case "desk-member":
+            let d = await practice(); d.open(MemberFilter(marks: [.back(from: d.since(30), to: d.today)])); d.member = d.rows.first.map { d.board.member($0).id }
+        case "desk-member-hold":
+            let d = await practice(); d.open(.today); d.startsHold = true; d.member = d.rows.first.map { d.board.member($0).id }
+        case "desk-member-due":
+            let d = await practice(); d.open(.followUpsDue); d.member = d.rows.first.map { d.board.member($0).id }
+        case "desk-playbooks": (await practice()).page = .playbooks
+        case "desk-playbook-former": let d = await practice(); d.playbook = .former; d.page = .playbooks
+        case "desk-own-playbooks": (await own(approved: false)).page = .playbooks
+        case "desk-places": (await practice()).page = .places
+        case "desk-results": (await practice()).page = .back
+        case "desk-results-place": let d = await practice(); d.show(at: "Salem"); d.page = .back
         case "desk-write": (await practice()).write()
         case "desk-typed":
             let d = await practice(); d.write()
@@ -568,6 +592,20 @@ enum ScreenShots {
                 while let p = d.person, d.mark(p) == nil { await pause(0.45); d.called() }
             }
         case "desk-back-empty": (await practice()).page = .back
+        case "desk-why": (await practice()).askWhy("")
+        case "desk-why-place": let d = await practice(); d.write("Hawthorne"); d.askWhy("Hawthorne")
+        case "desk-skipped": let d = await practice(); d.write(); d.skip(); d.page = .back
+        case "desk-old-offers", "desk-old-check", "desk-held":
+            let d = await own(); d.write()
+            var s = d.settings
+            s.half = true; s.coach = true; s.samePrice = true; s.joiningFee = 49; s.from = "hello@harborfitness.example"; s.address = "12 Harbor Way, Portland, OR 97201"; s.signer = "Dana"
+            s.checked = scene != "desk-old-check"
+            if scene == "desk-old-check" { s.from = "" }
+            d.change(s)
+            if let p = d.letters.first(where: \.quit) { d.select(p.id); if scene == "desk-held" { d.edit(p, d.text(p) + "\n\nPS Ask for Dana.") } }
+            if scene == "desk-held" { s.offersAgreed = true; d.change(s) } else { d.send() }
+        case "desk-find": model.openFinder()
+        case "desk-find-gym": _ = await own(); model.openFinder()
         case "desk-back":
             let d = await practice(); d.page = .back; d.skipAhead()
             for _ in 0..<200 where d.working || d.results.listDay == nil { await pause(0.05) }

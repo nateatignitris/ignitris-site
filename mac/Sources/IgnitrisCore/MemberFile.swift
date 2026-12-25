@@ -13,6 +13,17 @@ public enum CSV {
         return "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
+    /// Text for a cell, kept as text when a spreadsheet opens the file. Excel, Numbers and Google Sheets run a cell that
+    /// starts with =, +, - or @ as a formula, wherever it came from, and turn a member number like 00417 into 417. Those
+    /// get the mark spreadsheets themselves use for "this is text".
+    public static func text(_ s: String) -> String {
+        let start = s.unicodeScalars.first { !CharacterSet.whitespacesAndNewlines.contains($0) && !CharacterSet.controlCharacters.contains($0) && $0 != "\u{FEFF}" && $0 != "\u{200B}" }
+        let runs = start.map { "=+-@＝＋－＠".unicodeScalars.contains($0) } ?? false
+        let first = s.unicodeScalars.first.map { CharacterSet.controlCharacters.contains($0) } ?? false
+        let number = s.count > 1 && s.allSatisfy(\.isNumber) && (s.hasPrefix("0") || s.count > 11)
+        return runs || first || number ? "'" + s : s
+    }
+
     /// Turns file bytes into text: UTF-8 first, then UTF-16 with a byte-order mark, then the encodings Excel
     /// uses on Windows and older Macs.
     public static func text(from data: Data) -> String? {
@@ -258,6 +269,18 @@ public struct MemberRead: Codable, Sendable {
     /// The day this list's file stands for: the day it was saved, or the day it was read if that came first.
     public var day: String { min(String(readAt.prefix(10)), savedOn ?? "9999-12-31") }
 
+    /// The newest visit in it.
+    public var newestVisit: String? { members.compactMap(\.lastVisit).filter { $0 <= day }.max() }
+
+    /// A file saved lately but with nothing newer than weeks ago in it, no visit, joining or cancellation, is an old
+    /// export: it stands for the newest day in it. Taken for today's, it would say that nobody came back since.
+    public var trueDay: String {
+        // A handful of people may really have stayed away for a week.
+        guard members.lazy.filter({ $0.lastVisit != nil }).prefix(25).count == 25, let v = members.lazy.flatMap({ [$0.lastVisit, $0.joined, $0.ended] }).compactMap({ $0 }).filter({ $0 <= day }).max(),
+              let gap = DayNumber.between(v, day), gap > 7 else { return day }
+        return v
+    }
+
     /// Why this list can't follow `earlier`, if it can't. Each newer list decides who came back, and a list once
     /// settled can't be counted again, so a file that can't be newer, or can't tell who left, is turned away.
     public enum NotNewer: Equatable, Sendable {
@@ -267,11 +290,13 @@ public struct MemberRead: Codable, Sendable {
         case same(earlier: String)
         /// The earlier list said who had left and this file doesn't: everyone in it would read as a member.
         case noStatus(heading: String)
+        /// It is a week or more newer, and no visit in it is newer than the earlier list's newest, so it can't show who came back since.
+        case nothingNew(visit: String)
     }
 
     public func notNewer(than earlier: MemberRead?) -> NotNewer? {
         guard let earlier else { return nil }
-        if let saved = savedOn, saved < earlier.day { return .older(saved: saved, earlier: earlier.day) }
+        if day < earlier.day { return .older(saved: day, earlier: earlier.day) }
         let said = [MemberField.status, .ended].compactMap { earlier.columns[$0.rawValue] }
         if let heading = said.first, columns[MemberField.status.rawValue] == nil, columns[MemberField.ended.rawValue] == nil {
             return .noStatus(heading: heading)
@@ -280,6 +305,7 @@ public struct MemberRead: Codable, Sendable {
             r.members.map { [$0.name, $0.email, $0.phone, $0.club, $0.status.rawValue, $0.lastVisit ?? "", $0.number ?? ""].joined(separator: "|") }.sorted()
         }
         if !members.isEmpty, who(self) == who(earlier) { return .same(earlier: earlier.day) }
+        if let mine = newestVisit, let theirs = earlier.newestVisit, mine <= theirs, (DayNumber.between(earlier.day, day) ?? 0) >= 7 { return .nothingNew(visit: mine) }
         return nil
     }
 
@@ -625,12 +651,25 @@ public struct MemberTable: Sendable {
         // Rows joined through any key they share.
         var parent = Array(rows.indices)
         func root(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
-        var owner: [String: Int] = [:]
+        var owner: [String: Int] = [:], within = rows.indices.map { [$0] }
+        let keysOf = rows.map(Identity.keys)
+        /// Joins two rows and all that go with them, unless two of those are plainly different people: a row with one
+        /// person's number and the other's address doesn't make them one.
+        func join(_ i: Int, _ j: Int) {
+            let a = root(i), b = root(j)
+            guard a != b, !within[a].contains(where: { x in within[b].contains { Identity.apart(keysOf[x], keysOf[$0]) } }) else { return }
+            parent[max(a, b)] = min(a, b)
+            within[min(a, b)] += within[max(a, b)]
+            within[max(a, b)] = []
+        }
+        // A parent and a child can have one name and one phone. With a number and an address of their own each they are
+        // two people, and a row that could be either of them is left as it is.
+        let split = Identity.shared(keysOf, oneList: true)
         for (i, m) in rows.enumerated() {
             // A number joins rows only with the same name: some systems give a whole household one account number.
             let number = m.number.map(Identity.fold).flatMap { $0.isEmpty ? nil : "#\($0)|~\(Identity.anyOrder(m.name))" }
-            for k in Identity.keys(m).filter({ !$0.hasPrefix("#") }) + (number.map { [$0] } ?? []) {
-                if let j = owner[k] { let a = root(i), b = root(j); if a != b { parent[max(a, b)] = min(a, b) } } else { owner[k] = i }
+            for k in keysOf[i].filter({ !$0.hasPrefix("#") && !split.contains($0) }) + (number.map { [$0] } ?? []) {
+                if let j = owner[k] { join(i, j) } else { owner[k] = i }
             }
         }
         var groups: [Int: [Int]] = [:]
@@ -712,6 +751,19 @@ public struct MemberTable: Sendable {
         }
         for i in reads.indices { for j in reads.indices where j > i && tables[i].headers == tables[j].headers {
             if numbered[i].contains(where: { pair in numbered[j][pair.key].map { $0 != pair.value } ?? false }) { sameReport.formUnion([i, j]) }
+        } }
+        // A list of people and a list of memberships can each have a number of its own kind: Ana is client 12 in one and
+        // membership 9071 in the other. Where the people in both mostly have two numbers, only the fuller file's stay.
+        for i in reads.indices { for j in reads.indices where j > i && tables[i].headers != tables[j].headers {
+            var number: [String: String] = [:], same = 0, other = 0
+            for m in reads[i].members { if let n = m.number.map(Identity.fold), !n.isEmpty { for k in Identity.keys(m) where !k.hasPrefix("#") { number[k] = n } } }
+            for m in reads[j].members {
+                guard let n = m.number.map(Identity.fold), !n.isEmpty, let o = Identity.keys(m).lazy.compactMap({ number[$0] }).first else { continue }
+                if n == o { same += 1 } else { other += 1 }
+            }
+            guard other > same else { continue }
+            let emails = [i, j].map { f in reads[f].members.count { !$0.email.trimmed.isEmpty } }
+            sameReport.insert(emails[1] > emails[0] ? i : j)
         } }
         var namesOf: [String: Set<String>] = [:]
         for (i, r) in reads.enumerated() where !sameReport.contains(i) {

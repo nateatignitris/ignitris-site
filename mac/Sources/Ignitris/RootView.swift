@@ -71,6 +71,7 @@ struct RootView: View {
     private var place: BrandSpot? {
         if !introDone { return .intro }
         if model.setup != nil { return .setup }
+        if model.finderOpen { return .topBar }
         if model.practiceDesk != nil { return .topBar }
         switch model.phase {
         case .welcome: return .welcome
@@ -83,6 +84,7 @@ struct RootView: View {
     private var page: String {
         if !introDone { return "intro" }
         if model.setup != nil { return "setup" }
+        if model.finderOpen { return "find" }
         if model.practiceDesk != nil { return "practice" }
         switch model.phase {
         case .loading: return "loading"
@@ -135,6 +137,8 @@ struct RootView: View {
         if model.setup != nil {
             SetupView()
                 .transition(.opacity)
+        } else if model.finderOpen {
+            FindPage().transition(.opacity).zIndex(2)
         } else if let desk = model.practiceDesk {
             DeskView(desk: desk).transition(.opacity)
         } else {

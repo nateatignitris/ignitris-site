@@ -1,7 +1,7 @@
 import SwiftUI
 import IgnitrisCore
 
-/// A gym: its name, the three pages along the top, and the one that is open.
+/// A gym: its pages and the location they show down the left side, and the page that is open.
 struct DeskView: View {
     @Environment(AppModel.self) private var model
     let desk: GymDesk
@@ -13,317 +13,339 @@ struct DeskView: View {
             if model.intake.step != .start {
                 StartFlow().transition(.opacity)
             } else {
-                VStack(spacing: 0) {
-                    header
-                    Group {
-                        switch desk.page {
-                        case .leaving: LeavingPage(desk: desk)
-                        case .write: WritePage(desk: desk)
-                        case .back: BackPage(desk: desk)
+                HStack(spacing: 0) {
+                    SideBar(desk: desk)
+                    Rectangle().fill(Paper.line).frame(width: 1).ignoresSafeArea()
+                    VStack(spacing: 0) {
+                        if desk.unkept != nil { UnkeptStrip(desk: desk) }
+                        Group {
+                            switch desk.page {
+                            case .home: HomePage(desk: desk)
+                            case .write: WritePage(desk: desk)
+                            case .members: MembersPage(desk: desk)
+                            case .playbooks: PlaybooksPage(desk: desk)
+                            case .places: PlacesPage(desk: desk)
+                            case .back: ResultsPage(desk: desk)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .background(Paper.sheet.ignoresSafeArea())
+                    .overlay(alignment: .bottom) {
+                        // Today's outreach says both beside its buttons.
+                        if desk.page != .write {
+                            VStack(spacing: 10) {
+                                if let n = desk.note { NoteStrip(note: n) { desk.takeBack() }.uiTarget("desk:note").shadow(color: Paper.ink.opacity(0.14), radius: 12, y: 5).transition(.opacity) }
+                                if let stuck = desk.stuck { StuckStrip(desk: desk, stuck: stuck).frame(maxWidth: 720).shadow(color: Paper.ink.opacity(0.14), radius: 12, y: 5) }
+                            }
+                            // Above the buttons at the foot of a playbook, never over them.
+                            .padding(20).padding(.bottom, desk.page == .playbooks ? 84 : 0).animation(.easeOut(duration: 0.15), value: desk.note)
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .overlay { if over { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Paper.blue, lineWidth: 4).padding(8).allowsHitTesting(false) } }
-                .overlay(alignment: .bottom) {
-                    // Write today says it beside its buttons.
-                    if desk.page != .write, let stuck = desk.stuck { StuckStrip(desk: desk, stuck: stuck).frame(maxWidth: 760).padding(24) }
-                }
+                .overlay { if over { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Paper.blue, lineWidth: 4).padding(4).allowsHitTesting(false) } }
                 .takesLists(desk.practice ? .constant(false) : $over)
                 .disabled(desk.ask != nil)
             }
             if let ask = desk.ask { AskOver(desk: desk, ask: ask).transition(.opacity) }
         }
-        // The header takes the title bar's place: the window's own three buttons sit beside the gym's name.
+        // The side bar takes the title bar's place: the window's own three buttons sit above the gym's name.
         .ignoresSafeArea(.container, edges: .top)
         .animation(.easeOut(duration: 0.16), value: desk.ask)
         .animation(.easeOut(duration: 0.25), value: model.intake.step == .start)
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in desk.newDay() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in desk.newDay() }
     }
+}
 
-    private var header: some View {
-        HStack(spacing: 20) {
-            HStack(spacing: 12) {
-                EyesMark(size: 30, glow: 0, spot: .topBar)
-                Text(desk.settings.gym).paper(17, .medium).lineLimit(1)
+/// Today's list couldn't be stored. Said on every page until it is: opening the app again could show other people.
+private struct UnkeptStrip: View {
+    let desk: GymDesk
+    var body: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Today’s list couldn’t be saved").paper(14.5, .medium, Paper.caution)
+                Text("Nothing is sent until it is. If you close Ignitris now, today’s list may have other people on it. \(desk.unkept ?? "")").paper(13.5, .regular, Paper.ink, leading: 2).fixedSize(horizontal: false, vertical: true)
             }
-            // Clear of the window's own three buttons.
-            .padding(.leading, 66)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 4) {
-                ForEach(GymDesk.Page.allCases) { p in Tab(title: title(p), on: desk.page == p) { go(p) }.uiTarget("desk:tab \(p.rawValue)") }
+            Spacer(minLength: 0)
+            Button("Try again") { if desk.keepList() { desk.say("Today’s list is saved") } }.buttonStyle(PaperButton(kind: .alt, small: true)).fixedSize().uiTarget("desk:keep list")
+        }
+        .padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 10).background(Paper.cautionFill)
+    }
+}
+
+// MARK: The side bar
+
+private struct SideBar: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.textScale) private var scale
+    let desk: GymDesk
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                EyesMark(size: 28, glow: 0, spot: .topBar)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(desk.settings.gym).paper(15, .medium, leading: 1).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    if desk.practice { Text("Made-up members").paper(12.5, .regular, Paper.muted).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
             }
-            .padding(4).background(Paper.track, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .fixedSize()
-            HStack(spacing: 18) {
-                if desk.practice {
-                    Text("Demo gym").paper(15, .regular, Paper.muted)
-                    Button("Exit") { model.leavePractice() }.buttonStyle(PaperLink()).uiTarget("desk:leave")
-                } else {
-                    Button("Gym settings") { desk.ask = .details }.buttonStyle(PaperLink()).uiTarget("desk:details")
+            .padding(.horizontal, 8).padding(.bottom, 14)
+            if desk.pool.clubs.count > 1 {
+                PaperPicker(name: "Location", options: [("", "All locations")] + desk.pool.clubs.map { ($0, $0) }, choice: Binding(get: { desk.place }, set: { desk.show(at: $0) }), small: true)
+                    .uiTarget("desk:location").padding(.bottom, 12)
+            }
+            VStack(spacing: 2) {
+                ForEach(GymDesk.Page.allCases) { p in
+                    Item(icon: p.icon, title: p.title, badge: badge(p), on: desk.page == p) { desk.go(p) }.uiTarget("desk:tab \(p.rawValue)")
                 }
             }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            Spacer(minLength: 16)
+            ListAge(desk: desk).padding(.horizontal, 8).padding(.bottom, 10)
+            VStack(spacing: 2) {
+                Item(icon: "search", title: "Find locations", small: true) { model.openFinder() }
+                    .disabled(!model.canOpenFinder).help(desk.sendingCount > 0 ? "Ready once your email has gone" : "Look up any gym’s locations").uiTarget("desk:find")
+                Item(icon: "settings", title: "Gym settings", small: true) { desk.ask = .details }.uiTarget("desk:details")
+                if desk.practice { Item(icon: "left", title: "Exit demo", small: true) { model.leavePractice() }.uiTarget("desk:leave") }
+            }
         }
-        .padding(.horizontal, 28).frame(height: 76)
+        // Under the window's own three buttons.
+        .padding(.top, 46).padding(.horizontal, 12).padding(.bottom, 14)
+        .frame(width: 216 * min(1.2, max(1, scale)))
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Paper.ground)
     }
 
-    private func title(_ p: GymDesk.Page) -> String { p == .write && desk.openToday > 0 ? "Reach out (\(desk.openToday))" : p.title }
-    private func go(_ p: GymDesk.Page) { if p == .write { if desk.page != .write { desk.write(desk.place) } } else { desk.page = p } }
+    private func badge(_ p: GymDesk.Page) -> String? {
+        switch p {
+        case .write: let n = desk.open.count; return n > 0 ? "\(n)" : nil
+        case .playbooks: return PlaybookKind.allCases.contains { desk.waitingForOK($0) != (0, 0) } ? "•" : nil
+        default: return nil
+        }
+    }
 
-    private struct Tab: View {
-        let title: String, on: Bool, go: () -> Void
+    private struct Item: View {
+        let icon: String, title: String
+        var badge: String? = nil, on = false, small = false
+        let go: () -> Void
         @Environment(\.textScale) private var scale
+        @Environment(\.isEnabled) private var enabled
         @State private var hover = false
         @FocusState private var focused: Bool
         var body: some View {
             Button(action: go) {
-                Text(title).font(.ig(15.5 * scale, .medium)).monospacedDigit().foregroundStyle(on || hover ? Paper.ink : Color(fixed: 0x4A576C)).lineLimit(1)
-                    .padding(.horizontal, 20).frame(minHeight: 42)
-                    .background(on ? Paper.sheet : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                HStack(spacing: 9) {
+                    IgIcon(name: icon, size: 18, on: on).foregroundStyle(on ? Paper.blue : Paper.muted)
+                    Text(title).font(.ig((small ? 13.5 : 14.5) * scale, on ? .medium : .regular)).foregroundStyle(on ? Paper.ink : Paper.second).lineLimit(1).minimumScaleFactor(0.85)
+                    Spacer(minLength: 0)
+                    if let badge { Text(badge).font(.ig(13 * scale, .medium)).monospacedDigit().foregroundStyle(on ? Paper.blue : Paper.muted) }
+                }
+                .padding(.horizontal, 9).frame(minHeight: small ? 30 : 34)
+                .background(on ? Paper.sheet : hover ? Paper.quietHover.opacity(0.7) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
-            .buttonStyle(.plain).focused($focused).ring(focused, radius: 10).onHover { hover = $0 }
+            .buttonStyle(.plain).focused($focused).ring(focused, radius: 8).onHover { hover = $0 }.opacity(enabled ? 1 : 0.45)
+            .accessibilityLabel(badge.map { "\(title), \($0 == "•" ? "needs your approval" : $0)" } ?? title)
             .accessibilityAddTraits(on ? .isSelected : [])
         }
     }
 }
 
-/// Two halves side by side: what it means on the left, the list it comes from on the right.
-private struct Halves<L: View, R: View>: View {
-    @ViewBuilder var left: L
-    @ViewBuilder var right: R
-    var body: some View {
-        GeometryReader { g in
-            let w = min(1200, g.size.width - 56), gap: CGFloat = g.size.width < 1200 ? 48 : 72
-            ScrollView {
-                HStack(alignment: .center, spacing: gap) {
-                    left.frame(width: (w - gap) * 5 / 12, alignment: .leading)
-                    right.frame(width: (w - gap) * 7 / 12)
-                }
-                .padding(.top, 16).padding(.bottom, 48)
-                .frame(maxWidth: .infinity, minHeight: g.size.height)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        }
-    }
-}
-
-// MARK: Who's leaving
-
-struct LeavingPage: View {
+/// How old the member list is, and the way to a newer one.
+private struct ListAge: View {
     @Environment(AppModel.self) private var model
     let desk: GymDesk
-
-    private var pool: DailyPool { desk.pool }
-    private var s: DailySettings { desk.settings }
-
     var body: some View {
-        Halves { left } right: { places }
-    }
-
-    private var left: some View {
-        let n = pool.quietCount
-        return VStack(alignment: .leading, spacing: 22) {
-            Text(n == 0 ? "Nobody has stopped coming." : "\(Format.plural(n, "member has", "members have")) stopped coming.")
-                .paper(46, leading: 1).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            if n > 0 {
-                (Text("They still pay you ") + Text((s.samePrice ? "" : "about ") + Format.usd(Double(n) * s.dues) + " a month").font(.ig(19 * scale, .semibold)).foregroundStyle(Paper.ink)
-                    + Text(". Members who stop coming are often the next to cancel."))
-                    .paper(19, .regular, Paper.second, leading: 6).fixedSize(horizontal: false, vertical: true)
-            }
-            Text(counted).paper(16, .regular, Paper.muted, leading: 5).fixedSize(horizontal: false, vertical: true)
-            if desk.openToday > 0 {
-                Button("Reach out to today’s \(desk.openToday)") { desk.write() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).uiTarget("desk:write")
-            } else {
-                Text(desk.dayPlan.people.isEmpty ? "Nobody to reach out to today." : "You’re done for today.").paper(17, .medium)
-            }
-            if !desk.practice, let new = pool.unplaced.first { whichState(new) }
-            if let q = quitLine {
-                Text(q).paper(16, .regular, Paper.muted, leading: 5).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 20)
-                    .overlay(alignment: .top) { Rectangle().fill(Paper.lineStrong).frame(height: 1) }
-            }
+        let age = desk.listAge, old = age > 9
+        VStack(alignment: .leading, spacing: 1) {
+            Text(age <= 0 ? "Member list from today" : old ? "Member list is \(age) days old" : "Member list from \(DailyWords.short(desk.read.day))")
+                .paper(12.5, old ? .medium : .regular, old ? Paper.caution : Paper.muted, leading: 1).fixedSize(horizontal: false, vertical: true)
+            if !desk.practice { Button("Add a new list") { model.chooseLists() }.buttonStyle(PaperLink(size: 13)).padding(.vertical, -8).uiTarget("desk:new list") }
         }
-    }
-    @Environment(\.textScale) private var scale
-
-    /// A location the gym was never asked about: a new one, in most lists.
-    private func whichState(_ club: String) -> some View {
-        let more = pool.unplaced.count - 1
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("What state is \(club) in?").paper(17, .medium)
-            Text("Some states have rules about gym discounts. Until you choose, former members there won’t hear from you." + (more > 0 ? " \(more) more after this one." : ""))
-                .paper(15, .regular, Paper.second, leading: 3).fixedSize(horizontal: false, vertical: true)
-            PaperPicker(name: "State for \(club)", options: AskPage.states, choice: Binding(get: { "" }, set: { desk.setState($0, of: club) }), placeholder: "Choose its state", fill: false)
-        }
-        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Paper.cautionFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var counted: String {
-        var out = "Out of \(Format.plural(pool.members, "member", "members")). That’s anyone who hasn’t been in for a month, or two weeks if they’re new."
-        if pool.overAYear > 0 { out += " Another \(Format.int(Double(pool.overAYear))) haven’t been in for over a year. They’re left out, because an email mostly reminds them to cancel." }
-        if pool.noVisit * 20 > pool.members { out += " \(Format.int(Double(pool.noVisit))) have no last visit in your list, so they aren’t counted." }
-        return out
-    }
-
-    private var quitLine: String? {
-        guard pool.quitCount > 0 else { return pool.members > 0 ? "Your list only has current members. Include former members next time, and you can invite them back too." : nil }
-        var out = "\(Format.int(Double(pool.quitCount))) more canceled in the past year. The ones most likely to come back get one email, \(s.half ? "offering their first month back at half price" : "inviting them back")."
-        let held = pool.byLaw.values.reduce(0, +)
-        if held > 0 { out += " \(Format.int(Double(held))) in \(StateRules.list(pool.byLaw.keys.sorted())) \(held == 1 ? "is" : "are") left out, because gym discounts there must be open to everyone." }
-        return out
-    }
-
-    private var places: some View {
-        let most = Double(pool.places.map(\.count).max() ?? 1), many = pool.places.count > 7
-        return VStack(spacing: 0) {
-            HStack { Text("Location"); Spacer(); Text("Still paying per month").padding(.trailing, 26) }
-                .paper(15, .regular, Paper.muted).padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 12)
-            let rows = VStack(spacing: 0) {
-                ForEach(pool.places) { l in
-                    Button { desk.write(l.name) } label: {
-                        VStack(alignment: .leading, spacing: 9) {
-                            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                Text(desk.named(l.name)).paper(17, .medium).lineLimit(1)
-                                Text(l.count == 1 ? "1 member" : "\(Format.int(Double(l.count))) members").paper(15, .regular, Paper.muted).lineLimit(1)
-                                Spacer(minLength: 8)
-                                Text(Format.usd(Double(l.count) * s.dues)).paper(17, .medium)
-                                Chevron().alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
-                            }
-                            Bar(share: Double(l.count) / most).padding(.trailing, 26)
-                        }
-                        .padding(.vertical, 13).padding(.horizontal, 20)
-                    }
-                    .buttonStyle(PaperRow()).uiTarget("desk:place \(l.name)")
-                    .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-                    .accessibilityLabel("\(desk.named(l.name)), \(Format.plural(l.count, "member", "members")). Reach out to them")
-                }
-            }
-            if many { ScrollView { rows }.frame(height: 7.5 * 61) } else { rows }
-            if pool.places.isEmpty { Text("Everyone has been in lately.").paper(16, .regular, Paper.muted).padding(.vertical, 40) }
-            HStack(spacing: 16) {
-                Text(from).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Button("Add a new list") { desk.practice ? (desk.page = .back) : model.chooseLists() }.buttonStyle(PaperLink())
-            }
-            .paper(15, .regular, Paper.muted).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 2)
-        }
-        .padding(.top, 20).padding(.horizontal, 12).padding(.bottom, 12)
-        .sheet()
-    }
-
-    private var from: String {
-        let age = desk.listAge
-        if age <= 0 { return "Member list added today. Add a new one Monday." }
-        if age > 9 { return "Your list is \(age) days old. Time for a new one." }
-        return "Member list from \(DailyWords.long(desk.read.day)). Add a new one Monday."
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help("Ignitris only knows what your newest member list says. Add one every week.")
     }
 }
 
-// MARK: Who came back
+// MARK: What every page is made of
 
-struct BackPage: View {
-    @Environment(AppModel.self) private var model
-    let desk: GymDesk
-
+/// A page that scrolls: its name and what it shows, a place for its own buttons, and the rest under them.
+struct DeskPage<T: View, C: View>: View {
+    let title: String
+    var under = ""
+    @ViewBuilder var tools: T
+    @ViewBuilder var content: C
     var body: some View {
-        let r = desk.results
-        if r.listDay == nil || r.wroteEver == 0 { empty(r) } else { Halves { left(r) } right: { latest(r) } }
-    }
-
-    private func empty(_ r: DailyResults) -> some View {
-        VStack(spacing: 20) {
-            Text("Too soon to tell.").paper(42).accessibilityAddTraits(.isHeader)
-            Text("Add a new member list each Monday. This page shows who has been in since you reached out.")
-                .paper(19, .regular, Paper.second, leading: 6).frame(maxWidth: 540).fixedSize(horizontal: false, vertical: true)
-            if desk.practice {
-                Button(desk.working ? "Skipping ahead…" : "Skip ahead four weeks") { desk.skipAhead() }.buttonStyle(PaperButton()).uiTarget("desk:ahead").keyboardShortcut(.defaultAction).disabled(desk.working)
-                Text("Demo only. It pretends you reached out to 20 people every day.").paper(15, .regular, Paper.muted)
-            } else if r.wroteEver == 0 {
-                Button("Reach out to today’s \(desk.openToday)") { desk.write() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).disabled(desk.openToday == 0)
-            } else {
-                Button("Add a new list") { model.chooseLists() }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction)
-                Text("You’ve reached out to \(Format.plural(r.wroteEver, "person", "people")) so far. Your next list is due \(DailyWords.long(DailyWords.nextMonday(desk.today))).").paper(15, .regular, Paper.muted)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                PageHead(title: title, under: under) { tools }
+                content
             }
+            .padding(.horizontal, 32).padding(.top, 28).padding(.bottom, 72)
+            .frame(maxWidth: 1240, alignment: .leading).frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .multilineTextAlignment(.center).padding(.horizontal, 28).padding(.bottom, 60)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func left(_ r: DailyResults) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
-            Text(r.back == 0 ? "Nobody has come back yet." : "\(Format.plural(r.back, "member", "members")) came back.")
-                .paper(46, leading: 1).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            answer(r).paper(19, .regular, Paper.second, leading: 6).fixedSize(horizontal: false, vertical: true)
-            if r.wrote > 0 {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("With and without reaching out").paper(17, .medium)
-                    line("You reached out to \(Format.int(Double(r.wrote)))" + (r.skipped > 0 ? ", including \(r.skipped) you skipped" : ""), r.rate, Paper.blue)
-                    if r.alone > 0 {
-                        line("You didn’t reach out to \(Format.int(Double(r.alone)))", r.aloneRate, Paper.barGrey)
-                        Text(foot(r)).paper(15, .regular, Paper.muted, leading: 4).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.top, 24)
-                .overlay(alignment: .top) { Rectangle().fill(Paper.lineStrong).frame(height: 1) }
-            }
-        }
-    }
-    @Environment(\.textScale) private var scale
-
-    private func answer(_ r: DailyResults) -> Text {
-        if r.wrote == 0 { return Text("You reached out less than a week before this list. Give them a little longer.") }
-        switch r.answer {
-        case .about(let n, _):
-            let s = desk.settings, pay = (s.samePrice ? "" : "about ") + Format.usd(Double(n) * s.dues) + " a month"
-            return Text("About \(Format.int(Double(n))) of them likely came back because you reached out. They pay ") + Text(pay).font(.ig(19 * scale, .semibold)).foregroundStyle(Paper.ink) + Text(".")
-        case .noComparison: return Text("You reached out to everyone, so there’s no way to tell how many would have come back anyway.")
-        case .tooFew: return Text("It’s too early to tell how many came back because of you. That takes about \(50) people you reached out to and \(20) you didn’t.")
-        case .noMore: return Text("The people you didn’t reach out to came back just as often, so your emails may not have made the difference.")
-        }
-    }
-
-    private func foot(_ r: DailyResults) -> String {
-        if case .about(_, true) = r.answer { return "The people you didn’t reach out to were picked at random, so the difference comes from reaching out. It’s an estimate, and it gets more accurate each month." }
-        return "With numbers this small, it’s a rough estimate. It gets more accurate each month."
-    }
-
-    private func line(_ who: String, _ rate: Double, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Text(who).paper(16).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Text("\(Int((rate * 100).rounded()))% came back").paper(16, .medium).lineLimit(1).fixedSize()
-            }
-            Bar(share: rate, color: color, track: Paper.barTrack)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func latest(_ r: DailyResults) -> some View {
-        VStack(spacing: 0) {
-            HStack { Text("Most recent"); Spacer(); Text("As of \(DailyWords.long(r.listDay ?? ""))") }
-                .paper(15, .regular, Paper.muted).padding(.horizontal, 12).padding(.bottom, 10)
-            ForEach(r.latest.prefix(7)) { p in
-                HStack(spacing: 14) {
-                    InitialsDisc(name: p.name, id: p.name)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(p.name).paper(17, .medium).lineLimit(1)
-                        Text(desk.named(p.club)).paper(15, .regular, Paper.muted).lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                    Text((p.joinedAgain ? "Rejoined " : "Came in ") + DailyWords.short(p.day, now: desk.today)).paper(16, .regular, Paper.second).lineLimit(1)
-                }
-                .padding(.vertical, 11).padding(.horizontal, 12)
-                .accessibilityElement(children: .combine)
-            }
-            if r.latest.isEmpty { Text("Nobody you reached out to has been in since.").paper(16, .regular, Paper.muted).padding(.vertical, 48) }
-        }
-        .padding(.top, 24).padding(.horizontal, 20).padding(.bottom, 16)
-        .sheet()
+        .scrollBounceBehavior(.basedOnSize)
     }
 }
+
+struct PageHead<T: View>: View {
+    let title: String
+    var under = ""
+    @ViewBuilder var tools: T
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).paper(25).lineLimit(1).accessibilityAddTraits(.isHeader)
+                if !under.isEmpty { Text(under).paper(14, .regular, Paper.muted, leading: 2).fixedSize(horizontal: false, vertical: true) }
+            }
+            Spacer(minLength: 0)
+            tools
+        }
+    }
+}
+
+/// Part of a page, under a line and a short heading.
+struct Section_<T: View, C: View>: View {
+    let title: String
+    var under = ""
+    @ViewBuilder var tools: T
+    @ViewBuilder var content: C
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(title).paper(16, .medium).accessibilityAddTraits(.isHeader)
+                if !under.isEmpty { Text(under).paper(13.5, .regular, Paper.muted).lineLimit(1) }
+                Spacer(minLength: 0)
+                tools
+            }
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+extension Section_ where T == EmptyView {
+    init(title: String, under: String = "", @ViewBuilder content: () -> C) { self.init(title: title, under: under, tools: { EmptyView() }, content: content) }
+}
+
+/// One number that opens the people it counts.
+struct CountFigure: View {
+    let value: Int
+    let label: String
+    var under = ""
+    let open: () -> Void
+    @State private var hover = false
+    @FocusState private var focused: Bool
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Format.int(Double(value))).paper(28, .regular, value == 0 ? Paper.muted : hover ? Paper.blue : Paper.ink)
+                Text(label).paper(14, .medium, Paper.second).lineLimit(1).minimumScaleFactor(0.85)
+                if !under.isEmpty { Text(under).paper(13, .regular, Paper.muted).lineLimit(1).minimumScaleFactor(0.85) }
+            }
+            .padding(.vertical, 10).padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(hover && value > 0 ? Paper.rowHover : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focused($focused).ring(focused, radius: 8).disabled(value == 0).onHover { hover = $0 }
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(value) \(label). \(under)").accessibilityHint("Shows these people")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Two parts of a page: beside each other where both have room, the second no wider than it needs, or one under the other.
+struct SideBySide: Layout {
+    /// The least the first needs, and what the second gets.
+    var first: CGFloat = 440
+    var second: CGFloat = 300
+    var gap: CGFloat = 36
+    /// The two share the room there is, instead of the second keeping its width.
+    var even = false
+    private func widths(_ all: CGFloat, _ n: Int) -> [CGFloat]? {
+        guard n == 2, all >= first + second + gap else { return nil }
+        return even ? [(all - gap) / 2, (all - gap) / 2] : [all - gap - second, second]
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let all = proposal.width.map { $0.isFinite ? $0 : 1000 } ?? 1000
+        if let w = widths(all, subviews.count) { return CGSize(width: all, height: zip(subviews, w).map { $0.sizeThatFits(.init(width: $1, height: nil)).height }.max() ?? 0) }
+        return CGSize(width: all, height: subviews.map { $0.sizeThatFits(.init(width: all, height: nil)).height }.reduce(0, +) + CGFloat(max(0, subviews.count - 1)) * 26)
+    }
+    func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if let w = widths(r.width, subviews.count) {
+            subviews[0].place(at: r.origin, proposal: .init(width: w[0], height: nil))
+            subviews[1].place(at: CGPoint(x: r.minX + w[0] + gap, y: r.minY), proposal: .init(width: w[1], height: nil))
+            return
+        }
+        var y = r.minY
+        for v in subviews { v.place(at: CGPoint(x: r.minX, y: y), proposal: .init(width: r.width, height: nil)); y += v.sizeThatFits(.init(width: r.width, height: nil)).height + 26 }
+    }
+}
+
+/// Figures side by side, with a hairline between them.
+struct Figures<C: View>: View {
+    @ViewBuilder var content: C
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) { content }
+            .padding(.vertical, 6).padding(.horizontal, -12)
+            .overlay(alignment: .top) { Rectangle().fill(Paper.line).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(Paper.line).frame(height: 1) }
+    }
+}
+
+/// A number in a table that opens the people it counts. Plain text when there is nobody.
+struct CountLink: View {
+    let value: Int
+    var text: String? = nil
+    var strong = false
+    let open: () -> Void
+    @State private var hover = false
+    var body: some View {
+        let t = text ?? Format.int(Double(value))
+        if value > 0 {
+            Button(action: open) {
+                Text(t).paper(14.5, strong ? .medium : .regular, hover ? Paper.blue : Paper.ink).underline(hover).lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .trailing).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).onHover { hover = $0 }.help("Show these people")
+        } else { Text(t).paper(14.5, .regular, Paper.muted).lineLimit(1).frame(maxWidth: .infinity, minHeight: 30, alignment: .trailing) }
+    }
+}
+
+/// The headings of a table's columns.
+struct ColumnHead: View {
+    let text: String
+    var right = false
+    var body: some View { Text(text).paper(12.5, .regular, Paper.muted).lineLimit(1).minimumScaleFactor(0.85).frame(maxWidth: .infinity, alignment: right ? .trailing : .leading) }
+}
+
+/// One of a few things to show, side by side.
+struct ChipRow<T: Hashable>: View {
+    let options: [(T, String)]
+    let choice: T?
+    var target: String? = nil
+    let pick: (T) -> Void
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(options.enumerated()), id: \.offset) { i, o in
+                Chip(text: o.1, on: choice == o.0) { pick(o.0) }.uiTarget("desk:\(target ?? "chip") \(i)")
+            }
+        }
+    }
+    struct Chip: View {
+        let text: String, on: Bool, go: () -> Void
+        @Environment(\.textScale) private var scale
+        @State private var hover = false
+        @FocusState private var focused: Bool
+        var body: some View {
+            Button(action: go) {
+                Text(text).font(.ig(13.5 * scale, on ? .medium : .regular)).monospacedDigit().foregroundStyle(on ? Paper.blue : Paper.second).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 11).frame(minHeight: 30)
+                    .background(on ? Paper.chosen : hover ? Paper.quiet : Paper.rowHover, in: Capsule()).contentShape(Capsule())
+            }
+            .buttonStyle(.plain).focused($focused).ring(focused, radius: 14).onHover { hover = $0 }.accessibilityAddTraits(on ? .isSelected : [])
+        }
+    }
+}
+
+struct Hair: View { var body: some View { Rectangle().fill(Paper.line).frame(height: 1).accessibilityHidden(true) } }

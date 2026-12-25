@@ -14,6 +14,8 @@ final class Intake {
         case reading(String)
         /// The file's headings didn't say which column is which.
         case columns
+        /// What is on the list, what it changes and what is missing in it, before anything is stored.
+        case check
         /// The gym's name, its price, its state.
         case name, price, state
     }
@@ -23,18 +25,19 @@ final class Intake {
     var mapping: [MemberField: Int] = [:]
     var read: MemberRead?
     var pool: DailyPool?
+    var check: ListCheck?
     var settings = DailySettings()
     /// The state most of the gym's locations are in, before any are set apart.
     var state = ""
 
-    func reset() { step = .start; table = nil; mapping = [:]; read = nil; pool = nil; settings = DailySettings(); state = "" }
+    func reset() { step = .start; table = nil; mapping = [:]; read = nil; pool = nil; check = nil; settings = DailySettings(); state = "" }
 }
 
 extension AppModel {
     /// The gym on screen: the practice one while it is open, otherwise the person's own.
     var desk: GymDesk? { practiceDesk ?? gymDesk }
-    /// The three screens and the way in to them are light, whatever the Mac is set to.
-    var onPaper: Bool { setup == nil && (desk != nil || locked || workspace == nil || record?.isSample == false) }
+    /// The three pages, the way in to them and Find locations are light, whatever the Mac is set to.
+    var onPaper: Bool { setup == nil && (finderOpen || desk != nil || locked || workspace == nil || record?.isSample == false) }
     var day: String { DateText.iso(now, calendar: WallClock.localCalendar) }
 
     // MARK: The practice gym
@@ -45,21 +48,30 @@ extension AppModel {
         intake.step = .reading("")
         Task {
             let started = Date()
-            let (read, pool) = await Task.detached(priority: .userInitiated) {
-                let r = PracticeGym.list(today: today)
-                return (r, DailyPool(r, states: PracticeGym.settings.states))
+            let fresh = Self.freshDemo
+            let (read, pool, book) = await Task.detached(priority: .userInitiated) {
+                if fresh {
+                    let r = PracticeGym.list(today: today)
+                    return (r, DailyPool(r, states: PracticeGym.settings.states), DailyBook([DailyBatch(at: today, by: who, settings: PracticeGym.settings)]))
+                }
+                return PracticeGym.opened(today: today, seed: "practice")
             }.value
             intake.step = .reading("Reading \(Format.plural(pool.members, "member", "members")) at \(pool.clubs.count) locations")
             if !Self.isSnapshot { try? await Task.sleep(for: .seconds(max(0, 1.5 - Date().timeIntervalSince(started)))) }
             practiceDesk = GymDesk(practice: true, seed: "practice", today: today, read: read, pool: pool,
-                                book: DailyBook([DailyBatch(at: today, by: who, settings: PracticeGym.settings)]), actor: who,
+                                book: book, actor: who,
                                 mailer: nil, clock: { today }, save: { _ in })
             intake.reset()
         }
     }
 
+    /// Under test only: the made-up gym on its first day, with nobody approved or contacted.
+    static var freshDemo = CommandLine.arguments.contains("--fresh-demo") && CommandLine.arguments.contains("--preview-data")
+
     func leavePractice() {
+        if finderOpen { closeFinder() }
         practiceDesk = nil
+        if findingIsDemo { switchFinding(toDemo: false) }
         intake.reset()
         gymDesk?.newDay()
     }
@@ -118,6 +130,7 @@ extension AppModel {
     /// Reads a member list: the first one for a new gym, or a newer one for the gym on the desk.
     func takeLists(_ urls: [URL]) {
         guard !urls.isEmpty, store != nil, !locked, setup == nil else { return }
+        if finderOpen { closeFinder() }
         if practiceDesk != nil { leavePractice() }
         guard !(gymDesk?.sendingCount ?? 0 > 0) else { gymDesk?.say("Emails are still going out. Try again in a moment."); return }
         var files: [(name: String, data: Data)] = [], saved: [Date] = []
@@ -165,13 +178,18 @@ extension AppModel {
     func readList() {
         guard let t = intake.table else { return }
         let mapping = intake.mapping, now = now, states = gymDesk?.settings.states, earlier = gymDesk?.read
-        let system = intake.system?.name ?? earlier?.system ?? ""
+        let system = intake.system?.name ?? earlier?.system ?? "", old = gymDesk?.pool
         intake.step = .reading("Reading \(Format.plural(t.rows.count, "row", "rows"))")
         Task {
             let started = Date()
-            let (read, pool) = await Task.detached(priority: .userInitiated) {
-                let r = t.read(mapping: mapping, system: system, now: now).leavingDated(after: earlier)
-                return (r, DailyPool(r, states: states))
+            let (read, pool, check) = await Task.detached(priority: .userInitiated) {
+                var r = t.read(mapping: mapping, system: system, now: now)
+                // An old export saved again today stands for the newest day in it.
+                let saved = r.day, day = r.trueDay
+                if day != saved { r.savedOn = day }
+                r = r.leavingDated(after: earlier)
+                let p = DailyPool(r, states: states)
+                return (r, p, ListCheck(r, pool: p, saved: saved, since: old))
             }.value
             guard pool.members > 0, pool.noVisit < pool.members else {
                 intake.step = .columns
@@ -180,46 +198,63 @@ extension AppModel {
                     : Problem(title: "That file doesn’t say when people last came in", message: "Choose the column with each person’s last visit below, or export the list again with it.")
                 return
             }
+            if let earlier, let why = read.notNewer(than: earlier) {
+                intake.reset()
+                problem = Self.refused(why)
+                return
+            }
             intake.read = read
             intake.pool = pool
+            intake.check = check
             let sites = pool.clubs.count
             intake.step = .reading("Reading \(Format.plural(pool.members, "member", "members"))" + (sites > 1 ? " at \(sites) locations" : ""))
             if !Self.isSnapshot { try? await Task.sleep(for: .seconds(max(0, 1.4 - Date().timeIntervalSince(started)))) }
-            if gymDesk != nil { bringIn(read, pool: pool) } else {
-                intake.settings.dues = 0
-                // Whoever's Mac this is signs, until they say otherwise: the check before the first email asks.
-                intake.settings.signer = firstName ?? ""
-                intake.step = .name
-            }
+            intake.step = .check
+        }
+    }
+
+    /// The person has seen what is on the list, and uses it.
+    func useList() {
+        guard intake.step == .check, let read = intake.read, let pool = intake.pool, let check = intake.check else { return }
+        if gymDesk != nil { bringIn(read, pool: pool, check: check); return }
+        intake.settings.dues = 0
+        // Whoever's Mac this is signs, until they say otherwise: the check before the first email asks.
+        intake.settings.signer = firstName ?? ""
+        intake.step = .name
+    }
+
+    /// Why a list can't follow the one in use, in words.
+    private static func refused(_ why: MemberRead.NotNewer) -> Problem {
+        switch why {
+        case .older(let saved, let earlier):
+            Problem(title: "That list is older than the one you have", message: "It’s from \(DailyWords.long(saved)), before your list from \(DailyWords.long(earlier)). Export a new one and add that.")
+        case .same:
+            Problem(title: "That’s the same list as last time", message: "Everyone in it has the same last visit. Export a new one and add that.")
+        case .noStatus(let heading):
+            Problem(title: "That list doesn’t show who canceled", message: "Your last one had a \(heading) column and this one has none. Export it again the same way as last time.")
+        case .nothingNew(let visit):
+            Problem(title: "Nothing new in that list", message: "Its newest visit is from \(DailyWords.long(visit)), and your last list already had that. Export a new one, so people who came back aren’t missed.")
         }
     }
 
     func cancelIntake() { intake.reset() }
 
     /// Stores a newer list for the gym on the desk with who it shows to be back, then shows them.
-    private func bringIn(_ read: MemberRead, pool: DailyPool) {
+    private func bringIn(_ read: MemberRead, pool: DailyPool, check: ListCheck) {
         guard let store, let rec = record, let desk = gymDesk else { return }
         intake.reset()
-        if let why = read.notNewer(than: desk.read) {
-            switch why {
-            case .older(let saved, let earlier):
-                problem = Problem(title: "That list is older than the one you have", message: "It was saved on \(DailyWords.long(saved)), before your list from \(DailyWords.long(earlier)). Export a new one and add that.")
-            case .same:
-                problem = Problem(title: "That’s the same list as last time", message: "Everyone in it has the same last visit. Export a new one and add that.")
-            case .noStatus(let heading):
-                problem = Problem(title: "That list doesn’t show who canceled", message: "Your last one had a \(heading) column and this one has none. Export it again the same way as last time.")
-            }
-            return
-        }
         do {
-            let batch = DailyBatch(at: DateText.isoTime(now, calendar: WallClock.localCalendar), by: actor, returns: desk.book.lookFor(in: read), looked: read.day)
+            let batch = DailyBatch(at: DateText.isoTime(now, calendar: WallClock.localCalendar), by: actor, returns: desk.book.lookFor(in: read), looked: read.day,
+                                   lookedAt: pool.clubs.isEmpty ? nil : pool.clubs, listed: check.record)
             let data = try Self.encoded(read)
             let (kept, recs) = try store.addReads([("members", data), (DailyBatch.source, try Self.encoded(batch))],
                                                   events: [.membersImported(file: read.file, members: read.members.count, rows: read.rows, sha256: Store.sha256(data), merged: read.merged)],
                                                   actor: actor, at: now, workspace: rec)
             try adopt(records: recs, members: (read, kept[0]))
             desk.adopt(read, pool: pool, batch: batch)
-            desk.page = desk.results.wroteEver > 0 ? .back : .leaving
+            // Home says what changed, who came back and what to do about it.
+            desk.show(at: "")
+            desk.page = .home
         } catch {
             problem = Problem(title: "Couldn’t save that list", message: "Nothing was changed. \(error)")
         }
@@ -246,7 +281,7 @@ extension AppModel {
                                                 read: ("members", data),
                                                 events: [.setupCompleted(business: s.gym, summary: g.summary),
                                                          .membersImported(file: read.file, members: read.members.count, rows: read.rows, sha256: Store.sha256(data), merged: read.merged)], actor: actor)
-            _ = try store.addRead(try Self.encoded(DailyBatch(at: DateText.isoTime(now, calendar: WallClock.localCalendar), by: actor, settings: s)),
+            _ = try store.addRead(try Self.encoded(DailyBatch(at: DateText.isoTime(now, calendar: WallClock.localCalendar), by: actor, settings: s, listed: intake.check?.record)),
                                   source: DailyBatch.source, events: [], actor: actor, at: now, workspace: rec)
             signedIn = true
             try open(rec, in: store)
@@ -256,11 +291,21 @@ extension AppModel {
         }
     }
 
-    func exportSent() {
+    /// Everything done so far, one row for each contact.
+    func exportSent() { if let desk { export(desk.csv, named: "outreach") } }
+    /// The numbers and names Results shows.
+    func exportResults() { if let desk { export(desk.resultsCSV(from: desk.span.map(desk.since)), named: "results") } }
+    /// The people the Members page shows.
+    func exportMembers() { if let desk { export(desk.membersCSV, named: "members") } }
+
+    private func export(_ csv: String, named: String) {
         guard let desk else { return }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(desk.settings.gym), sent (\(desk.today)).csv"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try Data(("\u{FEFF}" + desk.csv).utf8).write(to: url); desk.say("Saved.") } catch { problem = Problem(title: "Couldn’t save that file", message: error.localizedDescription) }
+        panel.nameFieldStringValue = "\(desk.settings.gym), \(named) (\(desk.today)).csv"
+        guard let url = Self.exportStandIn?(panel.nameFieldStringValue) ?? (panel.runModal() == .OK ? panel.url : nil) else { return }
+        do { try Data(("\u{FEFF}" + csv).utf8).write(to: url); desk.say("Saved \(url.lastPathComponent)") } catch { problem = Problem(title: "Couldn’t save that file", message: error.localizedDescription) }
     }
+
+    /// Under test: where an export goes, in place of the Mac's own Save panel.
+    static var exportStandIn: ((String) -> URL?)?
 }

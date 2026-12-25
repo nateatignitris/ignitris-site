@@ -30,6 +30,20 @@ let macDir = here.deletingLastPathComponent().deletingLastPathComponent().deleti
 let repo = macDir.deletingLastPathComponent()
 let samplePath = CommandLine.arguments.dropFirst().first.map { URL(fileURLWithPath: $0) } ?? repo.appendingPathComponent("demo/sample_data.json")
 
+setvbuf(stdout, nil, _IOLBF, 0)
+
+// The newest part on its own, while working on it. A build always runs everything.
+// A gym saved by another build, opened the way the app opens it: `--open-desk <Ignitris.sqlite>` (a copy: opening may add to it).
+if let i = CommandLine.arguments.firstIndex(of: "--open-desk"), i + 1 < CommandLine.arguments.count {
+    try openDesk(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+    exit(0)
+}
+if CommandLine.arguments.contains("--desk-only") {
+    try deskChecks()
+    print(failures == 0 ? "ALL \(passes) DESK CHECKS PASS" : "\(failures) FAILED, \(passes) passed")
+    exit(failures == 0 ? 0 : 1)
+}
+
 let sampleData: Data
 let snapshot: Snapshot
 do {
@@ -2493,7 +2507,7 @@ do {
     check(named["map:1"] == "Lorndris Strength" && named["map:2"] == nil, "a place saved with only its address line is known when found again: \(named)")
     check(lineOnly.addFound([again], brand: "Lorndris Strength").already == 1, "and isn't added a second time")
 }
-// MARK: Three screens: who's leaving, write today, who came back
+// MARK: Three pages: inactive members, today's outreach, results
 
 do {
     let today = "2026-12-23"
@@ -2506,8 +2520,17 @@ do {
     check(zip(pool.quiet, pool.quiet.dropFirst()).allSatisfy { $0.score >= $1.score }, "best chances come first")
     check(pool.quiet.allSatisfy { $0.days >= ($0.isNew ? 14 : 30) && $0.days <= 365 }, "everyone on the list has been away long enough, and not over a year")
 
+    /// A gym whose owner has looked at all three playbooks and approved them.
+    func agreed(_ batches: [DailyBatch], _ pool: DailyPool, on day: String = "2026-12-23", seed: String = "a") -> DailyBook {
+        var b = DailyBook(batches)
+        b.apply(DailyBatch(at: "", by: "", playbooks: PracticeGym.approvals(b, pool: pool, today: day, seed: seed)))
+        return b
+    }
+    let nobodyYet = DailyBook([DailyBatch(at: "", by: "", settings: s)]).plan(pool, today: today, seed: "a", limit: 100_000)
+    check(nobodyYet.people.isEmpty && nobodyYet.alone.isEmpty && nobodyYet.later == 0, "nobody comes up before the owner has approved a playbook")
+
     // Today's twenty.
-    var book = DailyBook([DailyBatch(at: "", by: "", settings: s)])
+    var book = agreed([DailyBatch(at: "", by: "", settings: s)], pool)
     let plan = book.plan(pool, today: today, seed: "a")
     check(plan.people.count == 20 && Set(plan.people.map(\.id)).count == 20, "twenty people a day: \(plan.people.count)")
     check(plan.people.filter(\.quit).count == 3 && !(plan.people.first?.quit ?? true), "three of them quit: \(plan.people.filter(\.quit).count)")
@@ -2519,7 +2542,7 @@ do {
     close(Double(all.alone.count) / Double(eligible), 0.2, "about one in five is left alone", tol: 0.25)
     check(plan.people.count + plan.later == all.people.count, "today's and later ones add up: \(plan.people.count) + \(plan.later) = \(all.people.count)")
     var every = s; every.compare = false
-    let noAlone = DailyBook([DailyBatch(at: "", by: "", settings: every)]).plan(pool, today: today, seed: "a", limit: 100_000)
+    let noAlone = agreed([DailyBatch(at: "", by: "", settings: every)], pool).plan(pool, today: today, seed: "a", limit: 100_000)
     check(noAlone.alone.isEmpty && noAlone.people.count == eligible, "with the box unticked nobody is left alone")
 
     // Dealing with some of them.
@@ -2537,11 +2560,10 @@ do {
     var undone = book
     undone.apply(DailyBatch(at: "", by: "", undone: three.map(\.id)))
     check(undone.touches.isEmpty && undone.plan(pool, today: today, seed: "a").people.map(\.id) == plan.people.map(\.id), "undo puts everything back")
-    // One location: its own people, out of the same twenty a day.
-    var boise = pool; boise.quiet.removeAll { $0.club != "Boise" }; boise.quit.removeAll { $0.club != "Boise" }
-    let there = book.plan(boise, today: today, seed: "a")
-    check(there.people.filter { book.touch(of: $0, on: today) == nil }.count == min(17, there.people.count) && there.people.allSatisfy { $0.club == "Boise" },
-          "a location's list has only its own people, and shares the day's twenty")
+    // One location: its own part of the same twenty, and nobody who isn't on it.
+    let parts = PracticeGym.clubs.map { after.at($0) }
+    check(parts.flatMap { $0.people.map(\.id) }.sorted() == after.people.map(\.id).sorted() && parts.map(\.later).reduce(0, +) == after.later && parts.map(\.aside).reduce(0, +) == after.aside,
+          "the locations' lists are the day's list, shared out")
     // A member who quits again can be asked again; one who hasn't been back can't.
     let q = plan.people.first(where: \.quit)!
     var asked = DailyBook()
@@ -2581,32 +2603,27 @@ do {
     }
     var open = DailySettings(); open.compare = false; open.states = ["Main": "OR"]
     let house = DailyPool(list([made("Ana Ruiz", "ruiz@x.com"), made("Ana M Ruiz", "Ruiz@X.com"), made("Ben Ruiz", "ruiz@x.com"), made("Cy Dow", "cy@x.com")]), states: open.states)
-    var home = DailyBook([DailyBatch(at: "", by: "", settings: open)])
+    var home = agreed([DailyBatch(at: "", by: "", settings: open)], house, seed: "h")
     let once = home.plan(house, today: today, seed: "h")
     check(house.quiet.count == 4 && once.people.count == 2 && once.later == 0, "an inbox gets one message, however many share it: \(once.people.map(\.name))")
     let theirs = once.people.first { $0.email.lowercased() == "ruiz@x.com" }!
     let others = house.quiet.filter { $0.email.lowercased() == "ruiz@x.com" && $0.id != theirs.id }
-    check(home.mayEmail(theirs, on: today), "a message may go before anything has")
+    check(home.mayEmail(theirs, in: house, on: today), "a message may go before anything has")
     home.apply(DailyBatch(at: "", by: "", touches: home.dealing(with: [sent(theirs)], in: once, today: today)))
-    check(!home.mayEmail(theirs, on: today) && others.allSatisfy { !home.mayEmail($0, on: today) } && home.plan(house, today: today, seed: "h").people.map(\.id) == once.people.map(\.id), "and not again that day, to any of them")
+    check(!home.mayEmail(theirs, in: house, on: today) && others.allSatisfy { !home.mayEmail($0, in: house, on: today) } && home.plan(house, today: today, seed: "h").people.map(\.id) == once.people.map(\.id), "and not again that day, to any of them")
     check(others.allSatisfy { !home.canComeUpForChecks($0, on: "2027-03-01") && home.canComeUpForChecks($0, on: "2027-03-24") }, "nor for 90 days")
     check(others.allSatisfy { !home.canComeUpForChecks($0, on: "2026-12-22") } && !home.canComeUpForChecks(theirs, on: "2026-12-22"), "nor when the Mac’s clock goes back a day")
     home.apply(DailyBatch(at: "", by: "", stops: [DailyStop(day: today, name: theirs.name, keys: theirs.keys)]))
     check(others.allSatisfy { !home.canComeUpForChecks($0, on: "2028-01-01") && home.hasStopped($0) }, "one of them says stop, and the inbox is left alone for good")
-    let typed = DailyBook([DailyBatch(at: "", by: "", settings: open), DailyBatch(at: "", by: "", stops: [DailyStop(day: today, name: "cy@x.com", keys: ["e:cy@x.com|"])])])
+    let typed = agreed([DailyBatch(at: "", by: "", settings: open), DailyBatch(at: "", by: "", stops: [DailyStop(day: today, name: "cy@x.com", keys: ["e:cy@x.com|"])])], house)
     check(!typed.plan(house, today: today, seed: "h").people.contains { $0.name == "Cy Dow" }, "an address typed on its own is stopped too")
     let desk = DailyPool(list((1...8).map { made("Person \("ABCDEFGH".map(String.init)[$0 - 1])ole", "none@x.com", phone: $0 == 1 ? "503 555 0100" : "") }), states: open.states)
     check(desk.quietCount == 8 && desk.quiet.count == 1 && !desk.quiet[0].byEmail, "an address eight people share is nobody’s: \(desk.quiet.map(\.name))")
     let gaps = list([made("Al Orr", "al@x.com", "", quit: "2026-10-01"), made("Bo Orr", "bo@x.com", "Main", quit: "2026-10-01"), made("Di Orr", "di@x.com", "Main")])
     check(DailyPool(gaps, states: ["Main": "TX"]).byLaw["TX"] == 2 && DailyPool(gaps, states: ["Main": "TX"]).quit.isEmpty, "someone with no location in a Texas gym is in Texas")
     check(DailyPool(gaps, states: ["Main": "OR", "East": "TX"]).waiting == 1, "with locations in two states, they wait")
-    var nyc = open; nyc.states = ["Main": "NY"]
+    var nyc = open; nyc.states = ["Main": "NY"]; nyc.half = true; nyc.offersAgreed = true
     check(DailyWords.body(DailyPool(gaps, states: nyc.states).quit.first { $0.club.isEmpty }!, nyc, today: today).contains("SET BY AN ALGORITHM"), "and New York’s sentence is there for them too")
-
-    // A setting changed while the list is open leaves the same people on it.
-    let onScreen = Set(plan.people.map(\.id)), off = DailyBook([DailyBatch(at: "", by: "", settings: every)])
-    check(Set(off.plan(pool, today: today, seed: "a", keeping: onScreen).people.map(\.id)) == onScreen, "the twenty on screen stay when nobody is left alone any more")
-    check(Set(off.plan(pool, today: today, seed: "a").people.map(\.id)) != onScreen, "and wouldn’t have, dealt again")
 
     // Words.
     check(DailyWords.tidy("LINDGREN, AVA") == "Ava Lindgren" && DailyWords.tidy("Lindgren, Ava") == "Ava Lindgren" && DailyWords.tidy("Ana de la Cruz") == "Ana de la Cruz"
@@ -2621,7 +2638,7 @@ do {
     let ask = DailyWords.body(q, s, today: today)
     check(ask.contains("$29.50 instead of $59, with no enrollment fee") && ask.contains("January 31") && ask.hasSuffix(DailyWords.signer(q, s)), "the offer in full: \(ask)")
     var plain = s; plain.samePrice = false; plain.joiningFee = nil
-    check(DailyWords.body(q, plain, today: today).contains("your first month is half price. The offer") && !DailyWords.facts(q, plain, today: today).contains("$"), "no price named when members pay different prices")
+    check(DailyWords.body(q, plain, today: today).contains("your first month back is half price. The offer") && !DailyWords.facts(q, plain, today: today).contains("$"), "no price named when members pay different prices")
     plain.half = false
     check(!DailyWords.body(q, plain, today: today).contains("half"), "no offer when the gym makes none")
     var ny = s; ny.states[q.club] = "NY"
@@ -2631,8 +2648,121 @@ do {
         if !b.hasPrefix("Hi \(p.first),") || b.contains("Optional") || (!p.quit && b.contains("$")) || b.contains("  ") { check(false, "a message reads right: \(b)"); break }
     }
     check(DailyWords.foot(s).contains(s.address) && DailyWords.foot(s).contains("stop"), "every email says where the gym is and how to stop them")
+    // Emails and calls promise only what the gym ticked, and offers are off until it does.
+    let bare = DailySettings()
+    check(!bare.half && !bare.coach && bare.noFee == nil && DailyWords.offer(bare, today: today) == nil, "a gym offers nothing until it says so")
+    var fee = s; fee.noFee = nil
+    check(DailyWords.offer(fee, today: today).map { $0.contains("$29.50 instead of $59.") && !$0.contains("fee") } ?? false, "an enrollment fee is only waived when the gym says so")
+    var nofee = s; nofee.joiningFee = 0
+    check(DailyWords.offer(nofee, today: today).map { !$0.contains("fee") } ?? false, "nor when there is none")
+    var offers = bare; offers.offersAgreed = true; offers.gym = "Northside Fitness"; offers.dues = 59; offers.states = s.states; offers.signer = "Sam"
+    let promises = ["save you a spot", "meet you", "guarantee", "every one", "waiting for you", "I’ll set", "busy", "% of", "free", "half", "$", "fee", "results"]
+    var promised: [String] = []
+    for p in pool.quiet + pool.quit {
+        for day in [today, "2027-02-10"] {
+            let words = DailyWords.subject(p, offers, today: day) + "\n" + DailyWords.body(p, offers, today: day) + "\n" + DailyWords.script(p, offers, today: day)
+            for w in promises where words.localizedCaseInsensitiveContains(w) { promised.append("\(w): \(words.prefix(160))") }
+        }
+    }
+    check(promised.isEmpty, "with no offers ticked, no email or call promises anything: \(promised.first ?? "")")
+    check(DailyWords.script(q, s, today: today).contains("half price") && !DailyWords.script(q, offers, today: today).contains("half"), "a call makes the same offer as the email, or none")
+    check(DailyWords.script(q, ny, today: today).contains("PERSONAL DATA"), "New York's sentence is in the call too")
+    check(DailyWords.facts(q, s, today: today).hasPrefix("Former") && DailyWords.facts(pool.quiet[0], s, today: today).hasPrefix("Active"), "each person is said to be a current or a former member")
+    // Offers kept from before anyone was asked: both were on by themselves then. The ticks stay, and nothing uses them until someone agrees.
+    var before = s; before.offersAgreed = nil; before.noFee = nil
+    let kept = try JSONDecoder().decode(DailySettings.self, from: Data(String(decoding: try JSONEncoder().encode(before), as: UTF8.self).utf8))
+    check(kept == before && kept.half && kept.coach && kept.offersUnconfirmed && !kept.offersHalf && !kept.offersCoach, "old ticks are read as they were kept, and still to be agreed to")
+    let novice = pool.quiet.first { $0.isNew }!
+    check(DailyWords.offer(kept, today: today) == nil && !DailyWords.body(q, kept, today: today).contains("half") && !DailyWords.script(q, kept, today: today).contains("half")
+          && !DailyWords.body(novice, kept, today: today).contains("free"), "no message uses them before that")
+    var yes = kept; yes.offersAgreed = true
+    check(DailyWords.body(q, yes, today: today).contains("half price: $29.50 instead of $59.") && !yes.waivesFee && DailyWords.body(novice, yes, today: today).contains("free 30-minute session") && !kept.offersSame(as: yes), "and they are used once agreed to, with no fee waived that nobody ticked")
+    check(!bare.offersUnconfirmed && !s.offersUnconfirmed, "nothing to ask a gym with no offers, or one that has answered")
+    // What a message offers, to tell when a changed one is out of date.
+    var dearer = s; dearer.dues = 65
+    var inNY = s; inNY.states[q.club] = "NY"
+    check(DailyWords.terms(q, s, today: today) == DailyWords.terms(q, s, today: "2026-12-24") && Set([s, kept, yes, dearer, inNY].map { DailyWords.terms(q, $0, today: today) }).count == 5
+          && DailyWords.terms(q, s, today: today) != DailyWords.terms(q, s, today: "2027-02-01"), "an offer is another once its price, fee, end date or state's sentence is")
+    check(DailyWords.terms(pool.quiet.first { !$0.isNew }!, s, today: today).isEmpty && DailyWords.terms(novice, s, today: today) != DailyWords.terms(novice, kept, today: today), "a check-in offers nothing; a new member's email may")
     check(DailySettings().missing.count == 3 && s.missing.isEmpty, "what is still to fill in before the first email")
     check(DailyPool.isEmail("a@b.co") && !DailyPool.isEmail("a@b") && !DailyPool.isEmail("none") && !DailyPool.isEmail("a b@c.co") && !DailyPool.isEmail("@b.co"), "an email address is one that can be sent to")
+
+    // Where everyone stands: each counted once, and the lines add up.
+    func whole(_ b: DailyBook, _ p: DailyPool, at club: String? = nil, on day: String = today, _ what: String) {
+        let plan = b.plan(p, today: day, seed: "a"), board = MemberBoard(pool: p, book: b, plan: plan, today: day)
+        let c = b.standing(club.map(p.at) ?? p, plan: club.map(plan.at) ?? plan, today: day), p = club.map(p.at) ?? p
+        // The member list says the same of everyone, one by one.
+        let same: [(Int, MemberStand)] = [(c.open, .today), (c.contactedToday, .contactedToday), (c.skippedToday, .skippedToday), (c.later, .later), (c.leftOut, .leftOut), (c.contacted, .contacted),
+            (c.skipped, .skipped), (c.doNotContact, .doNotContact), (c.noContact, .noContact), (c.sharedInbox, .sharedInbox), (c.justLeft, .justLeft), (c.noState, .noState), (c.stateRules, .stateRules),
+            (c.needsOK, .needsOK), (c.paused, .paused), (c.outsideRules, .outsideRules), (c.followUp, .followUp), (c.followUpDue, .followUpDue), (c.staleList, .staleList)]
+        let off = same.filter { $0.0 != board.count(MemberFilter(stands: [$0.1], club: club)) }
+        check(off.isEmpty, "\(what): each number opens exactly the people in it: \(off.map { "\($0.1) \($0.0) / \(board.count(MemberFilter(stands: [$0.1], club: club)))" })")
+        let lines = DailySays.standing(c, states: ["WA"])
+        check(c.sum == c.total && c.total == p.quietCount + p.quitCount && lines.map(\.count).reduce(0, +) == c.total && Set(lines.map(\.id)).count == lines.count,
+              "\(what): everyone stands in one place, \(c.sum) of \(c.total)")
+    }
+    let fresh0 = agreed([DailyBatch(at: "", by: "", settings: s)], pool)
+    whole(DailyBook([DailyBatch(at: "", by: "", settings: s)]), pool, "before anything is approved")
+    whole(fresh0, pool, "before anyone is contacted")
+    whole(book, pool, "after three")
+    whole(book, pool, on: "2026-12-24", "the day after")
+    whole(book, pool, on: "2027-04-20", "months after")
+    whole(fresh0, held, "with a state left out")
+    whole(fresh0, ask1, "with a state not chosen")
+    whole(home, house, "with a shared inbox")
+    whole(agreed([DailyBatch(at: "", by: "", settings: open)], desk), desk, "with a stand-in address")
+    whole(agreed([DailyBatch(at: "", by: "", settings: every)], pool), pool, "with nobody left out")
+    for club in PracticeGym.clubs { whole(book, pool, at: club, "at \(club)"); whole(fresh0, held, at: club, "at \(club), with a state left out") }
+    check(PracticeGym.clubs.map { pool.at($0).quietCount }.reduce(0, +) == 412 && PracticeGym.clubs.map { pool.at($0).quitCount }.reduce(0, +) == 188, "the locations add up to the gym")
+    check(held.at("Hawthorne").byLaw == ["WA": 52] && held.at("Boise").byLaw.isEmpty, "a state's rules stay with its locations")
+    let stands = book.standing(pool, plan: book.plan(pool, today: today, seed: "a"), today: today)
+    check(stands.contactedToday == 2 && stands.skippedToday == 1 && stands.open == 17 && stands.leftOut > 60, "contacted and skipped are counted apart: \(stands)")
+    var stopping = book
+    stopping.apply(DailyBatch(at: "", by: "", stops: [DailyStop(day: today, name: "", keys: plan.people[5].keys)]))
+    whole(stopping, pool, "with someone on the do-not-contact list")
+    check(stopping.standing(pool, plan: stopping.plan(pool, today: today, seed: "a"), today: today).doNotContact == 1, "one on the do-not-contact list")
+
+    // The sentences, with nobody, one and many.
+    func stand(_ i: Int, _ f: Int, open: (Int, Int) = (0, 0), sent: Int = 0, skipped: Int = 0, later: Int = 0) -> DailyStanding {
+        var c = DailyStanding(inactive: i, former: f); c.openInactive = open.0; c.openFormer = open.1; c.contactedToday = sent; c.skippedToday = skipped; c.later = later; return c
+    }
+    check(DailySays.inactive(0) == "No inactive members" && DailySays.inactive(1) == "1 inactive member" && DailySays.inactive(1412) == "1,412 inactive members", "inactive members, however many")
+    check(DailySays.former(0) == "No former members" && DailySays.former(1) == "1 former member" && DailySays.former(2) == "2 former members", "former members, however many")
+    check(DailySays.both(inactive: 17, former: 3) == "17 inactive members and 3 former members" && DailySays.both(inactive: 1, former: 0) == "1 inactive member" && DailySays.both(inactive: 0, former: 1) == "1 former member", "both")
+    check(DailySays.today(stand(412, 188, open: (17, 3))) == "On today’s list: 17 inactive members and 3 former members.", "today's list")
+    check(DailySays.today(stand(1, 0, open: (1, 0))) == "On today’s list: 1 inactive member." && DailySays.today(stand(9, 9)) == "Nobody is on today’s list.", "with one, and with nobody")
+    check(DailySays.today(stand(9, 0, sent: 0, skipped: 2)) == "Today’s list is done: 2 skipped." && DailySays.done(stand(9, 0, sent: 5, skipped: 1)) == "Today’s list is done: 5 contacted and 1 skipped.", "skipped is never contacted")
+    check(DailySays.how == "How this list is built" && DailySays.explains(stand(412, 188, open: (17, 3))) && !DailySays.explains(stand(2, 0, open: (2, 0))) && DailySays.explains(stand(2, 0)) && !DailySays.explains(stand(0, 0)), "how the list is built, when there is something to say")
+    check(DailySays.builtFrom(stand(412, 188)) == "Each day Ignitris picks up to 20 people. Your list has 412 inactive members and 188 former members:"
+          && DailySays.builtFrom(stand(1, 0), place: "Boise") == "Each day’s list holds up to 20 people from all your locations. Boise has 1 inactive member:", DailySays.builtFrom(stand(1, 0), place: "Boise"))
+    check(DailySays.whoIsInactive == "Inactive means an active membership and no visit for 30 days to a year, or for 14 days if they joined in the last 90.", DailySays.whoIsInactive)
+    check(DailySays.whoIsFormer(pool) == "Canceled in the past year. Counted separately." && DailySays.whoIsFormer(held).contains("52 in Washington are left out"), DailySays.whoIsFormer(held))
+    check(DailySays.whoIsFormer(house).contains("Nobody in this list canceled"), "with nobody who canceled")
+    check(DailySays.dues(412, s) == "About $24,308 a month in dues, estimated at $59 each." && DailySays.dues(1, s) == "About $59 a month in dues." && DailySays.dues(0, s) == nil && DailySays.dues(3, bare) == nil, DailySays.dues(412, s) ?? "no dues")
+
+    // Results: nobody yet, only skipped, waiting for a list, and with one.
+    func result(sent: [Int] = [], skipped: [Int] = [], called: [Int] = [], looked: String? = nil, back: Set<Int> = []) -> DailyResults {
+        var b = DailyBook([DailyBatch(at: "", by: "", settings: s)])
+        let ps = plan.people
+        b.apply(DailyBatch(at: "", by: "", touches: b.dealing(with: sent.map { sent0(ps[$0], .sent) } + called.map { sent0(ps[$0], .called) } + skipped.map { sent0(ps[$0], .skipped) }, in: DailyPlan(), today: today)))
+        let r = b.touches.filter { t in back.contains { !Set(ps[$0].keys).isDisjoint(with: t.keys) } }.map { DailyReturn(touch: $0.id, day: "2027-01-04", list: looked ?? "") }
+        if let looked { b.apply(DailyBatch(at: "", by: "", returns: r, looked: looked)) }
+        return b.results()
+    }
+    func sent0(_ p: DailyPerson, _ how: DailyHow) -> (person: DailyPerson, how: DailyHow, kind: DailyKind, subject: String?, body: String?) { sent(p, how, today) }
+    let nobody = result(), skips = result(skipped: [0, 1]), waitsFor = result(sent: [0], skipped: [2], called: [1])
+    check(DailySays.stage(nobody) == .nobodyYet && DailySays.resultsTitle(nobody) == "No results yet" && DailySays.resultsMeaning(nobody, today: today).hasPrefix("Nobody has been contacted yet."), "nobody contacted yet")
+    check(DailySays.stage(skips) == .onlySkipped && DailySays.resultsMeaning(skips, today: today).hasPrefix("You skipped 2 people and contacted nobody."), "only skipped")
+    let skipsBack = result(skipped: [0, 1], looked: "2027-01-20", back: [0])
+    check(DailySays.stage(skipsBack) == .onlySkipped && skipsBack.back == 0 && skipsBack.latest.isEmpty, "someone skipped who came back isn't a result")
+    check(DailySays.stage(waitsFor) == .waiting && DailySays.resultsMeaning(waitsFor, today: today).hasPrefix("You contacted 2 people (1 email and 1 call). You skipped 1 person. Add your next list on December 28"), DailySays.resultsMeaning(waitsFor, today: today))
+    let came = result(sent: [0, 1, 2], skipped: [3], looked: "2027-01-20", back: [0, 3])
+    check(came.contacted == 3 && came.back == 1 && came.latest.count == 1 && came.wrote == 4 && came.wroteBack == 2 && DailySays.resultsTitle(came) == "1 of 3 came back", "a skipped person who came back counts in the comparison, not as contacted: \(came)")
+    check(DailySays.picked(came) == "Picked for outreach: 4 (3 contacted, 1 skipped)", DailySays.picked(came))
+    let none0 = result(sent: [0], looked: "2027-01-20")
+    check(DailySays.resultsTitle(none0) == "No visits yet" && DailySays.resultsMeaning(none0, today: today).hasPrefix("The person you contacted hadn’t"), DailySays.resultsMeaning(none0, today: today))
+    check(DailySays.stage(result(sent: [0], looked: today)) == .waiting, "a list from the same day says nothing")
+    check(DailySays.latestLine(came.latest[0], today: "2027-01-20") == "Emailed Dec 23" && DailySays.latestDay(came.latest[0], today: "2027-01-20") == "Visited Jan 4", "each one with what was done and when")
 
     // Who came back: from the newer list alone.
     var few = DailyBook()
@@ -2666,6 +2796,16 @@ do {
     for b in ahead.batches { later.apply(b) }
     let r = later.results()
     check(ahead.today == "2027-01-20" && r.listDay == "2027-01-20", "four weeks on: \(ahead.today)")
+    // The page says what is an estimate, never what outreach earned or that it is why someone came.
+    for x in [r, came, none0, nobody, skips, waitsFor] {
+        let words = [DailySays.resultsTitle(x), DailySays.resultsMeaning(x, today: today), DailySays.answer(x), DailySays.method(x), DailySays.picked(x), DailySays.leftOut(x)].joined(separator: " ")
+        check(!["$", "revenue", "because of", "thanks to", "won back", "saved", "earned", "brought back"].contains { words.localizedCaseInsensitiveContains($0) }, "nothing claimed that isn't known: \(words)")
+    }
+    check(r.contacted + r.skipped <= r.wroteEver + r.skippedEver && r.back <= r.contacted && r.latest.count == r.back, "the counts fit inside each other")
+    // Four weeks on, nobody has had their sixty days: said to be early, and nothing is estimated.
+    check(r.early && r.unfinished == r.wrote + r.alone && DailySays.answer(r).hasPrefix("So far") && !DailySays.answer(r).contains { $0.isNumber }, DailySays.answer(r))
+    var full = r; full.early = false; full.unfinished = 0
+    if case .about(let n, let sure) = full.answer { check(DailySays.answer(full).contains("\(n)") == sure && DailySays.answer(full).contains(sure ? "Estimate" : "chance"), DailySays.answer(full)) }
     if case .about(let n, _) = r.answer { check(n > 10 && n < r.back, "a best guess of what writing did: \(n) of \(r.back)") } else { check(false, "a best guess: \(r)") }
     check(Set(later.touches.map(\.id)).count == later.touches.count, "every one has its own number")
     check(Dictionary(grouping: later.touches.filter { $0.how != .alone }, by: \.day).values.allSatisfy { $0.count <= 20 }, "never over twenty a day")
@@ -2685,7 +2825,7 @@ do {
     // The guess is fair: when writing does nothing, it says so on average, over many gyms.
     var guesses = 0.0, surely = 0
     for g in 0..<60 {
-        var b = DailyBook([DailyBatch(at: "", by: "", settings: PracticeGym.settings)])
+        var b = agreed([DailyBatch(at: "", by: "", settings: PracticeGym.settings)], pool, seed: "gym\(g)")
         for d in 0..<14 {
             let day = DayNumber.text(DayNumber.of(today)! + d), pl = b.plan(pool, today: day, seed: "gym\(g)")
             b.apply(DailyBatch(at: "", by: "", touches: b.dealing(with: pl.people.filter { b.touch(of: $0, on: day) == nil }.map { sent($0, .sent, day) }, in: pl, today: day)))
@@ -2698,6 +2838,8 @@ do {
     }
     check(abs(guesses) < 0.03 && surely <= 8, "when writing does nothing the guess averages nothing (\(guesses)), and is rarely called sure (\(surely) of 60)")
 }
+
+try deskChecks()
 
 print(failures == 0 ? "ALL \(passes) CHECKS PASS" : "\(failures) FAILED, \(passes) passed")
 exit(failures == 0 ? 0 : 1)

@@ -1,0 +1,318 @@
+{
+ "gym": "Northside Fitness Group",
+ "first": "2026-11-26",
+ "second": "2026-12-24",
+ "rows": [
+  1223,
+  1249
+ ],
+ "duplicateRows": 3,
+ "firstList": {
+  "all": {
+   "members": 1088,
+   "frozen": 0,
+   "overAYear": 20,
+   "counted": 1073,
+   "visiting": 821,
+   "inactive": 232,
+   "newInactive": 24,
+   "former": 108,
+   "noVisitDate": 15
+  },
+  "clubs": {
+   "Alder": {
+    "members": 279,
+    "frozen": 0,
+    "overAYear": 5,
+    "counted": 275,
+    "visiting": 209,
+    "inactive": 61,
+    "newInactive": 6,
+    "former": 28,
+    "noVisitDate": 4
+   },
+   "Birch": {
+    "members": 237,
+    "frozen": 0,
+    "overAYear": 4,
+    "counted": 234,
+    "visiting": 180,
+    "inactive": 50,
+    "newInactive": 5,
+    "former": 23,
+    "noVisitDate": 3
+   },
+   "Cedar": {
+    "members": 196,
+    "frozen": 0,
+    "overAYear": 4,
+    "counted": 193,
+    "visiting": 146,
+    "inactive": 43,
+    "newInactive": 4,
+    "former": 20,
+    "noVisitDate": 3
+   },
+   "Dogwood": {
+    "members": 166,
+    "frozen": 0,
+    "overAYear": 3,
+    "counted": 164,
+    "visiting": 126,
+    "inactive": 35,
+    "newInactive": 4,
+    "former": 16,
+    "noVisitDate": 2
+   },
+   "Elm": {
+    "members": 126,
+    "frozen": 0,
+    "overAYear": 2,
+    "counted": 124,
+    "visiting": 97,
+    "inactive": 25,
+    "newInactive": 3,
+    "former": 13,
+    "noVisitDate": 2
+   },
+   "Fir": {
+    "members": 84,
+    "frozen": 0,
+    "overAYear": 2,
+    "counted": 83,
+    "visiting": 63,
+    "inactive": 18,
+    "newInactive": 2,
+    "former": 8,
+    "noVisitDate": 1
+   }
+  }
+ },
+ "secondList": {
+  "all": {
+   "members": 1106,
+   "frozen": 12,
+   "overAYear": 20,
+   "counted": 1079,
+   "visiting": 835,
+   "inactive": 224,
+   "newInactive": 24,
+   "former": 113,
+   "noVisitDate": 15
+  },
+  "clubs": {
+   "Alder": {
+    "members": 284,
+    "frozen": 3,
+    "overAYear": 5,
+    "counted": 277,
+    "visiting": 214,
+    "inactive": 58,
+    "newInactive": 6,
+    "former": 29,
+    "noVisitDate": 4
+   },
+   "Birch": {
+    "members": 241,
+    "frozen": 3,
+    "overAYear": 4,
+    "counted": 235,
+    "visiting": 182,
+    "inactive": 49,
+    "newInactive": 5,
+    "former": 24,
+    "noVisitDate": 3
+   },
+   "Cedar": {
+    "members": 199,
+    "frozen": 2,
+    "overAYear": 4,
+    "counted": 194,
+    "visiting": 149,
+    "inactive": 41,
+    "newInactive": 4,
+    "former": 21,
+    "noVisitDate": 3
+   },
+   "Dogwood": {
+    "members": 168,
+    "frozen": 2,
+    "overAYear": 3,
+    "counted": 164,
+    "visiting": 127,
+    "inactive": 34,
+    "newInactive": 4,
+    "former": 17,
+    "noVisitDate": 2
+   },
+   "Elm": {
+    "members": 129,
+    "frozen": 1,
+    "overAYear": 2,
+    "counted": 126,
+    "visiting": 99,
+    "inactive": 25,
+    "newInactive": 3,
+    "former": 13,
+    "noVisitDate": 2
+   },
+   "Fir": {
+    "members": 85,
+    "frozen": 1,
+    "overAYear": 2,
+    "counted": 83,
+    "visiting": 64,
+    "inactive": 17,
+    "newInactive": 2,
+    "former": 9,
+    "noVisitDate": 1
+   }
+  }
+ },
+ "changes": {
+  "backIn": {
+   "all": 39,
+   "clubs": {
+    "Alder": 11,
+    "Birch": 8,
+    "Cedar": 7,
+    "Dogwood": 6,
+    "Elm": 4,
+    "Fir": 3
+   }
+  },
+  "canceled": {
+   "all": 20,
+   "clubs": {
+    "Alder": 5,
+    "Birch": 4,
+    "Cedar": 4,
+    "Dogwood": 3,
+    "Elm": 2,
+    "Fir": 2
+   }
+  },
+  "froze": {
+   "all": 12,
+   "clubs": {
+    "Alder": 3,
+    "Birch": 3,
+    "Cedar": 2,
+    "Dogwood": 2,
+    "Elm": 1,
+    "Fir": 1
+   }
+  },
+  "joined": {
+   "all": 35,
+   "clubs": {
+    "Alder": 9,
+    "Birch": 8,
+    "Cedar": 6,
+    "Dogwood": 5,
+    "Elm": 4,
+    "Fir": 3
+   }
+  },
+  "missing": {
+   "all": 12,
+   "clubs": {
+    "Alder": 3,
+    "Birch": 3,
+    "Cedar": 2,
+    "Dogwood": 2,
+    "Elm": 1,
+    "Fir": 1
+   }
+  },
+  "nowInactive": {
+   "all": 63,
+   "clubs": {
+    "Alder": 16,
+    "Birch": 14,
+    "Cedar": 11,
+    "Dogwood": 10,
+    "Elm": 7,
+    "Fir": 5
+   }
+  },
+  "rejoined": {
+   "all": 15,
+   "clubs": {
+    "Alder": 4,
+    "Birch": 3,
+    "Cedar": 3,
+    "Dogwood": 2,
+    "Elm": 2,
+    "Fir": 1
+   }
+  },
+  "unclear": {
+   "all": 1,
+   "clubs": {
+    "Alder": 0,
+    "Birch": 1,
+    "Cedar": 0,
+    "Dogwood": 0,
+    "Elm": 0,
+    "Fir": 0
+   }
+  }
+ },
+ "backEmails": [
+  "abel.judd@example.com",
+  "ada.penn@example.com",
+  "alba.tilley@example.com",
+  "carl.upton@example.com",
+  "cleo.penn@example.com",
+  "dora.dunmore@example.com",
+  "drew.dunmore@example.com",
+  "edie.tilley@example.com",
+  "faye.penn@example.com",
+  "glen.easton@example.com",
+  "hank.gage@example.com",
+  "hank.upton@example.com",
+  "hope.finch@example.com",
+  "ines.holt@example.com",
+  "ivor.finch@example.com",
+  "jack.landry@example.com",
+  "jill.mott@example.com",
+  "kurt.ingle@example.com",
+  "kurt.marsh@example.com",
+  "lois.jessup@example.com",
+  "lois.judd@example.com",
+  "lois.odell@example.com",
+  "lois.yule@example.com",
+  "lyle.irons@example.com",
+  "lyle.yule@example.com",
+  "milo.boone@example.com",
+  "milo.hobbs@example.com",
+  "milo.ziegler@example.com",
+  "mina.gage@example.com",
+  "mina.knox@example.com",
+  "mina.voss@example.com",
+  "nell.penn@example.com",
+  "nell.rusk@example.com",
+  "pam.calder@example.com",
+  "pete.bright@example.com",
+  "pete.finch@example.com",
+  "pete.tilley@example.com",
+  "pete.upton@example.com",
+  "ray.penn@example.com",
+  "rita.gage@example.com",
+  "sam.carter.one@example.com",
+  "saul.landry@example.com",
+  "saul.lowry@example.com",
+  "sue.wick@example.com",
+  "tara.garner@example.com",
+  "tim.fuller@example.com",
+  "uma.gage@example.com",
+  "una.bright@example.com",
+  "una.quill@example.com",
+  "wade.knox@example.com",
+  "willa.jessup@example.com",
+  "yves.dunmore@example.com",
+  "zack.easton@example.com",
+  "zack.gage@example.com"
+ ]
+}

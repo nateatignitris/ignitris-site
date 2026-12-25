@@ -104,18 +104,21 @@ struct IgnitrisCommands: Commands {
             Button(model.gymDesk == nil ? "Choose Your Member List…" : "Add a New Member List…") { model.chooseLists() }
                 .keyboardShortcut("o").disabled(shut || model.intake.step != .start)
             if model.practiceDesk != nil {
-                Button("Exit the Demo") { model.leavePractice() }
+                Button("Exit the Demo") { model.leavePractice() }.disabled(shut)
             } else {
                 Button("Try the Demo") { model.openPractice() }.disabled(shut || model.intake.step != .start)
             }
             Divider()
+            Button("Find Locations…") { model.openFinder() }
+                .keyboardShortcut("f", modifiers: [.command, .shift]).disabled(!model.canOpenFinder)
+            Divider()
             Button("Lock Ignitris") { model.lock() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
-                .disabled(shut || model.gymDesk == nil || model.practiceDesk != nil)
+                .disabled(model.store == nil || model.locked || model.setup != nil || model.gymDesk == nil || model.practiceDesk != nil)
         }
         CommandGroup(replacing: .printItem) { }
         CommandGroup(after: .importExport) {
-            Button("Export What You Sent…") { model.exportSent() }
+            Button("Export Outreach Log…") { model.exportSent() }
                 .keyboardShortcut("e").disabled(desk == nil || desk?.book.touches.isEmpty ?? true)
             Button("Show Backups in Finder") {
                 try? FileManager.default.createDirectory(at: AppModel.backupsDirectory, withIntermediateDirectories: true)
@@ -131,7 +134,7 @@ struct IgnitrisCommands: Commands {
         }
         CommandMenu("Go") {
             ForEach(Array(GymDesk.Page.allCases.enumerated()), id: \.element) { i, p in
-                Button(p.title) { if p == .write { desk?.write(desk?.place ?? "") } else { desk?.page = p } }
+                Button(p.title) { desk?.go(p) }
                     .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
                     .disabled(desk == nil || desk?.ask != nil)
             }
@@ -147,8 +150,8 @@ struct IgnitrisCommands: Commands {
     }
 
     /// The gym on screen, once someone is in.
-    private var desk: GymDesk? { model.setup != nil || model.intake.step != .start || (model.locked && model.practiceDesk == nil) ? nil : model.desk }
-    private var shut: Bool { model.store == nil || model.locked || model.setup != nil }
+    private var desk: GymDesk? { model.setup != nil || model.finderOpen || model.intake.step != .start || (model.locked && model.practiceDesk == nil) ? nil : model.desk }
+    private var shut: Bool { model.store == nil || model.locked || model.setup != nil || model.finderOpen }
 }
 
 // Register the bundled fonts before any GUI, PDF export or debug snapshot creates text.

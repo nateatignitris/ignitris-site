@@ -101,6 +101,63 @@ public enum Identity {
         return out + more
     }
 
+    /// Two people who share a name and a phone number but have an account number and an email address of their own
+    /// each are two people: a parent and a child, most often. Nothing about one is shown with the other, or done to them.
+    public static func apart(_ a: [String], _ b: [String]) -> Bool {
+        func some(_ keys: [String], _ prefix: String) -> [Substring] {
+            keys.lazy.filter { $0.hasPrefix(prefix) }.map { $0.prefix(upTo: $0.lastIndex(of: "|") ?? $0.endIndex) }
+        }
+        let na = some(a, "#"), ea = some(a, "e:")
+        guard !na.isEmpty, !ea.isEmpty else { return false }
+        let nb = some(b, "#"), eb = some(b, "e:")
+        return !nb.isEmpty && !eb.isEmpty && !na.contains(where: nb.contains) && !ea.contains(where: eb.contains)
+    }
+
+    /// Two rows of one list with a member number each, and no email address in common. A gym gives one person one number,
+    /// so inside one list that is reason enough not to make them one. Between two lists it isn't: numbers change when a
+    /// gym changes systems, and someone who asked for no more email has to be known whatever their number is.
+    static func differ(_ a: [String], _ b: [String]) -> Bool {
+        func some(_ keys: [String], _ prefix: String) -> [Substring] {
+            keys.lazy.filter { $0.hasPrefix(prefix) }.map { $0.prefix(upTo: $0.lastIndex(of: "|") ?? $0.endIndex) }
+        }
+        let na = some(a, "#"), nb = some(b, "#"), ea = some(a, "e:")
+        return !na.isEmpty && !nb.isEmpty && !na.contains(where: nb.contains) && !some(b, "e:").contains(where: ea.contains)
+    }
+
+    /// Keys that belong to two people who are apart. They tell nobody apart, so nothing goes by them alone.
+    /// - Parameter oneList: whether these are the rows of one list, where two numbers are two people.
+    static func shared(_ rows: [[String]], oneList: Bool = false) -> Set<String> {
+        var seen: [String: [Int]] = [:], out = Set<String>()
+        for (i, keys) in rows.enumerated() {
+            for k in keys where k.hasPrefix("p:") && !out.contains(k) {
+                guard let others = seen[k] else { seen[k] = [i]; continue }
+                if others.contains(where: { oneList ? differ(rows[$0], keys) : apart(rows[$0], keys) }) { out.insert(k); seen[k] = nil }
+                else if others.count < 8, !others.contains(where: { rows[$0] == keys }) { seen[k]!.append(i) }
+            }
+        }
+        return out
+    }
+
+    /// Sorts what is known about people into people, each once. Two who share a name and a phone stay two, and something
+    /// known only by what two of them share is put down to neither.
+    struct People {
+        let mixed: Set<String>
+        private var at: [String: [Int]] = [:], known: [[String]] = []
+        init(mixed: Set<String>) { self.mixed = mixed }
+        /// Whose this is, by number.
+        mutating func of(_ keys: [String]) -> Int {
+            for k in keys where !mixed.contains(k) {
+                for n in at[k] ?? [] where !apart(keys, known[n]) {
+                    for k in keys where !known[n].contains(k) { known[n].append(k); at[k, default: []].append(n) }
+                    return n
+                }
+            }
+            known.append(keys)
+            for k in keys { at[k, default: []].append(known.count - 1) }
+            return known.count - 1
+        }
+    }
+
     /// The email address in one of those keys, on its own: a household shares one, and whoever reads it reads for all.
     public static func address(_ key: String) -> String? {
         guard key.hasPrefix("e:"), let bar = key.lastIndex(of: "|") else { return nil }

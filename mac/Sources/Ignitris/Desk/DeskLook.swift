@@ -71,11 +71,13 @@ struct PaperButton: ButtonStyle {
     enum Kind { case go, alt }
     var kind = Kind.go
     var wide: CGFloat = 0
+    /// Among a page's numbers and lists, where the big one would shout.
+    var small = false
 
-    func makeBody(configuration: Configuration) -> some View { Face(kind: kind, wide: wide, configuration: configuration) }
+    func makeBody(configuration: Configuration) -> some View { Face(kind: kind, wide: wide, small: small, configuration: configuration) }
 
     private struct Face: View {
-        let kind: Kind, wide: CGFloat
+        let kind: Kind, wide: CGFloat, small: Bool
         let configuration: Configuration
         @Environment(\.textScale) private var scale
         @Environment(\.isEnabled) private var enabled
@@ -84,15 +86,15 @@ struct PaperButton: ButtonStyle {
         @State private var hover = false
 
         var body: some View {
-            let go = kind == .go
+            let go = kind == .go, r: CGFloat = small ? 9 : 14
             configuration.label
-                .font(.ig(16.5 * scale, .medium)).monospacedDigit().lineLimit(1)
+                .font(.ig((small ? 14 : 16.5) * scale, .medium)).monospacedDigit().lineLimit(1)
                 .foregroundStyle(go ? Color.white : Paper.ink)
-                .padding(.horizontal, go ? 26 : 22)
-                .frame(minWidth: wide, minHeight: 50 * min(scale, 1.2))
-                .background(go ? (hover ? Paper.blueHover : Paper.blue) : (hover ? Paper.quietHover : Paper.quiet), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .ring(focused, radius: 14)
+                .padding(.horizontal, small ? 14 : go ? 26 : 22)
+                .frame(minWidth: wide, minHeight: (small ? 34 : 50) * min(scale, 1.2))
+                .background(go ? (hover ? Paper.blueHover : Paper.blue) : (hover ? Paper.quietHover : Paper.quiet), in: RoundedRectangle(cornerRadius: r, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: r, style: .continuous))
+                .ring(focused, radius: r)
                 .opacity(enabled ? 1 : 0.42)
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
                 .animation(.easeOut(duration: 0.13), value: configuration.isPressed)
@@ -111,10 +113,11 @@ struct PaperLink: ButtonStyle {
         let configuration: Configuration
         @Environment(\.textScale) private var scale
         @Environment(\.isFocused) private var focused
+        @Environment(\.isEnabled) private var enabled
         @State private var hover = false
         var body: some View {
-            configuration.label.font(.ig(size * scale, .medium)).foregroundStyle(hover ? Paper.blueHover : Paper.blue).underline(hover)
-                .frame(minHeight: 40).contentShape(Rectangle()).opacity(configuration.isPressed ? 0.7 : 1).ring(focused, radius: 6).onHover { hover = $0 }
+            configuration.label.font(.ig(size * scale, .medium)).foregroundStyle(!enabled ? Paper.muted : hover ? Paper.blueHover : Paper.blue).underline(hover && enabled)
+                .frame(minHeight: 40).contentShape(Rectangle()).opacity(!enabled ? 0.6 : configuration.isPressed ? 0.7 : 1).ring(focused, radius: 6).onHover { hover = $0 }
         }
     }
 }
@@ -158,10 +161,11 @@ struct Chevron: View {
 struct InitialsDisc: View {
     let name: String
     let id: String
+    var size: CGFloat = 42
     var body: some View {
         let t = Paper.tints[Int(Shuffle.hash(id) % UInt64(Paper.tints.count))]
-        Text(DailyWords.initials(name)).font(.ig(14.5, .medium)).foregroundStyle(t.1)
-            .frame(width: 42, height: 42).background(t.0, in: Circle()).accessibilityHidden(true)
+        Text(DailyWords.initials(name)).font(.ig(size * 0.345, .medium)).foregroundStyle(t.1)
+            .frame(width: size, height: size).background(t.0, in: Circle()).accessibilityHidden(true)
     }
 }
 
@@ -188,25 +192,27 @@ struct PaperPicker<T: Hashable>: View {
     @Binding var choice: T
     var placeholder = ""
     var fill = true
+    var small = false
     @Environment(\.textScale) private var scale
     @State private var hover = false
 
     var body: some View {
+        let r: CGFloat = small ? 9 : 12
         Menu {
             ForEach(Array(options.enumerated()), id: \.offset) { _, o in
                 Button { choice = o.0 } label: { if o.0 == choice { Label(o.1, systemImage: "checkmark") } else { Text(o.1) } }
             }
         } label: {
             HStack(spacing: 10) {
-                Text(options.first { $0.0 == choice }?.1 ?? placeholder).font(.ig(15.5 * scale)).foregroundStyle(Paper.ink).lineLimit(1)
+                Text(options.first { $0.0 == choice }?.1 ?? placeholder).font(.ig((small ? 14 : 15.5) * scale)).foregroundStyle(Paper.ink).lineLimit(1)
                 if fill { Spacer(minLength: 0) }
                 Chevron(down: true, color: Paper.muted)
             }
-            .padding(.leading, 14).padding(.trailing, 12)
-            .frame(minHeight: 44)
-            .background(hover ? Paper.field : Paper.sheet, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Paper.lineStrong, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.leading, small ? 11 : 14).padding(.trailing, small ? 8 : 12)
+            .frame(minHeight: small ? 34 : 44)
+            .background(hover ? Paper.field : Paper.sheet, in: RoundedRectangle(cornerRadius: r, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(Paper.lineStrong, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: r, style: .continuous))
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .fixedSize(horizontal: !fill, vertical: true)
@@ -227,7 +233,7 @@ struct PaperField: View {
         TextField(name, text: $text, prompt: Text(prompt).foregroundStyle(Paper.chevron))
             .textFieldStyle(.plain).labelsHidden().focused($focused)
             .font(.ig(size * scale)).foregroundStyle(Paper.ink)
-            .padding(.horizontal, 14).frame(minHeight: size > 20 ? 58 : 44)
+            .padding(.horizontal, size < 15 ? 11 : 14).frame(minHeight: size > 20 ? 58 : size < 15 ? 34 : 44)
             .background(Paper.sheet, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(focused ? Paper.blue : Paper.edge, lineWidth: focused ? 2 : 1))
             .accessibilityLabel(name)
@@ -238,9 +244,10 @@ struct PaperField: View {
 struct PaperTick: View {
     let text: String
     @Binding var on: Bool
+    var small = false
     var body: some View {
         Button { on.toggle() } label: {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: small ? 10 : 14) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? Paper.blue : Paper.sheet)
                     RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? Paper.blue : Paper.chevron, lineWidth: 1.5)
@@ -250,7 +257,7 @@ struct PaperTick: View {
                     }
                 }
                 .frame(width: 22, height: 22).padding(.top, 1)
-                Text(text).paper(16, leading: 3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Text(text).paper(small ? 14.5 : 16, leading: 3).multilineTextAlignment(.leading).padding(.top, small ? 1 : 0).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
@@ -273,6 +280,8 @@ struct NoteStrip: View {
         .padding(.leading, 18).padding(.trailing, note.back == .none ? 18 : 4).frame(minHeight: 44)
         .background(Paper.note, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .fixedSize()
+        // With nothing to press on it, whatever is under it can still be clicked.
+        .allowsHitTesting(note.back != .none)
         .accessibilityElement(children: .contain)
     }
 }

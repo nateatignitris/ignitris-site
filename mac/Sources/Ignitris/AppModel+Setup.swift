@@ -278,22 +278,22 @@ extension AppModel {
     /// Notes where a picked place stands, once Apple Maps has said. Nothing happens if setup was closed or the place
     /// removed in the meantime.
     func placeLocated(title: String, address: String, latitude: Double, longitude: Double) {
-        guard var s = setup, let name = s.placeName(title: title, address: address) else { return }
+        guard var s = finderSetup, let name = s.placeName(title: title, address: address) else { return }
         s.places?[name]?.latitude = latitude
         s.places?[name]?.longitude = longitude
-        setup = s
+        finderSetup = s
     }
 
     /// Notes what Apple Maps knows of a picked place: where it stands and its address in parts, with Apple's own id
     /// for it, so a later search knows it however its address is written.
     func placeFound(title: String, address: String, site: FoundSite) {
-        guard let name = setup?.placeName(title: title, address: address) else { return }
+        guard let name = finderSetup?.placeName(title: title, address: address) else { return }
         placeLearned(name, site: site)
     }
 
     /// The same, for a location in the list by its name. What the owner saved is kept: only what is missing is filled in.
     func placeLearned(_ name: String, site: FoundSite) {
-        guard var s = setup, var p = s.places?[name] else { return }
+        guard var s = finderSetup, var p = s.places?[name] else { return }
         p.latitude = p.latitude ?? site.latitude
         p.longitude = p.longitude ?? site.longitude
         if p.street == nil, !site.street.isEmpty { p.street = site.street }
@@ -304,13 +304,13 @@ extension AppModel {
         if !site.sourceIDs.isEmpty { p.sourceIDs = (p.sourceIDs ?? [:]).merging(site.sourceIDs) { old, _ in old } }
         p.sources = Array(Set((p.sources ?? []) + site.sources.map(\.rawValue))).sorted()
         s.places?[name] = p
-        setup = s
+        finderSetup = s
     }
 
     /// A location in the owner's list was clicked, in the list or in the drawing: lit at once, and its business's
     /// other locations found, the same way as for a place clicked in the search.
     func selectSaved(_ name: String) {
-        guard let setup else { return }
+        guard let setup = finderSetup else { return }
         let line = FoundSites.fromLine(name: name, address: setup.places?[name]?.address ?? "")
         var site = setup.foundSites.first { $0.name == name } ?? line
         if site.street.isEmpty { site.street = line.street }
@@ -431,6 +431,9 @@ extension AppModel {
                 case .noStatus(let heading):
                     problem = Problem(title: "That file doesn’t say who has left",
                                       message: "Your last member list had a \(heading) column, and \(t.fileName) has none, so everyone in it would count as a member. Export it again from \(system) with each person’s status. Nothing was changed.")
+                case .nothingNew(let visit):
+                    problem = Problem(title: "Nothing new in that file",
+                                      message: "The newest visit in \(t.fileName) is from \(Self.shown(visit)), and your last member list already had that. Export a fresh member list from \(system) and choose that one. Nothing was changed.")
                 }
                 return
             }

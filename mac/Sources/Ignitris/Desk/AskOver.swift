@@ -9,13 +9,15 @@ struct AskOver: View {
     var body: some View {
         ZStack {
             Paper.ink.opacity(0.38).ignoresSafeArea()
-                .onTapGesture { if ask == .all { desk.ask = nil } }
+                .onTapGesture { if ask == .all || ask == .why { desk.ask = nil } }
             GeometryReader { g in
                 Group {
                     switch ask {
                     case .first(let all): FirstCheck(desk: desk, all: all, room: g.size.height - 48)
+                    case .offers: FirstCheck(desk: desk, all: false, offers: true, room: g.size.height - 48)
                     case .all: SendAll(desk: desk)
                     case .details: DetailsCard(desk: desk, room: g.size.height - 48)
+                    case .why: WhySheet(desk: desk, room: g.size.height - 48)
                     }
                 }
                 .frame(maxWidth: ask == .details ? 660 : 560)
@@ -61,12 +63,12 @@ struct AnswerLine<A: View>: View {
 private struct SendAll: View {
     let desk: GymDesk
     var body: some View {
-        let l = desk.letters, offers = l.filter(\.quit).count, checks = l.count - offers
-        let what = [checks > 0 ? Format.plural(checks, "check-in", "check-ins") : nil,
-                    offers > 0 ? (desk.settings.half ? Format.plural(offers, "half-price offer", "half-price offers") : Format.plural(offers, "invite to come back", "invites to come back")) : nil].compactMap { $0 }.joined(separator: " and ")
+        let l = desk.letters, former = l.filter(\.quit).count, left = desk.toCheck.count
         VStack(alignment: .leading, spacing: 14) {
             Text("Send all \(l.count) emails?").paper(26, .medium).accessibilityAddTraits(.isHeader)
-            Text("\(what). Each one is written for that person." + (desk.settings.route == .mail && !desk.practice ? " They go out through Mail, one at a time." : ""))
+            Text("To \(DailySays.both(inactive: l.count - former, former: former))." + (former > 0 && desk.settings.offersHalf ? " Former members get your half-price offer." : "")
+                 + (desk.practice ? " This is the demo, so nothing is really sent." : "")
+                 + (left > 0 ? " Not included: \(left == 1 ? "1 edited message you need to check" : "\(left) edited messages you need to check")." : ""))
                 .paper(17, .regular, Paper.second, leading: 5).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
                 Spacer()
@@ -79,10 +81,88 @@ private struct SendAll: View {
     }
 }
 
-/// Once, before the first email ever goes out.
+/// Where everyone counted on the list stands today: why the day's list is shorter. The numbers add up to all of them.
+private struct WhySheet: View {
+    let desk: GymDesk
+    let room: CGFloat
+    var body: some View {
+        let at = desk.whyAt, one = !at.isEmpty, c = one ? desk.standing : desk.dayStanding, pool = one ? desk.pool.at(at) : desk.pool
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(DailySays.how).paper(26, .medium).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(DailySays.builtFrom(c, place: at)).paper(16, .regular, Paper.second, leading: 4).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 32)
+            SheetLines(room: room - 220) {
+                VStack(spacing: 0) {
+                    ForEach(DailySays.standing(c, states: pool.byLaw.keys.sorted())) { l in
+                        HStack(alignment: .firstTextBaseline, spacing: 16) {
+                            Text(Format.int(Double(l.count))).paper(17, .medium).frame(minWidth: 52, alignment: .trailing)
+                            Text(l.text).paper(16, .regular, Paper.second, leading: 3).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 10)
+                        .overlay(alignment: .top) { Rectangle().fill(Paper.line).frame(height: 1) }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            HStack { Spacer(); Button("Done") { desk.ask = nil }.buttonStyle(PaperButton()).keyboardShortcut(.defaultAction).uiTarget("desk:why done") }
+                .padding(.top, 8).padding(.horizontal, 32)
+        }
+        .padding(.vertical, 32)
+    }
+}
+
+/// What the gym's emails may offer. Off means no email mentions it.
+struct OfferTicks: View {
+    @Binding var s: DailySettings
+    let today: String
+    /// Offers kept from before anyone was asked: a tick of their own says they still hold.
+    var fromBefore = false
+    /// The same, on a page whose button is the yes.
+    var asking = false
+    /// Only what one playbook's messages offer.
+    var only: PlaybookKind?
+    var small = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if only != .new { PaperTick(text: only == nil ? "Former members: half-price first month back" : "Half-price first month back", on: tick(\.half), small: small).uiTarget("desk:offer half") }
+            if s.half, only != .new {
+                VStack(alignment: .leading, spacing: 8) {
+                    if (s.joiningFee ?? 0) > 0 { PaperTick(text: "No enrollment fee", on: Binding(get: { s.noFee == true }, set: { s.noFee = $0; agree() }), small: small).uiTarget("desk:offer fee") }
+                    if let says = DailyWords.offer(asked, today: today) { note("“\(says.prefix(1).uppercased() + says.dropFirst())”") }
+                }
+                .padding(.leading, 36)
+            }
+            if only != .former { PaperTick(text: only == nil ? "New members: free 30-minute coach session" : "Free 30-minute coach session", on: tick(\.coach), small: small).uiTarget("desk:offer coach") }
+            if fromBefore, s.half || s.coach {
+                VStack(alignment: .leading, spacing: 6) {
+                    PaperTick(text: "Yes, use these offers in emails", on: Binding(get: { s.offersAgreed == true }, set: { s.offersAgreed = $0 })).uiTarget("desk:offer agree")
+                    note("Saved in an earlier version. Emails leave them out until you confirm.")
+                }
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Paper.cautionFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else {
+                note(asking && (s.half || s.coach) ? "Saved in an earlier version. Keep them only if your gym still offers them." : "Only tick what your gym will honor.")
+            }
+        }
+        .padding(.vertical, 5)
+    }
+    /// The offer as it would read, once agreed to.
+    private var asked: DailySettings { var t = s; t.offersAgreed = true; return t }
+    private func agree() { if !fromBefore { s.offersAgreed = true } }
+    private func tick(_ k: WritableKeyPath<DailySettings, Bool>) -> Binding<Bool> { Binding(get: { s[keyPath: k] }, set: { s[keyPath: k] = $0; agree() }) }
+    private func note(_ t: String) -> some View { Text(t).paper(14.5, .regular, Paper.muted, leading: 2).fixedSize(horizontal: false, vertical: true) }
+}
+
+/// Once, before the first email ever goes out; and for a gym that was sending before offers were asked about, once more
+/// for those alone.
 private struct FirstCheck: View {
     let desk: GymDesk
     let all: Bool
+    /// Only about the offers, with no email waiting behind it.
+    var offers = false
     let room: CGFloat
     @Environment(\.textScale) private var scale
     @State private var s = DailySettings()
@@ -90,34 +170,21 @@ private struct FirstCheck: View {
     @State private var testing = false
     @State private var tested: String?
     @State private var wrong: GymDesk.Stuck?
+    @State private var offersOnly = false
 
     var body: some View {
         let own = s.route == .own
         VStack(alignment: .leading, spacing: 14) {
-            Text("Check this before your first email").paper(26, .medium).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader).padding(.horizontal, 32)
-            SheetLines(room: room - (scale > 1.1 ? 270 : 190)) { VStack(spacing: 0) {
-                AnswerLine(label: "Signed by") { PaperField(name: "Signed by", text: $s.signer, prompt: "Dana") }
-                AnswerLine(label: "Sent from") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        PaperField(name: "Sent from", text: $s.from, prompt: "hello@yourgym.com").uiTarget("desk:check from")
-                        Text(own ? "Each email opens in your own email app, and you press Send there." : "An email address you use in Mail on this Mac. Replies go there too.").paper(14.5, .regular, Paper.muted, leading: 2).fixedSize(horizontal: false, vertical: true)
-                        if !desk.practice {
-                            Button(own ? "Send with Mail instead" : "I don’t use Mail on this Mac") { s.route = own ? .mail : .own }.buttonStyle(PaperLink(size: 14.5)).padding(.vertical, -6)
-                        }
-                    }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(offersOnly ? "Are these offers still right?" : "Before your first email").paper(26, .medium).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                if offersOnly {
+                    Text("They were saved in an earlier version. Emails leave them out until you confirm.")
+                        .paper(16, .regular, Paper.second, leading: 4).fixedSize(horizontal: false, vertical: true)
                 }
-                AnswerLine(label: "Gym address") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        PaperField(name: "Your gym’s mailing address", text: $s.address, prompt: "Street, city, state and ZIP").uiTarget("desk:check address")
-                        Text("Required by law at the bottom of every email.").paper(14.5, .regular, Paper.muted)
-                    }
-                }
-                AnswerLine(label: "Discounts") {
-                    Text(discounts).paper(16, leading: 4).fixedSize(horizontal: false, vertical: true)
-                }
-                PaperTick(text: "Leave out 1 in 5 people, picked at random. That’s how you’ll see if reaching out works.", on: $s.compare)
-                    .padding(.top, 14)
-                    .overlay(alignment: .top) { Rectangle().fill(Paper.line).frame(height: 1) }
+            }
+            .padding(.horizontal, 32)
+            SheetLines(room: room - around) { VStack(spacing: 0) {
+                if offersOnly { OfferTicks(s: $s, today: desk.today) } else { lines(own) }
             } }
             if let wrong { WrongLine(wrong: wrong) }
             if let tested { Text(tested).paper(15, .regular, Paper.muted, leading: 3).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 32) }
@@ -132,34 +199,72 @@ private struct FirstCheck: View {
             .padding(.top, 10).padding(.horizontal, 32)
         }
         .padding(.vertical, 32)
-        .onAppear { if !ready { s = desk.settings; ready = true } }
+        .onAppear {
+            guard !ready else { return }
+            offersOnly = offers || desk.settings.checked && desk.settings.missing.isEmpty
+            s = desk.settings
+            // The button below is the yes.
+            s.offersAgreed = true
+            ready = true
+        }
     }
 
+    @ViewBuilder private func lines(_ own: Bool) -> some View {
+        AnswerLine(label: "Signed by") { PaperField(name: "Signed by", text: $s.signer, prompt: "Dana") }
+        AnswerLine(label: "Sent from") {
+            VStack(alignment: .leading, spacing: 6) {
+                PaperField(name: "Sent from", text: $s.from, prompt: "hello@yourgym.com").uiTarget("desk:check from")
+                note(own ? "Each email opens in your email app. You press Send there." : "An address you use in Mail on this Mac.")
+                if !desk.practice {
+                    Button(own ? "Send with Mail instead" : "I don’t use Mail on this Mac") { s.route = own ? .mail : .own }.buttonStyle(PaperLink(size: 14.5)).padding(.vertical, -6)
+                }
+            }
+        }
+        AnswerLine(label: "Gym address") {
+            VStack(alignment: .leading, spacing: 6) {
+                PaperField(name: "Your gym’s mailing address", text: $s.address, prompt: "Street, city, state and ZIP").uiTarget("desk:check address")
+                note("Goes at the bottom of every email.")
+            }
+        }
+        AnswerLine(label: "Offers") { OfferTicks(s: $s, today: desk.today, asking: desk.settings.offersUnconfirmed) }
+        AnswerLine(label: "Opt-outs") { note("Ignitris can’t read replies. If someone replies “stop”, add them to Do not contact in Gym settings.") }
+        AnswerLine(label: "Compare") { PaperTick(text: "Leave out 1 in 5 people at random", on: $s.compare).padding(.vertical, 5) }
+        note("Email and discount rules differ by state. Check yours.").frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
+            .overlay(alignment: .top) { Rectangle().fill(Paper.line).frame(height: 1) }
+    }
+
+    private func note(_ t: String) -> some View { Text(t).paper(14.5, .regular, Paper.muted, leading: 2).fixedSize(horizontal: false, vertical: true) }
+
     @ViewBuilder private func testFirst(_ own: Bool) -> some View {
-        if !desk.practice, !own {
-            Button(testing ? "Sending…" : "Send me a test first") { test() }.buttonStyle(PaperLink()).fixedSize().disabled(testing || !s.missing.isEmpty)
+        if !desk.practice, !own, !offers {
+            Button(testing ? "Sending…" : "Send me a test first") { test() }.buttonStyle(PaperLink()).fixedSize().disabled(testing || !s.missing.isEmpty || desk.testPerson == nil).uiTarget("desk:check test")
         }
     }
 
     @ViewBuilder private func answers(_ own: Bool) -> some View {
         Button("Not now") { desk.ask = nil }.buttonStyle(PaperButton(kind: .alt)).fixedSize()
-        Button(own && !desk.practice ? "Looks good" : all ? "Looks good, send \(desk.letters.count)" : "Looks good, send it") { wrong = desk.passCheck(s, all: all) ? nil : desk.takeStuck() }
-            .buttonStyle(PaperButton()).fixedSize().keyboardShortcut(.defaultAction).disabled(!s.missing.isEmpty).uiTarget("desk:check yes")
+        Button(offers ? "Save" : changed ? "Save and show the email" : own && !desk.practice ? "Looks good" : all ? "Looks good, send \(desk.letters.count)" : "Looks good, send it") { wrong = desk.passCheck(s, all: all) ? nil : desk.takeStuck() }
+            .buttonStyle(PaperButton()).fixedSize().keyboardShortcut(.defaultAction).disabled(!offers && !s.missing.isEmpty).uiTarget("desk:check yes")
     }
 
-    private var discounts: String {
-        guard s.half else { return "None. Former members are invited back at your regular price." }
-        let price = s.samePrice && s.dues > 0 ? "first month back for \(DailyWords.money(s.dues / 2))" : "first month back at half price"
-        return "Former members only: \(price)\((s.joiningFee ?? 0) > 0 ? ", no enrollment fee" : "")."
+    /// What the sheet needs besides its lines: the title, the buttons (on two rows when the words are long or large) and
+    /// anything it has to say.
+    private var around: CGFloat {
+        (scale > 1.1 || changed ? 280 : 190) + (offersOnly ? 60 * scale : 0) + (tested == nil ? 0 : 54 * scale) + (wrong == nil ? 0 : 100 * scale)
     }
+
+    /// The offers here aren't the ones in the message they were reading, so it is shown again before it goes.
+    private var changed: Bool { ready && !s.offersSame(as: desk.settings) }
 
     private func test() {
         testing = true
         tested = nil
+        // Whose message it is, and whether it carries the changes made to it.
+        let who = desk.testPerson, mine = who.flatMap { p in desk.hasEdits(p) ? desk.testIsMine(p, s) : nil }
         Task {
             let wrong = await desk.sendTest(s)
             testing = false
-            tested = wrong.map { "\($0.title). \($0.text)" } ?? "Sent to \(s.from.trimmed). Check your inbox and make sure the sender looks right."
+            tested = wrong.map { "\($0.title). \($0.text)" } ?? "Sent to \(s.from.trimmed): \(who?.first ?? "today")’s email" + (mine == false ? ", without your edits, because the offers changed." : ".")
         }
     }
 }
@@ -208,7 +313,7 @@ struct DetailsCard: View {
                         Text(desk.alreadyStopped(asked) ? "Already on your do-not-contact list." : "Nobody by that name. Type their full email address to add it.")
                             .paper(14.5, .regular, Paper.muted, leading: 2).fixedSize(horizontal: false, vertical: true)
                     }
-                    if asked.isEmpty { Text(desk.book.stops.isEmpty ? "Anyone you add won’t hear from you again." : "\(Format.plural(desk.book.stops.count, "person", "people")) won’t hear from you again.").paper(14.5, .regular, Paper.muted) }
+                    if asked.isEmpty { Text("Ignitris can’t read replies. Add anyone who replies “stop”." + (desk.book.stops.isEmpty ? "" : " \(Format.plural(desk.book.stops.count, "person", "people")) on the list.")).paper(14.5, .regular, Paper.muted, leading: 2).fixedSize(horizontal: false, vertical: true) }
                 }
             }
             AnswerLine(label: "Name", wide: w) { PaperField(name: "Gym name", text: $s.gym) }
@@ -234,14 +339,10 @@ struct DetailsCard: View {
                 PaperPicker(name: "How emails are sent", options: [(DailyRoute.mail, "Mail on this Mac"), (.own, "My own email app, one at a time")], choice: $s.route)
             }
             AnswerLine(label: "Offers", wide: w) {
-                VStack(alignment: .leading, spacing: 12) {
-                    PaperTick(text: "Former members: first month back at half price", on: $s.half)
-                    PaperTick(text: "New members: free 30-minute session with a coach", on: $s.coach)
-                }
-                .padding(.vertical, 5)
+                OfferTicks(s: $s, today: desk.today, fromBefore: desk.settings.offersUnconfirmed)
             }
-            AnswerLine(label: "Does it work?", wide: w) {
-                PaperTick(text: "Leave out 1 in 5 people at random, to compare", on: $s.compare).padding(.vertical, 5)
+            AnswerLine(label: "Compare", wide: w) {
+                PaperTick(text: "Leave out 1 in 5 people at random", on: $s.compare).padding(.vertical, 5)
             }
             if !desk.pool.clubs.isEmpty {
                 AnswerLine(label: "Locations", wide: w) {

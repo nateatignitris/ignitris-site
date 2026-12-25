@@ -32,7 +32,7 @@ the debugger, Instruments and asset catalogs, and it is required for App Store b
 
 ## What the checks cover
 
-`IgnitrisChecks` runs about 1,700 checks before every build:
+`IgnitrisChecks` runs about 2,000 checks before every build (`--desk-only` runs just the 238 for the six pages):
 
 - **The same numbers as the web demo.** `Tools/make_reference.mjs` runs the demo's own JavaScript
   (`demo/dashboard.js`) on `demo/sample_data.json` and writes `Tests/reference.json`. The Swift engine has to
@@ -43,9 +43,14 @@ the debugger, Instruments and asset catalogs, and it is required for App Store b
   and tampering must be detected.
 - **Gym setup.** Each step's answers are checked, offers are priced from the gym's own dues and fee, and a
   number with an extra digit (6,405,949 members, $39,000 dues) is caught before it can skew prices.
-- **The three screens.** Who counts as having stopped, the day's twenty, who is left alone, what each message says,
-  who came back, and that the guess of what writing did averages nothing when writing does nothing. Also that an inbox
-  a household shares hears once, and that nobody is offered a discount at a location whose state isn't known.
+- **The six pages.** Who counts as inactive, the day's twenty, who is left out at random, what each message says,
+  who came back, and that the estimate of what outreach did averages nothing when outreach does nothing. Also that an
+  inbox a household shares hears once, that nobody is offered a discount at a location whose state isn't known, that an
+  offer saved by an earlier version stays out of emails until someone confirms it, and that every sentence about a
+  number reads right with nobody, one person and many. Also that an approval covers only the people who were shown, that
+  a hold, a do-not-contact, a pause or a newer list stops an approved message, that the day's list stays the same people
+  whatever location is shown, that two people with one name and one phone stay two people, and that the groups a member
+  list is made of add up to all of it.
 - **Member lists.** Exports from Mindbody, ABC Fitness, Glofox and spreadsheets are read, matched to the right
   columns, and refused when they are empty or unreadable.
 
@@ -56,24 +61,46 @@ the debugger, Instruments and asset catalogs, and it is required for App Store b
 2. **Sign in.** With a gym set up, Ignitris asks for Touch ID or the Mac's password, so someone else at the front
    desk can't open members' details. There are no Ignitris passwords to forget. It can be turned off in
    Settings, and ⇧⌘L locks Ignitris at any time. The eyes follow the pointer on this page.
-3. **The first page.** Drop in the member list the gym's software exports, or try a demo. For a list of its own
-   there are three short questions a list doesn't answer: the gym's name, its price and its state.
-4. **Stopped coming.** How many members have stopped coming, what they still pay a month, and where.
-5. **Reach out.** Twenty people a day, the most likely to come back first: the list on the left, the message on the right. Send,
-   Skip, or Send all. Someone with no email gets a phone script instead.
-6. **Came back.** With each newer list: who has been in since, and a guess of how many came because of the
-   message, from the 1 in 5 left alone.
+3. **The first page.** Drop in the member list the gym's software exports, try a demo, or find a gym's locations. For a
+   list of its own there are three short questions a list doesn't answer: the gym's name, its price and its state.
+   Before a list is used, a check shows what is on it, what changed since the last one and what is missing or doubled.
+4. **Home.** Today's outreach, follow-ups due and people waiting for approval, then inactive, former, contacted and came
+   back, the locations with the highest share inactive, and what the newest list changed. Every number opens its people.
+5. **Today's outreach.** Up to twenty people a day: the list on the left, the message on the right. Send, Skip, Hold, or
+   Send all. Someone with no email gets a phone script instead. "How this list is built" accounts for everyone else.
+6. **Members.** Everyone on the list, searchable, by group. One member opens beside it: visits, membership, why they are
+   or aren't contacted, history, notes, hold until a day, and never contact. All of it is kept when a newer list comes in.
+7. **Playbooks.** Inactive members, new members dropping off, and former members: who each is for, how many match, how many
+   are left out and why, and the exact people and message. Nobody is contacted until they are approved here. Approving
+   sends nothing, and people who come to match later wait for their own approval.
+8. **Locations.** The gym's own locations as a drawing and a table: shares with what they are out of, and who is counted.
+9. **Results.** With each newer list: who of the people emailed or called has been in since, by week, next to the 1 in 5
+   left out at random. Too few people, or days still running, and it says so. The difference is an estimate, never proof.
 
-The three screens are in `Sources/Ignitris/Desk/`, and what they work out is in `IgnitrisCore/Daily.swift` and
-`DailyWords.swift`. The earlier screens (setup with the gym finder, the sample's Overview, Programs and Approvals, win-backs)
-are still in the code but nothing in the app opens them.
+**Who is inactive.** An active membership and no visit for 30 days to a year, or for 14 days if they joined in the last 90.
+After 365 days someone is "away over a year": counted apart, shown under Members, and never contacted. The share inactive is
+out of the members counted, which leaves out frozen memberships and people with no visit date.
+
+**Find locations** opens from the first page, from the top of every screen and from the File menu. Clicking a gym saves
+that one and draws its other locations; none of them is added by itself, and the member list and drafts don't change.
+In the demo, nothing found is kept. It is off for the few seconds an email can still be cancelled.
+
+The six pages are in `Sources/Ignitris/Desk/`, and what they work out is in `IgnitrisCore`: `Daily.swift` (the day's list, what
+may be sent, results), `Playbook.swift` (rules and approvals), `ListRecord.swift` and `ListCheck.swift` (what a list says and
+what changed), `Roster.swift` (who is who, and the member list) and `DailyWords.swift` (messages). What they say about their numbers is in `DailySays.swift`. The earlier screens (the
+long setup, the sample's Overview, Programs and Approvals, win-backs) are still in the code but nothing in the app opens
+them; `Desk/FindPage.swift` shows the gym finder from that setup on its own.
+
+**Offers.** Nothing is offered until the gym ticks it, and an offer saved by an earlier version has to be confirmed first.
+A message someone edited is kept when an offer changes, but it is held back, from Send and Send all, until they check it.
 
 **How emails go out.** Through Mail on this Mac, from an address the gym already has there: `Desk/Mailer.swift` asks
 Mail to make a message and send it. The sandbox permission covers writing and sending and nothing else in Mail, and
 macOS asks the person the first time. Each email waits six seconds and can be cancelled. An email is written down as
 sent once Mail has taken it. When Mail doesn't say, it is written down as sent too, and the person can say it didn't go:
 better one email too few than the same one twice. Just before each one leaves, `DailyBook.mayEmail` looks once more that
-nobody at that address asked to stop or heard from the gym in the last 90 days. A gym that doesn't use Mail can have each message opened in its own email program
+nobody at that address asked to stop or heard from the gym in the last 90 days, that the person is still approved, and that
+the newest list, the day and any hold still allow it. A gym that doesn't use Mail can have each message opened in its own email program
 instead. The demo gym, `--preview-data` and `--snapshot` never send anything.
 
 A member list can also be opened by dropping a CSV on the Ignitris icon in the Dock, or with Open With in
@@ -81,7 +108,7 @@ Finder. If Ignitris is locked, the file waits until someone signs in.
 
 ## How it looks
 
-The three screens and the first page are light: a pale ground, white sheets, one blue, Geist in regular and medium,
+The six pages and the first page are light: a pale ground, white sheets, one blue, Geist in regular and medium,
 and big targets. Their colours, buttons and fields are in `Desk/DeskLook.swift`.
 
 The earlier screens look different. The sample workspace and the gym setup workspace share a graphite window, top bar and icon rail. The active destination and decisions waiting for approval use blue. Stage and status colors have text labels.
@@ -99,12 +126,16 @@ A debug build can draw each screen into a PNG without anyone clicking through th
     swift build --product Ignitris
     .build/debug/Ignitris --snapshot /tmp/ignitris-shots [--only overview,people] [--width 1080 --height 700] [--text 0...3]
 
-It uses its own throwaway data, never real data, and is left out of release builds (`Snapshot.swift`). The three
-screens are the scenes that start with `desk-`.
+It uses its own throwaway data, never real data, and is left out of release builds (`Snapshot.swift`). The six
+pages are the scenes that start with `desk-`.
 
 To click through them in the real window, on practice data and with a stand-in for Mail (the release build can do this too):
 
-    .build/debug/Ignitris --preview-data desk --ui-click-test desk [--part practice|own|sending] --pictures /tmp/clicks
+    .build/debug/Ignitris --preview-data desk --ui-click-test desk [--part practice|own|sending|offers|find|few|workspace|pilot|large] \
+        --pictures /tmp/clicks [--pilot "reports/Owner workspace/pilot"]
+
+`pilot` goes from one member list to the next with the two made-up files in `reports/Owner workspace/pilot`, and compares every
+number with what `make_pilot.py` counted when it made them. `large` times each page with 45,000 members at 30 locations.
 
 ## How it is built
 

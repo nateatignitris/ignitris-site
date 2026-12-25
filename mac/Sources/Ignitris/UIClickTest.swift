@@ -29,7 +29,8 @@ import IgnitrisCore
 //     Ignitris --preview-data returncases --ui-click-test returns --return-cases --gym "Liftime" [--repeat 3] \
 //              --pictures <folder> --json <file>
 //
-// never asks Apple Maps: a stand-in answers instead with the places it listed for Nate's "Lifetime fit" in Salt Lake
+// never goes online (Outside.swift is shut, and the test fails if anything tries): a stand-in answers instead with the
+// places Apple Maps listed for Nate's "Lifetime fit" in Salt Lake
 // City, now answering, now slow, now refusing the websites or the list itself as Apple Maps does when asked too often.
 // Each case types, presses Return, and checks that Return added the one place it should or nothing, with a line
 // saying why; then clicks the club, arrows down to it, or adds the words as typed, as the owner would.
@@ -81,6 +82,9 @@ private final class TestWindow: NSWindow {
     /// A press is taken by what is under it, as in the window in front. (A window behind passes a press on only
     /// to what says it takes a first click; the rest it keeps, to come to the front.)
     override func sendEvent(_ event: NSEvent) {
+        // Letters someone at the Mac is typing, when the system hands the test the front for a moment, are not the
+        // test's: they would end up in its boxes.
+        if [.keyDown, .keyUp].contains(event.type), !UIClickTest.pressing { UIClickTest.strayKeys += 1; return }
         if event.type == .leftMouseDown, let frame = contentView?.superview,
            let view = frame.hitTest(frame.convert(event.locationInWindow, from: nil)) {
             Self.takesFirstClick(type(of: view))
@@ -134,6 +138,9 @@ private final class TestHost: NSHostingView<AnyView> {
     private static var started = false
     /// Times the system gave the test the front and it handed it back.
     static var frontTaken = 0
+    /// The test itself is pressing a key now; any other key press is someone's at the Mac, and is dropped.
+    static var pressing = false
+    static var strayKeys = 0
     private static var sent = 0
     static var began = Date()
 
@@ -155,7 +162,9 @@ private final class TestHost: NSHostingView<AnyView> {
         started = true
         setvbuf(stdout, nil, _IOLBF, 0)
         let model = AppModel()
-        let window = TestWindow(contentRect: CGRect(x: 0, y: 0, width: 1360, height: 880),
+        // `--window 1080x700`: as small as the app's window goes.
+        let size = (argument("--window") ?? "").split(separator: "x").compactMap { Double($0) }
+        let window = TestWindow(contentRect: CGRect(x: 0, y: 0, width: size.count == 2 ? size[0] : 1360, height: size.count == 2 ? size[1] : 880),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -184,6 +193,7 @@ private final class TestHost: NSHostingView<AnyView> {
             let failed = steps.filter { !$0.ok }
             print("\(steps.count - failed.count) of \(steps.count) steps did what they should")
             print("The app was given the front \(frontTaken) time(s), and handed it back each time")
+            if strayKeys > 0 { print("\(strayKeys) key press(es) that weren’t the test’s were left out") }
             if let path = argument("--json") {
                 let enc = JSONEncoder()
                 enc.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -223,7 +233,14 @@ private final class TestHost: NSHostingView<AnyView> {
         }
         // The stand-in answers in place of Apple Maps from the first look ahead, before the question opens.
         let standIn = CommandLine.arguments.contains("--return-cases")
-        if standIn { PlaceSearch.standIn = .answer }
+        if standIn {
+            PlaceSearch.standIn = .answer
+            // And in place of everything a click goes on to ask: the place's listing, its business's other places, and
+            // their website. Without this the click asked the real ones (see Outside.swift).
+            FinderWorld.current = FinderWorld(returnTest: PlaceSearch.standInPlaces)
+            await MapsPacer.shared.setWindow(3)
+            await MapsPacer.shared.setPace(400)
+        }
         // Made-up businesses in place of Apple Maps and the web: every click checked against what is really there.
         let networks = CommandLine.arguments.contains("--network-cases")
         if networks {
@@ -238,6 +255,17 @@ private final class TestHost: NSHostingView<AnyView> {
         // Practice data: the made-up gym ("Riverside Strength"), set up as far as "Where are your gyms?", with no
         // locations yet. Its name is not the business clicked, so everything the drawing shows comes from the click.
         _ = await until(30) { () -> Bool? in if case .loading = model.phase { return nil }; return true }
+        // `--from start`, `demo` or `gym`: through Find locations as anyone would, with none of the earlier setup.
+        if let from = argument("--from") {
+            guard await openFind(model, window, from: from) else { return }
+            if networks { await networkCases(window: window, model: model, wait: argument("--timeout").flatMap(Double.init) ?? 240) } else {
+                guard let one = await business(first, window: window, model: model, wait: wait, number: 1) else { return }
+                if !CommandLine.arguments.contains("--no-club-clicks") { await siblings(one, window: window, model: model) }
+                if let second { _ = await business(second, window: window, model: model, wait: wait, number: 2, before: one) }
+            }
+            await leaveFind(model, window, from: from)
+            return
+        }
         model.signedIn = true
         var s = practiceGym(owner: model.actor)
         // `--gym "Liftime"`: the gym's name as the owner typed it on the question before, typo and all. Its look
@@ -271,9 +299,10 @@ private final class TestHost: NSHostingView<AnyView> {
         if standIn {
             let times = argument("--repeat").flatMap(Int.init) ?? 1
             for round in 1...max(1, times) { await returnCases(Self.standInCases, window: window, model: model, round: times > 1 ? round : nil) }
-            let finder = model.locationFinder
-            note("Never online", ok: PlaceSearch.asked == 0 && finder.brand.isEmpty && finder.found.isEmpty,
-                 "questions put to Apple Maps: \(PlaceSearch.asked); the finder looked for \(finder.brand.isEmpty ? "nothing" : "“\(finder.brand)”"), found \(finder.found.count)")
+            _ = await until(30) { model.locationFinder.isWorking ? nil : true }
+            seenInReturns += model.locationFinder.found
+            neverOnline()
+            await guardHolds()
             return
         }
         if CommandLine.arguments.contains("--press-return") {
@@ -300,7 +329,7 @@ private final class TestHost: NSHostingView<AnyView> {
     private static func business(_ b: (brand: String, row: String, town: String), window: NSWindow, model: AppModel, wait: Double,
                                  number: Int, before: Shown? = nil) async -> Shown? {
         let f = model.locationFinder
-        let savedBefore = model.setup?.locations.count ?? 0
+        let savedBefore = model.finderSetup?.locations.count ?? 0
         let tag = number == 1 ? "" : " (second business)"
         // Click the box and type, a letter at a time, into its text editor, as the keyboard does.
         guard await click("search", window) else { note("Click the search box\(tag)", ok: false, "not on screen"); return nil }
@@ -344,7 +373,7 @@ private final class TestHost: NSHostingView<AnyView> {
         guard await click(row, window) else { note("Click \(place)", ok: false, "gone before the click"); return nil }
         let clicked = Date()
         guard let saved = await until(5, { () -> String? in
-            guard let s = model.setup, s.locations.count > savedBefore else { return nil }
+            guard let s = model.finderSetup, s.locations.count > savedBefore else { return nil }
             return s.locations.last
         }) else { note("Click \(place)", ok: false, "not added to the list"); return nil }
         let lit = f.focus == LocationFinder.listKey(saved)
@@ -353,7 +382,7 @@ private final class TestHost: NSHostingView<AnyView> {
         // A business picked before: its locations leave the drawing as soon as this one's business is known.
         if let before {
             let gone = await until(20) { () -> Bool? in
-                let b = Branches(setup: model.setup ?? GymSetup(), finder: f)
+                let b = Branches(setup: model.finderSetup ?? GymSetup(), finder: f)
                 return b.anchored && f.anchor.map { FoundSites.fit($0.name, brand: before.brand) == .none } == true
                     && Set(b.previews.map(\.id)).isDisjoint(with: before.previews) ? true : nil
             } ?? false
@@ -363,7 +392,7 @@ private final class TestHost: NSHostingView<AnyView> {
 
         // Its other locations come in as they are found.
         let firstIn = await until(wait) { () -> Int? in
-            let n = Branches(setup: model.setup ?? GymSetup(), finder: f).previews.count
+            let n = Branches(setup: model.finderSetup ?? GymSetup(), finder: f).previews.count
             return n > 0 ? n : (f.anchor != nil && !f.isWorking ? 0 : nil)
         }
         let firstAt = secs(clicked)
@@ -373,10 +402,10 @@ private final class TestHost: NSHostingView<AnyView> {
         _ = await until(wait) { f.anchor != nil && !f.isWorking ? true : nil }
         let done = !f.isWorking
         await pause(1.2)
-        let branches = Branches(setup: model.setup ?? GymSetup(), finder: f)
+        let branches = Branches(setup: model.finderSetup ?? GymSetup(), finder: f)
         let open = f.found.filter { $0.status == .open }
-        let inList = model.setup?.listedNames(open).count ?? 0
-        let mine = model.setup?.locations.count ?? 0
+        let inList = model.finderSetup?.listedNames(open).count ?? 0
+        let mine = model.finderSetup?.locations.count ?? 0
         let grouped = frames["back"] != nil || frames.keys.contains { $0.hasPrefix("group:") }
         if !grouped {
             let drawn = branches.previews.filter { frames["pick:\($0.id)"] != nil }.count
@@ -408,7 +437,7 @@ private final class TestHost: NSHostingView<AnyView> {
         if number == 1, let path = argument("--found") {
             struct Row: Encodable { let site: FoundSite; let drawn: Bool; let inList: Bool }
             let shown = Set(branches.previews.map(\.id))
-            let listed = model.setup?.listedNames(f.found) ?? [:]
+            let listed = model.finderSetup?.listedNames(f.found) ?? [:]
             let rows = f.found.map { Row(site: $0, drawn: shown.contains($0.id), inList: listed[$0.id] != nil) }
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -439,7 +468,7 @@ private final class TestHost: NSHostingView<AnyView> {
             let name = f.found.first { $0.id == id }.map { "\($0.name), \($0.street), \($0.city)" } ?? id
             guard await click("pick:\(id)", window) else { note("Click \(name) in the drawing", ok: false, "not on screen"); continue }
             await pause(0.5)
-            let now = Branches(setup: model.setup ?? GymSetup(), finder: f).previews.map(\.id)
+            let now = Branches(setup: model.finderSetup ?? GymSetup(), finder: f).previews.map(\.id)
             let kept = Set(now) == Set(ids)
             note("Click \(name) in the drawing", ok: f.focus == id && kept,
                  "\(f.focus == id ? "lit" : "not lit"); \(now.count) of \(ids.count) others still drawn",
@@ -447,7 +476,7 @@ private final class TestHost: NSHostingView<AnyView> {
         }
         guard await click("saved:\(one.saved)", window) else { note("Click \(one.saved) in the list", ok: false, "not on screen"); return }
         await pause(0.5)
-        let now = Branches(setup: model.setup ?? GymSetup(), finder: f).previews.map(\.id)
+        let now = Branches(setup: model.finderSetup ?? GymSetup(), finder: f).previews.map(\.id)
         let lit = f.focus == LocationFinder.listKey(one.saved)
         note("Click \(one.saved) in the list", ok: lit && Set(now) == Set(ids),
              "\(lit ? "lit again" : "not lit"); \(now.count) of \(ids.count) others still drawn, with no new search",
@@ -525,7 +554,7 @@ private final class TestHost: NSHostingView<AnyView> {
             box.insertText("", replacementRange: box.selectedRange())
             _ = await until(2) { frames["typed"] == nil ? true : nil }
             if c.mode != nil { PlaceSearch.onScreen?.forget() }
-            let before = model.setup?.locations ?? []
+            let before = model.finderSetup?.locations ?? []
             let typedAt = Date()
             for ch in c.text {
                 (window.firstResponder as? NSTextView)?.insertText(String(ch), replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -545,7 +574,7 @@ private final class TestHost: NSHostingView<AnyView> {
             let pressed = Date()
             let got = await outcome(before: before, model: model, wait: 5)
             if got.hasPrefix("ask:") { await pause(0.6) }
-            let still = model.setup?.locations ?? []
+            let still = model.finderSetup?.locations ?? []
             let fine = matches(got, c.expect) && (got.hasPrefix("add:") || still == before)
             if c.quick { (listed, _) = list() }
             note("\(tag): Return", ok: fine,
@@ -553,17 +582,87 @@ private final class TestHost: NSHostingView<AnyView> {
                  + " after \(secs(pressed))s" + (c.quick ? ". The list: \(listed)" : ""),
                  picture: await picture("\(round.map { "\($0)-" } ?? "")\(k + 1)b \(c.text), return", window))
             for next in c.then { await follow(next, tag: tag, text: c.text, window: window, model: model) }
+            if Outside.isShut { await itsBusinessOnly(tag, before: before, model: model) }
             // Whatever was added comes out again.
-            for name in (model.setup?.locations ?? []) where !before.contains(name) {
+            for name in (model.finderSetup?.locations ?? []) where !before.contains(name) {
                 guard await click("remove:\(name)", window) else { note("\(tag): take “\(name)” out", ok: false, "its × is not on screen"); return }
-                _ = await until(3) { model.setup?.locations.contains(name) == false ? true : nil }
+                _ = await until(3) { model.finderSetup?.locations.contains(name) == false ? true : nil }
             }
         }
     }
 
+    /// Every place the finder came up with in the Return cases, for `neverOnline`.
+    private static var seenInReturns: [FoundSite] = []
+
+    /// A place added from the list brings in its own business's other clubs by itself: all of them, and nobody else's.
+    /// Richfield's "Life Time Fitness", first in the list and not the one clicked, is never the one lit or among them.
+    private static func itsBusinessOnly(_ tag: String, before: [String], model: AppModel) async {
+        guard let world = FinderWorld.current, let name = (model.finderSetup?.locations ?? []).first(where: { !before.contains($0) }),
+              let address = model.finderSetup?.places?[name]?.address, !address.isEmpty else { return }
+        guard let b = world.businesses.first(where: { b in b.sites.contains { address.contains($0.street) && address.contains($0.city) } }) else {
+            note("\(tag): its business", ok: false, "“\(name)”, \(address), is none of the made-up places"); return
+        }
+        let f = model.locationFinder
+        _ = await until(30) { f.focus == LocationFinder.listKey(name) && !f.isWorking ? true : nil }
+        await pause(0.3)
+        let j = judge(b, f, model.finderSetup)
+        seenInReturns += f.found
+        note("\(tag): its business’s other clubs", ok: b.name == "Life Time" && f.focus == LocationFinder.listKey(name) && fair(j, b, mood: world.mood),
+             "“\(name)” lit; \(j.line)")
+    }
+
+    /// Nothing in the Return cases went online, or tried to, by the calls themselves (`Outside`): the lists and searches
+    /// of Apple Maps and every web page. And they were really answered: by the made-up places, and by nothing else.
+    private static func neverOnline() {
+        let world = FinderWorld.current, out = Outside.attempts
+        let real = seenInReturns.filter { s in !(world?.listings ?? []).contains { FoundSites.sameSite($0, s) } }
+        let searches = world?.searches ?? 0, listings = world?.listingsAsked ?? 0, pages = world?.fetches ?? 0
+        note("Never online", ok: Outside.isShut && out.isEmpty && PlaceSearch.asked == 0 && real.isEmpty && !seenInReturns.isEmpty
+                && searches > 0 && listings > 0 && pages > 0,
+             "\(out.count) questions tried to leave" + (out.isEmpty ? "" : " (" + out.prefix(8).map(\.description).joined(separator: "; ") + ")")
+             + "; Apple Maps lists opened: \(PlaceSearch.asked); answered by the made-up places: \(searches) searches, \(listings) listings (\(world?.refused ?? 0) refused, as the case says), \(pages) pages; "
+             + "\(Set(seenInReturns.map { $0.street + $0.city }).count) different places came in, \(real.count) of them not made up"
+             + (real.isEmpty ? "" : " (" + real.prefix(4).map { "\($0.name), \($0.address)" }.joined(separator: "; ") + ")"))
+    }
+
+    /// The check above can fail: with the made-up answers taken away, as they were missing before, the same click asks
+    /// Apple Maps for the place, for its business and for its website, and typing asks for the list. Each is written
+    /// down and stopped where it would leave, and nothing comes back.
+    private static func guardHolds() async {
+        guard Outside.isShut, let world = FinderWorld.current, let club = world.listings.first(where: { $0.city == "South Jordan" }) else { return }
+        FinderWorld.current = nil
+        PlaceSearch.standIn = nil
+        var before = Outside.attempts.count
+        func since() -> [Outside.Attempt] { defer { before = Outside.attempts.count }; return Array(Outside.attempts.dropFirst(before)) }
+        func say(_ a: [Outside.Attempt]) -> String {
+            let kinds = Dictionary(grouping: a) { "\($0.kind.rawValue) from \($0.from.prefix { $0 != "(" })" }
+            return kinds.map { "\($0.value.count) × \($0.key)" }.sorted().joined(separator: ", ")
+        }
+        var asTyped = club
+        asTyped.website = nil
+        let listing = await LocationFinder.identify(asTyped)
+        let one = since()
+        note("The guard stops a clicked place’s listing", ok: listing == nil && one.count == 1 && one[0].kind == .search, say(one))
+        let finder = LocationFinder()
+        finder.pick(club)
+        _ = await until(40) { finder.isWorking ? nil : true }
+        finder.stop()
+        let two = since(), others = finder.found.filter { !FoundSites.sameSite($0, club) }
+        note("The guard stops its business’s search and website", ok: others.isEmpty && two.contains { $0.kind == .search } && two.contains { $0.kind == .page },
+             say(two) + "; other places found: \(others.count)")
+        let search = PlaceSearch()
+        search.lookAhead(for: "Liftime")
+        search.look(for: "Lifetime fit")
+        await pause(1)
+        let three = since()
+        note("The guard stops the list as someone types", ok: search.hits.isEmpty && three.filter { $0.kind == .list }.count == 3, say(three) + "; places listed: \(search.hits.count)")
+        FinderWorld.current = world
+        PlaceSearch.standIn = .answer
+    }
+
     /// What the owner does after Return.
     private static func follow(_ next: ReturnNext, tag: String, text: String, window: NSWindow, model: AppModel) async {
-        let before = model.setup?.locations ?? []
+        let before = model.finderSetup?.locations ?? []
         switch next {
         case .click(let word):
             guard let row = await until(4, { frames.keys.sorted().first { $0.hasPrefix("place:") && $0.localizedCaseInsensitiveContains(word) } }),
@@ -581,8 +680,8 @@ private final class TestHost: NSHostingView<AnyView> {
                  picture: await picture("down \(n), return, added", window))
         case .typed:
             guard await click("typed", window) else { note("\(tag): click “Add as typed”", ok: false, "not on screen"); return }
-            let added = await until(4) { () -> String? in (model.setup?.locations ?? []).first { !before.contains($0) } }
-            let place = added.flatMap { model.setup?.places?[$0] }
+            let added = await until(4) { () -> String? in (model.finderSetup?.locations ?? []).first { !before.contains($0) } }
+            let place = added.flatMap { model.finderSetup?.places?[$0] }
             note("\(tag): click “Add “\(text)” as typed”", ok: added == text && (place?.address ?? "").isEmpty,
                  added.map { "added “\($0)” with no address" } ?? "nothing added", picture: await picture("add as typed", window))
         case .again(let mode, let want):
@@ -590,13 +689,13 @@ private final class TestHost: NSHostingView<AnyView> {
             pressReturn(window)
             let pressed = Date()
             let got = await outcome(before: before, model: model, wait: 5, since: askLine())
-            note("\(tag): Return again, Apple Maps \(mode == .answer ? "answering now" : "still refusing")", ok: matches(got, want) && (model.setup?.locations ?? []) == before,
+            note("\(tag): Return again, Apple Maps \(mode == .answer ? "answering now" : "still refusing")", ok: matches(got, want) && (model.finderSetup?.locations ?? []) == before,
                  (got.hasPrefix("ask:") ? "added nothing; the line says: “\(askLine())”" : got) + " after \(secs(pressed))s",
                  picture: await picture("return again", window))
         case .wait(let seconds, let want):
             await pause(seconds)
             let now = frames.keys.first { $0.hasPrefix("ask:") } ?? "no line"
-            note("\(tag): wait \(seconds)s for the list", ok: now == want && (model.setup?.locations ?? []) == before,
+            note("\(tag): wait \(seconds)s for the list", ok: now == want && (model.finderSetup?.locations ?? []) == before,
                  "nothing added; the line now says: “\(askLine())”. The list: \(list().text)", picture: await picture("answer in", window))
         }
     }
@@ -607,8 +706,8 @@ private final class TestHost: NSHostingView<AnyView> {
         // A line already showing from before is not the answer to this Return: it goes as Return is pressed.
         if since != nil { _ = await until(1) { frames.keys.contains { $0.hasPrefix("ask:") } ? nil : true } }
         return await until(wait) { () -> String? in
-            if let name = (model.setup?.locations ?? []).first(where: { !before.contains($0) }) {
-                let p = model.setup?.places?[name]
+            if let name = (model.finderSetup?.locations ?? []).first(where: { !before.contains($0) }) {
+                let p = model.finderSetup?.places?[name]
                 return "add:\(name)" + (p.map { ", \($0.address)" } ?? "")
             }
             return asks ? frames.keys.first { $0.hasPrefix("ask:") } : nil
@@ -652,7 +751,9 @@ private final class TestHost: NSHostingView<AnyView> {
             guard let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [.numericPad, .function], timestamp: ProcessInfo.processInfo.systemUptime,
                                            windowNumber: window.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c,
                                            isARepeat: false, keyCode: code) else { continue }
+            pressing = true
             window.sendEvent(e)
+            pressing = false
         }
     }
 
@@ -662,7 +763,9 @@ private final class TestHost: NSHostingView<AnyView> {
             guard let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                            windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
                                            isARepeat: false, keyCode: 36) else { continue }
+            pressing = true
             window.sendEvent(e)
+            pressing = false
         }
     }
 
@@ -888,7 +991,7 @@ private final class TestHost: NSHostingView<AnyView> {
         let f = model.locationFinder
         let grouped = n > 30
         let tag = "\(n)"
-        let branches = { Branches(setup: model.setup ?? GymSetup(), finder: f) }
+        let branches = { Branches(setup: model.finderSetup ?? GymSetup(), finder: f) }
 
         // A single gym: one click, one slab, nothing else.
         guard let single = await searchClick("Harbor Climbing", row: "Commercial", window: window, model: model, picture: "\(tag) single gym") else { return }
@@ -896,7 +999,7 @@ private final class TestHost: NSHostingView<AnyView> {
         await pause(0.8)
         let one = branches()
         note("A single gym stays simple", ok: one.previews.isEmpty && frames["graph"] != nil && frames["other:\(single)"] == nil,
-             "\(model.setup?.locations.count ?? 0) in the list, \(one.previews.count) found beside it, drawn as one slab",
+             "\(model.finderSetup?.locations.count ?? 0) in the list, \(one.previews.count) found beside it, drawn as one slab",
              picture: await picture("\(tag) single gym drawn", window))
 
         // The group: one click on one of its places.
@@ -988,13 +1091,13 @@ private final class TestHost: NSHostingView<AnyView> {
         let f = model.locationFinder
         let n = Practice.sites(fixture).count
         let tag = fixture
-        let branches = { Branches(setup: model.setup ?? GymSetup(), finder: f) }
+        let branches = { Branches(setup: model.finderSetup ?? GymSetup(), finder: f) }
 
         guard let single = await searchClick("Harbor Climbing", row: "Commercial", window: window, model: model, picture: "\(tag) single gym") else { return }
         _ = await until(10) { f.anchor != nil && !f.isWorking ? true : nil }
         await pause(0.8)
         note("A single gym stays simple", ok: branches().previews.isEmpty && frames["graph"] != nil && frames["back"] == nil,
-             "\(model.setup?.locations.count ?? 0) in the list, nothing found beside it, drawn as one slab with no groups",
+             "\(model.finderSetup?.locations.count ?? 0) in the list, nothing found beside it, drawn as one slab with no groups",
              picture: await picture("\(tag) single gym drawn", window))
 
         guard let saved = await searchClick("Northside Strength", row: Practice.row(fixture), window: window, model: model, picture: "\(tag) group") else { return }
@@ -1032,7 +1135,7 @@ private final class TestHost: NSHostingView<AnyView> {
         }
         // Found open, but not drawn as found: in the list already, or never seen arriving.
         let shown = Set(b.previews.map(\.id))
-        let inList = model.setup?.listedNames(f.found.filter { $0.status == .open }) ?? [:]
+        let inList = model.finderSetup?.listedNames(f.found.filter { $0.status == .open }) ?? [:]
         let unshown = f.found.filter { $0.status == .open && !shown.contains($0.id) }
         if unshown.count > 1 {
             note("Found open, not drawn as found", ok: true, unshown.map { u in
@@ -1128,7 +1231,7 @@ private final class TestHost: NSHostingView<AnyView> {
     /// A press and release where the thing is drawn, through the app's own event queue.
     /// Types a name in the search box and clicks the place whose address has `want`. Returns its name in the list.
     private static func searchClick(_ text: String, row want: String, window: NSWindow, model: AppModel, picture name: String) async -> String? {
-        let before = model.setup?.locations.count ?? 0
+        let before = model.finderSetup?.locations.count ?? 0
         var typing = false
         for _ in 0..<3 where !typing {
             guard await click("search", window) else { break }
@@ -1158,7 +1261,7 @@ private final class TestHost: NSHostingView<AnyView> {
         guard await click(row, window) else { note("Click \(place)", ok: false, "gone before the click"); return nil }
         let clicked = Date()
         guard let saved = await until(5, { () -> String? in
-            guard let s = model.setup, s.locations.count > before else { return nil }
+            guard let s = model.finderSetup, s.locations.count > before else { return nil }
             return s.locations.last
         }) else { note("Click \(place)", ok: false, "not added to the list"); return nil }
         note("Click \(place)", ok: model.locationFinder.focus == LocationFinder.listKey(saved),
@@ -1305,7 +1408,7 @@ extension UIClickTest {
     }
 
     /// Types for one branch, clicks it in Apple Maps' list, and watches its business come in.
-    private static func clickBranch(_ b: FinderWorld.Business, _ target: FoundSite, label: String, window: NSWindow, model: AppModel,
+    static func clickBranch(_ b: FinderWorld.Business, _ target: FoundSite, label: String, window: NSWindow, model: AppModel,
                                     wait: Double, settle: Bool = true) async -> String? {
         let f = model.locationFinder
         let world = FinderWorld.current!
@@ -1326,7 +1429,7 @@ extension UIClickTest {
             await pause(0.1)
         }
         let done = secs(clicked)
-        let j = judge(b, f, model.setup)
+        let j = judge(b, f, model.finderSetup)
         note("\(label): \(b.kind.rawValue) “\(b.name)”, \(target.name) in \(target.city) \(target.region)", ok: fair(j, b, mood: world.mood) && !f.isWorking,
              j.line + "; first other after \(firstOther.map { "\($0)s" } ?? "—"), done after \(done)s" + (f.missing.map { "; missing: " + $0 } ?? ""),
              picture: await picture(label + " done", window))
@@ -1350,7 +1453,7 @@ extension UIClickTest {
         }
         // A name two saved places share is given each one's street: the list's name now, by its address.
         func savedName(_ t: FoundSite) -> String? {
-            model.setup?.locations.first { model.setup?.places?[$0]?.address.contains(t.street) == true }
+            model.finderSetup?.locations.first { model.finderSetup?.places?[$0]?.address.contains(t.street) == true }
         }
         shown = shown.map { ($0.b, savedName($0.target) ?? $0.saved, $0.target) }
         // 2. The chain again, from the list: back at once, nothing searched again.
@@ -1362,7 +1465,7 @@ extension UIClickTest {
             let back = await until(3) { f.anchor.map { FoundSites.isAmong($0, first.b.sites) } == true && f.focus == LocationFinder.listKey(first.saved) ? true : nil }
             let at = secs(t0)
             _ = await until(wait) { f.isWorking ? nil : true }
-            let j = judge(first.b, f, model.setup)
+            let j = judge(first.b, f, model.finderSetup)
             if on { note("Click “\(first.saved)” in the list (seen before)", ok: back != nil && at <= 0.5 && fair(j, first.b, mood: world.mood),
                  "its business back after \(at)s, from \(before) shown before; " + j.line, picture: await picture("back from the list", window)) }
         }
@@ -1375,7 +1478,7 @@ extension UIClickTest {
                 let back = await until(3) { f.anchor.map { FoundSites.isAmong($0, other.b.sites) } == true ? true : nil }
                 let at = secs(t0)
                 _ = await until(wait) { f.isWorking ? nil : true }
-                let j = judge(other.b, f, model.setup)
+                let j = judge(other.b, f, model.finderSetup)
                 note("Click “\(other.saved)” in the drawing", ok: back != nil && fair(j, other.b, mood: world.mood),
                      "its business shown after \(at)s; " + j.line, picture: await picture("from the drawing", window))
             } else {
@@ -1395,7 +1498,9 @@ extension UIClickTest {
                      "\(leftovers) of the first business’s left in the drawing; “\(saved)” lit")
             }
         }
-        note("Never online", ok: PlaceSearch.asked == 0,
-             "questions put to Apple Maps: \(PlaceSearch.asked); made-up searches \(world.searches) (\(world.refused) refused), pages \(world.fetches), listings \(world.listingsAsked)")
+        let out = Outside.attempts
+        note("Never online", ok: Outside.isShut && out.isEmpty && PlaceSearch.asked == 0,
+             "\(out.count) questions tried to leave" + (out.isEmpty ? "" : " (" + out.prefix(8).map(\.description).joined(separator: "; ") + ")")
+             + "; Apple Maps lists opened: \(PlaceSearch.asked); made-up searches \(world.searches) (\(world.refused) refused), pages \(world.fetches), listings \(world.listingsAsked)")
     }
 }
